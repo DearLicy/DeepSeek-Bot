@@ -94,6 +94,12 @@ import type { DirectApp, DirectSendInput, DirectSendReceipt } from "./direct-sen
 import { finishedWithoutSummaryLine, ROOM_SUMMARY_REASK, roomTurnNarrationIds, roomTurnReply } from "./room-reply.ts";
 import { chosenPlace, pickComputer } from "./computer-selection.ts";
 import { createDeepSeekBalanceRoutes, deepSeekRevision } from "./routes/deepseek-balance.ts";
+import { createWorkDriver } from "./work/driver.ts";
+import { createWorkModels } from "./work/model-target.ts";
+import { WorkSettings } from "./work/preferences.ts";
+import { getManagedEngine } from "./work/installer.ts";
+import { createWorkRoutes } from "./routes/work.ts";
+import { workPrefix } from "../shared/work-intent.ts";
 import { createDeepSeekOcrRoutes } from "./routes/deepseek-ocr.ts";
 import { deepSeekTurn } from "./deepseek-turn.ts";
 import * as boat from "./boat.ts"; import { keyHint, keyStatus, nestedKeyStatus, withoutKeyHints } from "./key-hint.ts";
@@ -344,7 +350,7 @@ import { createPhoneHold } from "./phone-screen/hold.ts"; import { createPhoneGa
 import { endHoldUnlessOn, usbPhoneOffered, usbPhoneTakeoverEnabled } from "./phone-screen/flag.ts"; import { dataPrompts } from "./data-prompt.ts";
 import { createPhoneScreenRoutes } from "./routes/phone-screen.ts";
 import {
-  ensureWorkspace,
+  ensureWorkspace, ensureTaskWorkspace,
   workspaceLocationsPrompt,
   supportsWorkspaceFiles,
   appendMemoryLog,
@@ -776,6 +782,7 @@ if (process.env.OMB_CLI_OWNER_STDIN === "1" && LOOPBACK.trust === "service" && p
 }
 delete process.env.OMB_CLI_OWNER_STDIN;
 // Empty is a deny-all bootstrap state; only Electron's private utility-process port replaces it.
+let desktopWorkViewToken: string | undefined;
 let desktopMutationToken: string | undefined = DESKTOP_MANAGED ? "" : undefined;
 let companionMutationToken: string | undefined = DESKTOP_MANAGED ? "" : undefined;
 const FALLBACK_PUBLIC_URL = process.env.OMB_PUBLIC_URL?.trim().replace(/\/+$/, "") || null; const tailnetShare = createTailnetShare({ port: PORT, primaryAddress: () => server.address(), handle: (req, res) => handleRequest(req, res), attach: (listener, handle) => upgrades.attach(listener, handle), log: (line) => console.log(line) }); const lanShare = createLanShare({ port: PORT, primaryAddress: () => server.address(), handle: (req, res) => handleRequest(req, res), attach: (listener, handle) => upgrades.attach(listener, handle), wanted: () => (managedPolicy.remoteAccessRefusal() ? [] : sessions.homeAddresses()), log: (line) => console.log(line) });
@@ -1451,6 +1458,8 @@ function applyDesktopMutationTokenMessage(raw: unknown): boolean {
     throw new Error("invalid desktop mutation capability");
   }
   desktopMutationToken = message.token;
+  desktopWorkViewToken = typeof message.workViewToken === "string" && /^[A-Za-z0-9_-]{43}$/.test(message.workViewToken)
+    ? message.workViewToken : undefined;
   if (typeof message.companionToken === "string" && /^[A-Za-z0-9_-]{43}$/.test(message.companionToken)) {
     companionMutationToken = message.companionToken;
   }
@@ -1490,6 +1499,27 @@ utilityParentPort?.on("message", (event) => {
 const burgerDesk = createBurgerDesk({ enabled: () => skillBurgerEnabled(cfg), replayToken: (token) => { const turn = internalCapabilities.get(token); return turn?.kind === "computer" ? mintInternalCapability({ ...turn, replay: true }, { perTurn: true }) : null; } }); const savedSteps = createSavedSteps({ desk: burgerDesk, enabled: () => savedStepsEnabled(cfg), bot: (id) => store.bot(id), publish: (event) => bus.publish(event), engines: { get: (threadId) => runningTurnEngines.get(threadId), set: (threadId, engine) => { runningTurnEngines.set(threadId, engine); } }, stopped: (threadId) => directRequestOwners.get(threadId)?.stopped === true, generation: (threadId) => directTurnGenerationByThread.get(threadId), patchMessage: (threadId, messageId, patch) => { store.patchMessage(threadId, messageId, patch); }, withholdHandoff: (threadId) => handoffs.withhold(threadId), contextChanged: (botId, threadId) => { const owner = store.bot(botId); if (owner) markTaskContextExternallyUpdated(owner, threadId); } });
 const quickFallback = new QuickModelFallback({ file: join(DATA_DIR, "refused-quick-models.json"), publish: (event) => { if (!savedSteps.dispatch.take(event)) bus.publish(event); }, stopped: (threadId) => directRequestOwners.get(threadId)?.stopped === true });
 const bus = new EventBus(undefined, (event) => quickFallback.take(event) || savedSteps.dispatch.take(event));
+const workSettings = new WorkSettings(DATA_DIR);
+const workModels = createWorkModels({ officialKey: () => cfg.deepseek?.key, instances: providerConfigs });
+const workDriver = createWorkDriver({
+  dataDir: DATA_DIR,
+  publish: event => bus.publish(event),
+  runtime: id => {
+    const runtime = getManagedEngine(id);
+    if (!runtime) throw new Error("请先安装所选的工作引擎。");
+    return runtime;
+  },
+});
+
+function currentWorkTarget(botId: string, threadId: string, turnId: string, selection: ModelSelection, grant: string) {
+  const target = workModels.target(selection, { botId, threadId, turnId }, () => {
+    const selected = store.projectBotForTask(botId, threadId)?.modelSelection;
+    return selected?.instanceId === selection.instanceId && selected.model === selection.model &&
+      workSettings.revision(botId, threadId) === grant && !cloudGuestDriven(threadId) && !botApiThread(threadId);
+  });
+  const granted = workSettings.signal(grant);
+  return { ...target, signal: target.signal ? AbortSignal.any([granted, target.signal]) : granted };
+}
 bus.attach(registry.instances()); bus.subscribe((event) => savedSteps.observe(event));
 let companyRuntimeReady!: () => void;
 const companyRuntimeStarted = new Promise<void>(resolve => { companyRuntimeReady = resolve; });
@@ -7057,16 +7087,20 @@ function drainQueuedSendsNow() {
   );
 }
 
-function queuedModelRevision(selection: ModelSelection | undefined): string | undefined {
-  return selection?.instanceId === "deepseekOfficial" ? deepSeekRevision(cfg.deepseek?.key) : undefined;
+function queuedModelRevision(selection: ModelSelection | undefined, botId: string, threadId: string, workOwner: boolean): string | undefined {
+  const revision = workModels.revision(selection);
+  if (!selection || !workOwner) return revision;
+  // 排队期间不得把原来的聊天升级为工作，或在不同的引擎、目录中执行。
+  const grant = workSettings.revision(botId, threadId);
+  return "direct:" + (revision ?? "") + ":" + (grant ?? "");
 }
 
-function captureMessageModel(botId: string, threadId: string) {
+function captureMessageModel(botId: string, threadId: string, workOwner: boolean) {
   const selected = store.projectBotForTask(botId, threadId)?.modelSelection;
   // 官方和自定义 API 绑定本轮账户。CLI 继续沿用原来的模型修复与限额回退。
   const api = selected?.instanceId === "deepseekOfficial" || (selected && registry.get(selected.instanceId)?.driverKind === "openai-compat");
   const selection = api && selected?.model ? { ...selected } : undefined;
-  return { selection, selectionRevision: queuedModelRevision(selection) };
+  return { selection, selectionRevision: queuedModelRevision(selection, botId, threadId, workOwner) };
 }
 
 async function startOrQueueDirectMessage(botId: string, threadId: string, text: string, replyTo?: ReplyTarget, sendId?: string, sender?: ResolvedSender, trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: DirectApp, mentions?: string[], apps?: string[], requestedModel = captureMessageModel(botId, threadId)) {
@@ -7127,7 +7161,11 @@ async function acceptDirectSend(
   const refused = directSendRefusal(botId, threadId);
   if (refused) throw refused;
   // 发现模型、处理停止命令与实际排队前，先固定本次发送的渠道与选项。
-  const requestedModel = captureMessageModel(botId, threadId);
+  const workOwner = input.canStartWork === true && !app?.fromApp && !guardedStart;
+  const requestedModel = captureMessageModel(botId, threadId, workOwner);
+  if (workPrefix.test(text) && (!workOwner || !requestedModel.selection)) {
+    throw new DirectSendRefused(403, { error: "请在已授权的会话中选择官方或自定义模型后再开始工作。" });
+  }
   return sendSequencer.run(
     sendId ? `bot:${botId}:${threadId}:${sendId}` : undefined,
     sendFingerprint(text, replyTo?.id),
@@ -7491,7 +7529,9 @@ async function beginTurn(
   limitFailovers.restore(botId, threadId);
   const projected = store.projectBotForTask(botId, threadId);
   if (!projected) throw Object.assign(new Error("no such task"), { status: 404 });
-  const bot = withQueuedSelection(projected, opts?.queuedSelection, opts?.queuedRevision, queuedModelRevision(opts?.queuedSelection));
+  const directOwner = opts?.queuedRevision?.startsWith("direct:") === true;
+  const bot = withQueuedSelection(projected, opts?.queuedSelection, opts?.queuedRevision,
+    queuedModelRevision(opts?.queuedSelection, botId, threadId, directOwner));
   if (bot.approvalGrant) {
     throw Object.assign(new Error("this bot's approval level is still being confirmed — try again"), { status: 409, code: "settling" });
   }
@@ -7522,13 +7562,26 @@ async function beginTurn(
   else if (opts?.automationSource === undefined && !opts?.commsDepth && !opts?.cardContinuation) clearUnattended(threadId);
   const task = store.taskByThread(bot.id, threadId);
   if (!task) throw Object.assign(new Error("no such task"), { status: 404 });
-  const resolvedImages = extractTurnImages(text), imageRoute = chooseImageRoute(bot, task, resolvedImages.images.length, imageRouteTurnHost, approvalModeFor(bot)), turnSelection = imageRoute.selection;
-  const plan = turnSurfacePlan(bot, opts?.runOn, threadId), instance = registry.get(turnSelection.instanceId);
+  const workChoice = directOwner && opts?.queuedSelection && !opts.unattended && !opts.peerAsk && !opts.commsDepth &&
+    !opts.automationSource && !opts.cardContinuation && !opts.relayed && !opts.app?.fromApp
+    ? workSettings.select(botId, threadId, text, [bot.name, bot.title].filter(Boolean).join(" ")) : undefined;
+  if (workChoice && (!getManagedEngine(workChoice.engine) || linkLimited || cloudGuestDriven(threadId) || botApiThread(threadId))) {
+    throw Object.assign(new Error("请检查工作引擎安装状态和当前会话的授权。"), { status: 409 });
+  }
+  const resolvedImages = extractTurnImages(workChoice?.text ?? text);
+  const imageRoute = chooseImageRoute(bot, task, workChoice ? 0 : resolvedImages.images.length, imageRouteTurnHost, approvalModeFor(bot));
+  const turnSelection = workChoice ? bot.modelSelection : imageRoute.selection;
+  const plan = turnSurfacePlan(bot, opts?.runOn, threadId), selectedInstance = registry.get(turnSelection.instanceId);
+  const workTurnId = opts?.userMessage?.id ?? opts?.sendId ?? randomUUID();
+  const instance = workChoice && selectedInstance ? workDriver.forTurn(selectedInstance, {
+    engine: workChoice.engine, turnId: workTurnId, workspace: workChoice.workspace,
+    target: currentWorkTarget(botId, threadId, workTurnId, turnSelection, workChoice.grant),
+  }) : selectedInstance;
   if (!instance) {
     if (removedComputerInstanceIds(cfg.instances).has(turnSelection.instanceId)) void retryComputerEngineMove();
     throw noAiNotice.refusal(threadId, opts?.sender, turnSelection.instanceId) ?? Object.assign(new Error(`provider instance "${turnSelection.instanceId}" is unavailable — pick another model in settings`), { status: 409 });
   }
-  const policyRefusal = policyModelRefusal(instance) ?? teamConnections.tierModelRefusal(threadId, opts?.sender?.id, { driverKind: instance.driverKind, name: engineName(instance.instanceId) }, turnSelection.model) ?? undefined;
+  const policyRefusal = policyModelRefusal(selectedInstance ?? instance) ?? teamConnections.tierModelRefusal(threadId, opts?.sender?.id, { driverKind: instance.driverKind, name: engineName(instance.instanceId) }, turnSelection.model) ?? undefined;
   if (policyRefusal) throw Object.assign(new Error(policyRefusal), { status: 409, code: "managed_policy" });
   const toolScope = toolScopeForTurn(bot.id);
   guestDrivenTurns.delete(threadId); linkLimits.begin(threadId, linkSays, instance.driverKind);
@@ -7537,7 +7590,7 @@ async function beginTurn(
     throw Object.assign(new Error(botApiThread(threadId) ? serverLine(threadLanguage(threadId), "server.botApi.engineRefusal") : guestEngineRefusal(threadId)), { status: 409, code: "guest_engine" });
   } if (linkSays && instance.adapter.capabilities.guestTurns !== "confined") throw Object.assign(new Error(linkSays.engineRefusal), { status: 409, code: "link_engine" });
   const usesNativeImageInput = instance.adapter.capabilities.nativeImageInput === true;
-  let providerText = promptWithDataContext(usesNativeImageInput ? resolvedImages.text : text, opts?.dataContext);
+  let providerText = promptWithDataContext(usesNativeImageInput ? resolvedImages.text : workChoice?.text ?? text, opts?.dataContext);
   const turnImages = usesNativeImageInput ? resolvedImages.images : [], turnVideos = opts?.compactOnly ? [] : nativeClips(resolvedImages.videos, instance.adapter.capabilities, turnImages);
   const commsDepth = opts?.commsDepth ?? 0;
   if (commsDepth > 0) markInternalTurn(threadId);
@@ -7562,7 +7615,8 @@ async function beginTurn(
   const instanceId = instance.instanceId;
   const automated = commsDepth > 0 || opts?.automationSource !== undefined
     || Boolean(opts?.unattended || opts?.cardContinuation || opts?.peerAsk || opts?.coordination || opts?.compactOnly || opts?.computerSelectionContinuation);
-  let { model, effort, variant, quickModel } = checkedDirectRoute(turnSelection !== bot.modelSelection ? { ...bot, modelSelection: turnSelection } : bot, task, store.activePath(threadId), resolvedImages, instance, automated || turnSelection !== bot.modelSelection, quickFallback.refused(instance.instanceId));
+  let { model, effort, variant, quickModel } = checkedDirectRoute(turnSelection !== bot.modelSelection ? { ...bot, modelSelection: turnSelection } : bot, task, store.activePath(threadId), resolvedImages, instance, automated || !!workChoice || turnSelection !== bot.modelSelection, quickFallback.refused(instance.instanceId));
+  if (workChoice) { model = turnSelection.model; effort = turnSelection.effort; quickModel = undefined; }
 
   let userMessage = opts?.userMessage;
   if (opts?.editedMessageId) {
@@ -7701,7 +7755,7 @@ async function beginTurn(
         drainQueuedSends();
         return;
       }
-      if (instance.driverKind !== "deepseekOfficial" && !automated && !opts?.userMessage?.peerAsk && !quickModel && !effort) { effort = await resolveTurnEffort(cfg, decider, { model, effort, variant }, instance, { ...turnEffortMessage(resolvedImages.text), priorTurnUsedTools: priorTurnUsedTools(store.activePath(threadId), userMessage.id) }) ?? effort; if (!directTurnClaimIsCurrent(bot.id, dispatchClaimId, threadId)) throw new DirectTurnSetupCancelled("turn stopped during effort selection"); }
+      if (!workChoice && instance.driverKind !== "deepseekOfficial" && !automated && !opts?.userMessage?.peerAsk && !quickModel && !effort) { effort = await resolveTurnEffort(cfg, decider, { model, effort, variant }, instance, { ...turnEffortMessage(resolvedImages.text), priorTurnUsedTools: priorTurnUsedTools(store.activePath(threadId), userMessage.id) }) ?? effort; if (!directTurnClaimIsCurrent(bot.id, dispatchClaimId, threadId)) throw new DirectTurnSetupCancelled("turn stopped during effort selection"); }
       if (variant === undefined) variant = effortAsVariant(model, effort, instance);
       const skipTranscript = new Set<string>([userMessage.id, ...(opts?.excludeMessageIds ?? [])]);
       const activeMessages = sinceFreshStart(store.activePath(threadId));
@@ -7820,7 +7874,7 @@ async function beginTurn(
         privateWorkspace
           ? store.pinTaskCwd(bot.id, threadId, privateWorkspace, { privateOnly: cloudGuestOpened(threadId) || botApiThread(threadId) })
           : null;
-      const cwd = (linkLimited ? privateWorkspace : pinnedCwd) ?? undefined; // work from the far side: the thread's own scratch folder, never the person's
+      const cwd = workChoice?.workspace ?? (linkLimited ? privateWorkspace : pinnedCwd) ?? undefined; // work from the far side: the thread's own scratch folder, never the person's
       const checkpointCwd = cwd && cwd !== privateWorkspace ? cwd : undefined;
       const dwebUrl = process.env.DWEB_URL?.trim();
       if (dwebUrl) integrations.dweb = { url: dwebUrl };
@@ -8314,10 +8368,10 @@ async function beginTurn(
       handoffs.dispatching(threadId, dispatchClaimId, dispatchContext.handoff);
       const clock = takesTurnClock(userTurnText) ? turnClockLine(Date.now(), hostTimeZone()) + nearLimitNote(runsOnOwnSubscription(instanceId) ? undefined : limitClock.limit(instanceId), engineName(instanceId), hostTimeZone()) : "";
       const shareNote = skillsHost.shareNote(bot, threadId, Boolean(privateWorkspace)), opensNoFiles = !worksInWorkspace || guestConfined || linkLimited;
-      const startupRecovery = (opts?.automaticRecoveryIndex ?? 0) < startupBackups(liveBot ?? bot, cfg.automaticRecovery).length; const posted = unreadThreadPosts(store.activePath(threadId)); // post_to_thread messages left here since its last run
+      const startupRecovery = !workChoice && (opts?.automaticRecoveryIndex ?? 0) < startupBackups(liveBot ?? bot, cfg.automaticRecovery).length; const posted = unreadThreadPosts(store.activePath(threadId)); // post_to_thread messages left here since its last run
       const held = runsOnOwnSubscription(instanceId) ? null : limitTakeover.heldAtStart(bot, { instanceId, model }, startupRecovery); // a limit or a sign-out already known: straight to an AI that can carry on, with the reset only when one was named
       if (held) throw held.scope === "signed-out" ? Object.assign(new TurnAuthenticationRefusedError(`signed-out-${randomUUID()}`, `${engineName(instanceId)} is signed out.`, true), userErrorFields(userError("serverError.engine.signedOut", { name: engineName(instanceId) }))) : new TurnUsageLimitRefusedError(`limit-${randomUUID()}`, `${engineName(instanceId)} is at its usage limit.`, held.resetsAt, held.scope, true); perf.noteSetup(threadId, setup.done());
-      burgerDesk.remember(threadId, { generation: dispatchClaimId, ...(integrations.localComputer && !autoVmClaims.get(threadId)?.vps ? { computer: integrations.localComputer } : {}), toolScope, approvalFull: () => liveApprovalMode(bot, threadId, commsDepth > 0) === "full" }); const dispatch = await guardTurnDispatch(shareNote.after(savedSteps.dispatch.sendTurn(instance, personLine && !opts?.unattended && (!opts?.app?.context || opts.app.onlyTab) && !guestConfined ? { botId: bot.id, message: userMessage, turnText: text, placePicked: wants === "local" && placeSource !== "auto-pin" } : null, linkLimits.input(linkSays, instance, {
+      burgerDesk.remember(threadId, { generation: dispatchClaimId, ...(integrations.localComputer && !autoVmClaims.get(threadId)?.vps ? { computer: integrations.localComputer } : {}), toolScope, approvalFull: () => liveApprovalMode(bot, threadId, commsDepth > 0) === "full" }); const dispatch = await guardTurnDispatch(shareNote.after(savedSteps.dispatch.sendTurn(instance, !workChoice && personLine && !opts?.unattended && (!opts?.app?.context || opts.app.onlyTab) && !guestConfined ? { botId: bot.id, message: userMessage, turnText: text, placePicked: wants === "local" && placeSource !== "auto-pin" } : null, linkLimits.input(linkSays, instance, {
         threadId,
         botId: bot.id,
         startupRecovery,
@@ -8345,7 +8399,9 @@ async function beginTurn(
         ...skillsHost.turnSettings(bot, threadId, instance, managedPolicy.restrictsMcp(), cwd),
         cwd, ...(worksInWorkspace || guestConfined || cloudGuestOpened(threadId) ? {} : { toolResultFolder: messageFileRootsForThread(bot.id, threadId).find((root) => root !== ATTACHMENTS_DIR) }),
         botSettingsFile: botSettingsFile(bot),
-      }), (input) => quickFallback.sendTurn(instance, enginePrestart.note(instance.instanceId, input, personLine && !automated), quickModel ? { model, own: bot.modelSelection, onFallback: () => store.patchMessage(threadId, userMessage.id, { quickModel: undefined }) } : undefined))), () => companyShutdown || !directTurnClaimExists(bot.id, dispatchClaimId, threadId), async () => {
+      }), (input) => workChoice
+        ? instance.adapter.sendTurn({ ...input, cwd: workChoice.workspace, sessionReset: false, resumeCursor: undefined, startupRecovery: false })
+        : quickFallback.sendTurn(instance, enginePrestart.note(instance.instanceId, input, personLine && !automated), quickModel ? { model, own: bot.modelSelection, onFallback: () => store.patchMessage(threadId, userMessage.id, { quickModel: undefined }) } : undefined))), () => companyShutdown || !directTurnClaimExists(bot.id, dispatchClaimId, threadId), async () => {
         await (runningTurnEngines.get(threadId) ?? instance).adapter.interruptTurn(threadId).catch(() => {});
       });
       if (dispatch.cancelled) {
@@ -8393,7 +8449,7 @@ async function beginTurn(
       let e = cause; perf.noteNotStarted(threadId, cause instanceof TurnNotStartedError ? cause.turnId : null, cause instanceof TurnUsageLimitRefusedError ? { limit: cause.scope, engine: registry.get(instanceId)?.driverKind ?? null, resetsAt: cause.resetsAt } : cause instanceof TurnAuthenticationRefusedError ? { signedOut: true } : {});
       // Only the driver can prove a task was never submitted; an error string is not that proof.
       const claimed = e instanceof TurnNotStartedError && directTurnClaimIsCurrent(bot.id, dispatchClaimId, threadId);
-      const mayRecover = claimed && !outOfProcesses((e as Error).message); // the server had no room: no backup AI is tried
+      const mayRecover = !workChoice && claimed && !outOfProcesses((e as Error).message); // the server had no room: no backup AI is tried
       if (e instanceof TurnNotStartedError) {
         retireProviderTurn(e.turnId);
         if (runsOnOwnSubscription(instanceId)) { /* one person's own subscription: never a hold for everyone */ } else if (e instanceof TurnUsageLimitRefusedError && !e.known) { if (e.scope === "engine") limitClock.noteLimit(instanceId, e.resetsAt); else limitTakeover.holdModel({ instanceId, model }, e.scope, e.resetsAt); } else if (e instanceof TurnAuthenticationRefusedError && !e.known) limitTakeover.noteSignedOut(instanceId);
@@ -12226,6 +12282,27 @@ const deepSeekAccess = {
   allowed: (auth: RequestAuth) => ownerOrAdmin(auth) && (auth.kind !== "session" || sessions.isLive(auth.session.id)),
 };
 ROUTES.push(createDeepSeekBalanceRoutes(deepSeekAccess), createDeepSeekOcrRoutes(deepSeekAccess));
+ROUTES.push(createWorkRoutes({
+  allowed: auth => !CLOUD_HOME && !HOSTED_WORKSPACE && deepSeekAccess.allowed(auth),
+  canEdit: (auth, botId, threadId) => Boolean(store.taskByThread(botId, threadId)) &&
+    !store.groupByThread(threadId) && !botApiThread(threadId) && !cloudGuestDriven(threadId) &&
+    visibleTo(viewerFor(auth)).thread(threadId) && levelOf(auth, botId) === "edit",
+  proposed: (botId, threadId) => store.taskByThread(botId, threadId)?.cwd || store.bot(botId)?.cwd || ensureTaskWorkspace(botId, threadId),
+  host: () => DESKTOP_MANAGED ? "当前电脑" : "个人服务",
+  busy: (botId, threadId) => threadBusy(botId, threadId) || hasQueuedSteeredMessages(botId, threadId),
+  current: workDriver.current,
+  viewToken: () => desktopWorkViewToken,
+  settings: workSettings,
+  view: async (botId, threadId, row) => {
+    const model = store.projectBotForTask(botId, threadId)?.modelSelection;
+    const grant = workSettings.revision(botId, threadId);
+    if (!model || !grant || grant === "expired" || row.instanceId !== model.instanceId || row.model !== model.model) {
+      throw new Error("当前会话的模型或授权已变化。");
+    }
+    return workDriver.loginUrl(botId, threadId, currentWorkTarget(botId, threadId, row.turnId, model, grant));
+  },
+}));
+store.onChange(change => { if (change.type === "bot.deleted") workSettings.forget(change.botId); });
 const instanceRoutes = createInstanceRoutes({
   store, cfg, registry, sessions, providerAuthSessions,
   hostedModels: Boolean(hostedModels),
@@ -14691,6 +14768,7 @@ const gracefulShutdown = createGracefulShutdown({
       tunnelListener?.close(); void tailnetShare.close(); void lanShare.close(); phoneRelay?.stop(); stopCloudHomeConnectedApps();
     },
     () => phoneScreen.closeAll(),
+    async () => { await workDriver.close(); workSettings.close(); },
     async () => { await managedDesktop.close(); await registry.disposeAll(); },
     async () => { await dataEngine.closeAll().catch((error) => console.warn("data: close failed", error)); },
     async () => {

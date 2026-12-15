@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { followBounds } from "@/lib/follow-bounds";
 import { useNativeViewObscured } from "@/lib/native-view-obscured";
 import { usePageVisible } from "@/lib/page-visible";
+import { relayLink } from "@/lib/relay-server";
 import { getWorkThread } from "@/state/work";
 import { TAB_PANEL_FOCUS, tabPanelProps } from "./computer-panel-tabs";
 
@@ -14,7 +15,8 @@ type Bridge = NonNullable<NonNullable<Window["ogb"]>["workView"]>;
 /** 计算机面板读取现有会话。只有用户主动打开时才向本机主进程申请接管。 */
 export function ComputerPanelWork({ botId, threadId, busy, children }: Target & { busy: boolean; children: ReactNode }) {
   const visible = usePageVisible();
-  const [session, setSession] = useState<Session | null>(null);
+  const link = relayLink();
+  const [session, setSession] = useState<(Session & { link: typeof link }) | null>(null);
   useEffect(() => {
     if (!visible || !botId || !threadId) return;
     const controller = new AbortController();
@@ -22,20 +24,21 @@ export function ComputerPanelWork({ botId, threadId, busy, children }: Target & 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
       const state = await getWorkThread(botId, threadId, signal, true).catch(() => null);
-      if (signal.aborted) return;
+      if (signal.aborted || link !== relayLink()) return;
       const current = state?.current;
-      const ready = state?.confirmed && current?.engine === "dsh" && current.sessionId
-        && !["preparing", "submitted"].includes(current.phase);
-      setSession(ready ? { sessionId: current.sessionId!, model: current.model } : null);
-      if (busy || ready) timer = setTimeout(read, busy ? 3_000 : 12_000);
+      // 实际写入第一条消息前，DSH 可能把会话当作可替换的空白草稿。
+      const ready = state?.confirmed && state.engine === "dsh" && current?.engine === "dsh" && current.sessionId
+        && ["running", "completed", "failed", "cancelled"].includes(current.phase);
+      setSession(ready ? { sessionId: current.sessionId!, model: current.model, link } : null);
+      if (busy || (state?.confirmed && state.engine === "dsh")) timer = setTimeout(read, busy ? 3_000 : 12_000);
     };
     void read();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [botId, threadId, busy, visible]);
-  if (!session) return children;
+  }, [botId, threadId, busy, visible, link]);
+  if (!session || session.link !== link) return children;
   return (
     <SessionPanel key={session.sessionId} botId={botId} threadId={threadId} {...session}>
       {children}
@@ -44,7 +47,7 @@ export function ComputerPanelWork({ botId, threadId, busy, children }: Target & 
 }
 
 function SessionPanel({ botId, threadId, sessionId, model, children }: Target & Session & { children: ReactNode }) {
-  const bridge = window.ogb?.workView;
+  const bridge = relayLink() ? undefined : window.ogb?.workView;
   const [open, setOpen] = useState(false);
   const active = open && bridge;
   return (

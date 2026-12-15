@@ -20,7 +20,7 @@ const bridge = {
   layout: vi.fn(async (_input: { viewId: string; bounds: DesktopWorkspaceBounds | null }) => true),
   hide: vi.fn(async (_input: { viewId: string }) => true),
 };
-const state = { confirmed: true, current: { engine: "dsh", phase: "running", sessionId: "same-session", model: "deepseek-flash" } };
+const state = { confirmed: true, engine: "dsh", current: { engine: "dsh", phase: "running", sessionId: "same-session", model: "deepseek-flash" } };
 let root: Root;
 let host: HTMLDivElement;
 const render = (threadId = "project", busy = true) => act(async () => {
@@ -101,9 +101,11 @@ it("审批失效后回收视图，其他引擎和等待提交的任务不出现 
     await render(engine);
     expect(host.textContent).toBe("电脑预览");
   }
-  fixture.read.mockResolvedValue({ ...state, current: { ...state.current, phase: "submitted" } });
-  await render("pending");
-  expect(host.textContent).toBe("电脑预览");
+  for (const phase of ["preparing", "submitted", "accepted"]) {
+    fixture.read.mockResolvedValue({ ...state, current: { ...state.current, phase } });
+    await render(phase);
+    expect(host.textContent).toBe("电脑预览");
+  }
 });
 
 it("浏览器不请求桌面权限，提示前往实际运行任务的桌面端", async () => {

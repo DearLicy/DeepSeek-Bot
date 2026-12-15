@@ -51,7 +51,10 @@ jobs:
           node migration/dsh-smoke.mjs
       - name: 打开并复查原生 DSH 的独立 Electron 视图
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
-        run: xvfb-run -a node electron/work-view.electron.test.cjs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          xvfb-run -a node electron/work-view.electron.test.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         with:

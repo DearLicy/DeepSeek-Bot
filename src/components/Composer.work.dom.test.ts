@@ -32,7 +32,7 @@ let thread: WorkThread;
 let engines: WorkEngineStatus[];
 let root: Root;
 let container: HTMLDivElement;
-let patchFails = false;
+let patchError = "";
 let finishInstall: ((reply: Response) => void) | undefined;
 const writes: Array<{ path: string; value: unknown }> = [];
 const draft = () => `bot:${bot.id}:${bot.threadId}`;
@@ -65,7 +65,7 @@ beforeEach(() => {
   fixture.owner = true;
   fixture.dispatch.mockReset();
   writes.length = 0;
-  patchFails = false;
+  patchError = "";
   finishInstall = undefined;
   bot = {
     id: "engineer", threadId: "project", name: "工程师", title: "", description: "", color: "blue",
@@ -89,7 +89,7 @@ beforeEach(() => {
     if (path.startsWith("/api/work/engines")) return Response.json({ engines });
     if (path.startsWith("/api/work/bots/")) {
       if (init?.method === "PATCH") {
-        if (patchFails) return Response.json({ error: "conflict" }, { status: 409 });
+        if (patchError) return Response.json({ error: patchError }, { status: 409 });
         thread = { ...thread, ...JSON.parse(String(init.body)) };
       }
       return Response.json(thread);
@@ -162,10 +162,14 @@ it("自定义渠道可用同一套模式和引擎，目标设备选取文件夹�
   click('[aria-label="选择工作区文件夹"]');
   await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>("[data-work-workspace]")?.value).toBe("/chosen"));
   expect(dialog()?.textContent).toContain("my-model");
-  patchFails = true;
+  patchError = "conflict";
   click("[data-work-save]");
   await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("稍后再试"));
-  patchFails = false;
+  patchError = "请确认设备并选择该设备上的可用工作目录。";
+  click("[data-work-save]");
+  await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("工作目录"));
+  expect(document.querySelector<HTMLInputElement>("[data-work-workspace]")?.value).toBe("/chosen");
+  patchError = "";
   click("[data-work-save]");
   await vi.waitFor(() => expect(button('[data-work-selector="auto"]')).toBeTruthy());
   expect(thread).toMatchObject({ engine: "claude", workspace: "/chosen", confirmed: true });
@@ -288,4 +292,34 @@ it("配对设备变化后，旧窗口不得向另一台设备提交工作区或�
   expect(writes).toHaveLength(0);
   expect(input().value).toBe("/dsh 核对文件");
   expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("已切换目标设备");
+});
+
+it("自动模式的目录授权过期后，普通聊天仍可发送，工作请求重新确认", async () => {
+  bot.name = "小助手";
+  thread = { ...thread, mode: "auto", confirmed: false };
+  render();
+  await vi.waitFor(() => expect(button('[data-work-selector="auto"]')).toBeTruthy());
+  type("早上好");
+  press(input(), "Enter");
+  expect(sent()).toHaveLength(1);
+  expect(dialog()).toBeNull();
+  type("请检查项目文件");
+  press(input(), "Enter");
+  await ready();
+  expect(button('[data-work-mode="auto"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(sent()).toHaveLength(1);
+  expect(input().value).toBe("请检查项目文件");
+});
+
+it("自动模式按角色识别工程师，会在授权失效后重新确认", async () => {
+  bot.name = "小助手";
+  bot.title = "工程师";
+  thread = { ...thread, mode: "auto", confirmed: false };
+  render();
+  await vi.waitFor(() => expect(button('[data-work-selector="auto"]')).toBeTruthy());
+  type("继续");
+  press(input(), "Enter");
+  await ready();
+  expect(sent()).toHaveLength(0);
+  expect(input().value).toBe("继续");
 });

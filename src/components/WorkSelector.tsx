@@ -11,6 +11,7 @@ import { isNewChatThread, newChatThreadId } from "@/state/new-chat";
 import { useStoreRef } from "@/state/store-ref";
 import { getWorkThread, workEngineNames, type WorkThread } from "@/state/work";
 import type { Bot, InstanceInfo } from "@/state/store";
+import { isWorkRequest, workPrefix } from "../../shared/work-intent";
 import { WorkSelectorDialog } from "./WorkSelectorDialog";
 
 export type WorkCommand = "work" | "dsh";
@@ -18,7 +19,7 @@ const labels = { chat: "聊天", auto: "自动", work: "工作" };
 const icons = { chat: MessageCircle, auto: WandSparkles, work: BriefcaseBusiness };
 
 function workCommand(text: string): WorkCommand | undefined {
-  const id = /^\s*\/(work|dsh)(?:\s|$)/i.exec(text)?.[1].toLowerCase();
+  const id = workPrefix.exec(text)?.[1].toLowerCase();
   return id === "work" || id === "dsh" ? id : undefined;
 }
 
@@ -129,7 +130,8 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
       store.dispatch({ type: "error", message: owner === false ? "当前设备没有工作权限。" : "正在确认工作权限，请稍后再试。" });
       return true;
     }
-    const working = thread && thread.mode !== "chat";
+    const working = thread?.mode === "work" || (thread?.mode === "auto"
+      && isWorkRequest(text, [bot?.name, bot?.title].filter(Boolean).join(" ")));
     if (!command && !working) return makingRef.current || open;
     if (!startNew && working && thread && thread.confirmed && thread.workspace.trim() && (command !== "dsh" || thread.engine === "dsh")
       && !/^\s*\/(work|dsh)\s*$/i.test(text)) return open;

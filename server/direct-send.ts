@@ -28,6 +28,8 @@ export interface DirectSendInput {
   callId?: string;
   dataContext?: DataContext;
   personPresent: boolean;
+  /** 仅由原会话的直接发送路由授予，不从请求体或转发消息读取。 */
+  canStartWork?: boolean;
   app?: DirectApp;
   /** Sent while the bot works: steer into the running turn, queue after it, or restart it (shared/follow-up.ts). */
   followUp?: FollowUp;

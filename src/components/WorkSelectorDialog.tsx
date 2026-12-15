@@ -26,9 +26,15 @@ const buttonStyle = "inline-flex shrink-0 items-center justify-center gap-1 roun
 
 function failure(error: unknown, fallback: string) {
   const status = (error as { status?: number } | undefined)?.status;
+  const detail = error instanceof Error ? error.message : "";
   if (status === 403) return "当前设备没有工作权限，请使用已授权的设备。";
   if (status === 404) return "请连接支持工作引擎的服务后再试。";
-  if (status === 409) return "当前任务仍在执行，请稍后再试。";
+  if (status === 409) {
+    if (detail.includes("工作目录")) return "无法访问工作目录，请选择目标设备上的其他文件夹。";
+    if (detail.includes("未完成安装")) return "安装失败，请检查网络和磁盘空间后重试。";
+    if (detail.includes("点击安装")) return "请先安装所选引擎。";
+    return "当前任务仍在执行，请稍后再试。";
+  }
   if (status === 400 || status === 422) return "请确认工作区位于目标设备上，且允许访问。";
   return fallback;
 }
@@ -71,10 +77,14 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   const ready = thread && !saving && (!working || (workspace.trim() && selected?.installed && !busy));
 
   useEffect(() => {
+    if (relayLink() !== origin) {
+      setError("已切换目标设备，请关闭窗口后重新确认。");
+      return;
+    }
     const controller = new AbortController();
     setError("");
     void getWorkThread(bot.id, bot.threadId, controller.signal).then((value) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !targetCurrent()) return;
       setThread(value);
       setMode(command ? "work" : value.mode);
       setEngine(command === "dsh" ? "dsh" : value.engine);
@@ -83,7 +93,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
       if (!controller.signal.aborted) setError(failure(reason, "暂时无法读取会话设置，请检查连接。"));
     });
     return () => controller.abort();
-  }, [bot.id, bot.threadId, command, reload]);
+  }, [bot.id, bot.threadId, command, reload, origin]);
 
   // 只在选择工作时读安装状态，窗口关闭后由宿主继续安装。
   const [refresh, setRefresh] = useState(0);
@@ -118,7 +128,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
     setEngineError("");
     try {
       const result = await (cancel ? cancelWorkEngineInstall(engine) : installWorkEngine(engine));
-      if (engineRequest.current === revision) setEngines(result.engines);
+      if (engineRequest.current === revision && targetCurrent()) setEngines(result.engines);
     } catch (reason) {
       if (engineRequest.current === revision) setError(failure(reason, cancel ? "取消安装失败，请重试。" : "安装失败，请检查网络后重试。"));
     } finally {
