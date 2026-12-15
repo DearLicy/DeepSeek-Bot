@@ -1,17 +1,24 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { WireBot } from "../../shared/wire.ts";
+import { ATTACHMENTS_DIR } from "../attachments.ts";
 import { json, readBody } from "../harness/http.ts";
+import { pageSize } from "../host/message-pages.ts";
+import { deleteThread, importThread } from "../message-db.ts";
 import { resolveRequestAuth } from "../request-auth.ts";
 import { createEventFeed, type EventWriter } from "../routes/event-feed.ts";
 import { dispatchRoutes } from "../routes/pass.ts";
+import { createThreadRoutes, type ThreadRouteDeps } from "../routes/threads.ts";
 import { createUpgrades } from "../routes/upgrades.ts";
 import { SessionRegistry } from "../sessions.ts";
+import type { Message } from "../store.ts";
+import { workFileBinding } from "../work/delivery-ref.ts";
 import { WorkSettings } from "../work/preferences.ts";
 import { createPagesPairing } from "./pairing.ts";
 
@@ -36,6 +43,8 @@ let dir: string, workspace: string, now: number, owner: string;
 let sessions: SessionRegistry, settings: WorkSettings, pairing: ReturnType<typeof createPagesPairing>;
 let app: ReturnType<typeof createServer>, port: number;
 const streams = new Map<string, EventWriter>();
+let messages: Message[];
+const page = () => ({ messages, activeLeafId: messages.at(-1)?.id ?? null });
 
 const file = () => join(dir, "sessions.json");
 function open() {
@@ -45,12 +54,13 @@ function open() {
     env, sessions, settings, enabled: true, cursor: () => "abc:4",
     canEdit: (_auth, id, thread) => id === selected.botId && thread === selected.threadId,
     bot: (id, thread) => id === selected.botId && thread === selected.threadId ? bot : undefined,
-    messagePage: () => ({ messages: [], activeLeafId: null }),
+    messagePage: page,
     queues: () => ({ private: ["不可见"], approved: ["当前任务"] }),
   });
 }
 
 beforeEach(async () => {
+  messages = [];
   now = 1_790_000_000_000;
   dir = mkdtempSync(join(tmpdir(), "pages-test-"));
   workspace = join(dir, "project");
@@ -59,6 +69,12 @@ beforeEach(async () => {
   open();
   owner = sessions.issue({ label: "管理员", scopes: ["admin", "client"] }).token;
   const feed = createEventFeed(createUpgrades(), 60_000, id => sessions.isLive(id));
+  const threads = createThreadRoutes({
+    store: { botByThread: (thread: string) => thread === selected.threadId ? bot : undefined },
+    viewerFor: () => ({}), visibleTo: () => ({ thread: (thread: string) => thread === selected.threadId }),
+    workspaceAccess: () => null, desktopMutationToken: () => undefined, companionMutationToken: () => undefined,
+    cliOwnerToken: () => undefined, pageSize, defaultPage: 200, messagePage: page, messagePageBefore: page,
+  } as unknown as ThreadRouteDeps);
   app = createServer(async (req, res) => {
     try {
       const url = new URL(req.url!, serverOrigin);
@@ -72,6 +88,8 @@ beforeEach(async () => {
       if (!gate.auth) return json(res, gate.status, { error: "登录无效" });
       const auth = gate.auth;
       if (await dispatchRoutes([pairing.route], { req, res, auth, url, path, method, readBody, json })) return;
+      if (path.startsWith("/api/threads/approved/messages") &&
+          await dispatchRoutes([threads], { req, res, auth, url, path, method, readBody, json })) return;
       if (auth.kind !== "session") return json(res, 403, {});
       if (path === "/api/events") {
         const session = auth.session;
@@ -97,6 +115,9 @@ beforeEach(async () => {
       if (path === "/api/config") return json(res, 200, { profile: { email: "不可见" }, deepseek: { configured: true, key: "不可见" } });
       if (path === work) return json(res, 200, { workspace, confirmed: true });
       if (method === "POST") await readBody(req);
+      if (path === "/api/bots/engineer/messages" && messages.length) {
+        return json(res, 202, { ok: true, threadId: selected.threadId, message: messages[0] });
+      }
       return json(res, 200, {
         scopes: auth.scopes, allowed: pairing.allowed(auth), active: pairing.canEdit(auth, "engineer", "approved"),
         other: pairing.canEdit(auth, "engineer", "private"),
@@ -122,15 +143,16 @@ afterEach(async () => {
 // 夹具在独立回环端口模拟 HTTPS 代理完成解密之后收到的请求。完整 TLS 链在容器及浏览器验收。
 type Headers = Record<string, string>;
 function send(path: string, headers: Headers = {}, data?: unknown, method = data ? "POST" : "GET") {
-  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: Record<string, any> }>((resolve, reject) => {
+  return new Promise<{ status: number; headers: IncomingHttpHeaders; body: Record<string, any>; bytes: Buffer }>((resolve, reject) => {
     const call = request({ port, host: "127.0.0.1", path, method, headers: {
       host, "x-forwarded-proto": "https", "content-type": "application/json", ...headers,
     } }, res => {
-      let raw = "";
-      res.setEncoding("utf8");
-      res.on("data", value => { raw += value; });
+      const chunks: Buffer[] = [];
+      res.on("data", value => { chunks.push(value); });
       res.on("end", () => {
-        try { resolve({ status: res.statusCode!, headers: res.headers, body: raw ? JSON.parse(raw) : {} }); }
+        const bytes = Buffer.concat(chunks);
+        const raw = res.headers["content-disposition"] ? "" : bytes.toString();
+        try { resolve({ status: res.statusCode!, headers: res.headers, body: raw ? JSON.parse(raw) : {}, bytes }); }
         catch (error) { reject(error); }
       });
       res.on("error", reject);
@@ -266,6 +288,98 @@ it("配对中撤换目录、授权变化或主动断开都会拒绝旧设备", a
   const second = await pair();
   expect((await send("/api/pages/session", deviceHeaders(second.token), undefined, "DELETE")).status).toBe(200);
   expect((await send("/api/pages/session", deviceHeaders(second.token))).status).toBe(401);
+});
+
+it("由原版消息接口保存已交付副本，所有消息入口隐藏本机路径与内部绑定", async () => {
+  const { id, token } = await pair();
+  const headers = deviceHeaders(token);
+  const session = sessions.record(id)!;
+  const scope = session.pages!;
+  const name = "交付说明.md";
+  const saved = join(ATTACHMENTS_DIR, randomUUID() + ".md");
+  const other = join(ATTACHMENTS_DIR, randomUUID() + ".md");
+  const source = join(workspace, name);
+  const content = Buffer.from("# 成果\n逐字节比对\n");
+  mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+  writeFileSync(saved, content);
+  writeFileSync(other, "其他消息的附件");
+  writeFileSync(source, "工作区后续改动");
+  const original: Message = {
+    role: "bot", kind: "text", text: "", id: randomUUID(), at: now, sentInTurn: randomUUID(),
+    attachments: [{ kind: "file", mime: "text/markdown", path: saved, name, source }],
+  };
+  const delivery = { ...original, workDelivery: workFileBinding(scope, original) };
+  expect(delivery.workDelivery).toBeTruthy();
+  const legacy = '[旧文件](<file:///private/example.md>)';
+  const upload = '<attached-file path="/private/example.md" name="example.md" />';
+  messages = [
+    delivery,
+    { ...original, id: "unsigned" },
+    { ...delivery, id: "upload", role: "user", text: upload },
+    { ...delivery, id: "changed", sentInTurn: randomUUID() },
+    { ...delivery, id: "copied" },
+    { ...original, id: "link", text: legacy, attachments: [] },
+    { ...delivery, id: "multiple", attachments: [...original.attachments!, ...original.attachments!] },
+  ];
+  importThread(scope.threadId, messages, delivery.id);
+  const history = "/api/threads/approved/messages";
+  const file = (id: string) => history + "/" + id + "/file";
+  const route = file(delivery.id);
+  const ref = (id: string) => "work-result/" + id + "/" + encodeURIComponent(name);
+  const path = ref(delivery.id);
+  const body = { path };
+  try {
+    const all = (await send("/api/bots?messages=200", headers)).body.bots[0].messages;
+    expect(all[0].attachments).toEqual([{ name, path, kind: "file", mime: "text/markdown" }]);
+    for (const row of all.slice(1)) expect(row.attachments).toBeUndefined();
+    expect((await send("/api/bots/engineer", headers)).body.bot.messages).toEqual(all);
+    expect((await send(history + "?before=older", headers)).body.messages).toEqual(all);
+    const submit = (text: string) => send("/api/bots/engineer/messages", headers, { text, threadId: scope.threadId, sendId: randomUUID() });
+    expect((await submit("继续")).body.message).toEqual(all[0]);
+    expect((await submit(upload)).status).toBe(403);
+    for (const kind of ["message", "message.patch"]) {
+      const frame = pairing.frame(session, JSON.stringify({ kind, threadId: scope.threadId, message: delivery }));
+      expect(JSON.parse(frame!).message).toEqual(all[0]);
+    }
+    const serialized = JSON.stringify(all);
+    for (const secret of [saved, source, "workDelivery", "sentInTurn", "file://", "/private/"]) {
+      expect(serialized).not.toContain(secret);
+    }
+    const result = await send(route, headers, body);
+    expect(result.status).toBe(200);
+    expect(result.headers["content-disposition"]).toContain(encodeURIComponent(name));
+    expect(result.headers["access-control-expose-headers"]).toBe("Content-Disposition");
+    expect(result.headers["cache-control"]).toContain("no-store");
+    expect(result.bytes).toEqual(content);
+    for (const row of messages.slice(1)) expect((await send(file(row.id), headers, { path: ref(row.id) })).status).toBe(403);
+    for (const data of [{ path: saved }, { path: source }, { path: ref("upload") }, { path: path + "x" },
+      { path, listFolder: true }, { path, entry: "a.md" }, { path, media: true }, { path, allowOutsideWorkspace: true }]) {
+      expect((await send(route, headers, data)).status).toBe(403);
+    }
+    expect((await send(route, headers)).status).toBe(403);
+    expect((await send(route + "?preview=1", headers, body)).status).toBe(403);
+    expect((await send(route.replace("approved", "private"), headers, body)).status).toBe(403);
+    expect((await send(route, { ...headers, range: "bytes=0-1" }, body)).status).toBe(403);
+    rmSync(saved);
+    linkSync(other, saved);
+    expect((await send(route, headers, body)).status).toBe(403);
+    rmSync(saved);
+    if (process.platform !== "win32") {
+      symlinkSync(other, saved);
+      expect((await send(route, headers, body)).status).toBe(403);
+      rmSync(saved);
+    }
+    writeFileSync(saved, content);
+    const next = await pair();
+    expect((await send(route, headers, body)).status).toBe(401);
+    expect((await send(route, deviceHeaders(next.token), body)).status).toBe(403);
+    expect((await send(history, deviceHeaders(next.token))).body.messages[0].attachments).toBeUndefined();
+    sessions.revoke(next.id);
+    expect((await send(route, deviceHeaders(next.token), body)).status).toBe(401);
+  } finally {
+    deleteThread(scope.threadId);
+    for (const entry of [saved, other]) rmSync(entry, { force: true });
+  }
 });
 
 it("通过原版事件流投递单会话实时帧，撤销后立即关闭并拒绝旧设备", async () => {

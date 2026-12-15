@@ -58,7 +58,7 @@ function reload() {
 
 // 服务端仍逐个核对设备、来源、工作区和请求体。浏览器也只把当前会话需要的请求送出，
 // 例如设置中误填的模型密钥、网页私有插件、其他会话草稿都不会被转发。
-function route(row: Pairing, url: URL, method: string, bytes?: Uint8Array | null): Response | undefined {
+function route(row: Pairing, url: URL, method: string, bytes?: Uint8Array | null): Response | Uint8Array | undefined {
   const { pathname: path } = url;
   const bot = "/api/bots/" + row.botId;
   const thread = "/api/threads/" + row.threadId;
@@ -81,11 +81,28 @@ function route(row: Pairing, url: URL, method: string, bytes?: Uint8Array | null
     ].includes(path)) return;
   }
   if (method === "POST") {
+    const file = /^\/api\/threads\/([\w-]+)\/messages\/([\w-]{1,128})\/file$/.exec(path);
+    if (file && file[1] === row.threadId) {
+      try {
+        const body = JSON.parse(new TextDecoder().decode(bytes ?? undefined));
+        if (typeof body?.path !== "string" || body.path.length > 4096 ||
+            Object.keys(body).some(key => key !== "path" && key !== "listFolder") ||
+            (body.listFolder !== undefined && body.listFolder !== true)) return invalid();
+        const prefix = "work-result/" + file[2] + "/";
+        const name = decodeURIComponent(body.path.slice(prefix.length));
+        if (!name || name === "." || name === ".." || /[\p{Cc}\\/]/u.test(name) ||
+            body.path !== prefix + encodeURIComponent(name)) return invalid();
+        // 原版保存控件默认同时探测文件夹，配对仅转发这条消息里的成果引用。
+        return new TextEncoder().encode(JSON.stringify({ path: body.path }));
+      } catch { return invalid(); }
+    }
     if (path === bot + "/read") return Response.json({ ok: true });
     if (path === thread + "/respond" || (row.view && path === work + "/preview")) return;
     if (path === bot + "/messages" || path === bot + "/interrupt") {
       try {
-        if (JSON.parse(new TextDecoder().decode(bytes ?? undefined))?.threadId === row.threadId) return;
+        const body = JSON.parse(new TextDecoder().decode(bytes ?? undefined));
+        if (body?.threadId === row.threadId && !Object.hasOwn(body, "attachments") &&
+            !(typeof body.text === "string" && /<attached-(?:image|file|audio)\b/i.test(body.text))) return;
       } catch {
         return invalid();
       }
@@ -131,7 +148,8 @@ export function pagesPairedLink(): ServerLink | undefined {
       const url = new URL(path, row.server);
       if (url.origin !== row.server) return invalid();
       const result = route(row, url, method, request?.body);
-      if (result) return result;
+      if (result instanceof Response) return result;
+      const body = result ?? request?.body;
       const ticket = await credential;
       if (active !== row || stop.signal.aborted) throw interrupted();
       if (!ticket || row.expiresAt <= Date.now() || readPairing()?.id !== row.id) {
@@ -151,7 +169,7 @@ export function pagesPairedLink(): ServerLink | undefined {
       try {
         response = await fetch(url, {
           ...requestOptions, headers, method, signal,
-          body: request?.body ? new Uint8Array(request.body) : undefined,
+          body: body ? new Uint8Array(body) : undefined,
         });
       } catch {
         if (request?.signal?.aborted || stop.signal.aborted) throw interrupted();

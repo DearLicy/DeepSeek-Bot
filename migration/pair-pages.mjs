@@ -25,11 +25,11 @@ const file = join(workspace, scenario.name);
 const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, USER: "fixture", LANG: "C.UTF-8", TZ: "UTC" };
 const key = "sk-" + randomBytes(24).toString("hex");
 const secrets = new Set([key]);
-const unknown = new Set();
+const unknown = new Set([home, encodeURIComponent(home), '"workDelivery":', '"sentInTurn":']);
 const modelSelection = { instanceId: "deepseekOfficial", model: scenario.model };
 const report = {
   source: "临时证书下的两个独立 HTTPS 站点、原版静态应用、个人服务和真实 DSH。上游为回环模拟，未访问计费模型。",
-  passed: false, checks: [], captures: [], responses: {}, denied: {}, leaks: 0, pageErrors: 0, serverErrors: 0,
+  passed: false, checks: [], captures: [], responses: {}, denied: {}, leaks: 0, pageErrors: 0, serverErrors: 0, fileRequests: 0,
 };
 let stage = "启动两个只在本轮验收中受信任的 HTTPS 站点和原版个人服务";
 let child, sites, browser, context, page, owner;
@@ -134,7 +134,7 @@ async function openPage() {
     if (response.status() >= 500) report.serverErrors++;
     if (url.origin !== sites.service) return;
     const category = url.pathname.match(/^\/api\/(pages\/exchange|pages\/session|events|bots|instances|config|auth\/session)$/)?.[1] ||
-      url.pathname.match(/\/(messages|respond|interrupt)$/)?.[1] ||
+      url.pathname.match(/\/(messages|respond|interrupt|file)$/)?.[1] ||
       (url.pathname.startsWith("/api/work/") ? "work" : "other");
     report.responses[response.request().method() + " " + category] = response.status();
   });
@@ -248,6 +248,7 @@ try {
   context.on("request", request => {
     inspect(request.url());
     const target = new URL(request.url());
+    if (target.origin === sites.service && target.pathname.endsWith("/file") && request.method() !== "OPTIONS") report.fileRequests++;
     if (target.origin === sites.service || target.origin === sites.pages || !/^https?:$/.test(target.protocol)) return;
     report.blocked = (report.blocked ?? 0) + 1;
   });
@@ -349,7 +350,7 @@ try {
   for (const event of ["review", "write", "present", "completed"]) assert.equal(counts()[event], 1);
   done();
 
-  stage = "重开同一静态网址，自动恢复配对与工作记录，沿用原 DSH 会话追问";
+  stage = "重开同一静态网址，自动恢复配对与工作记录";
   await openPage();
   await online();
   await reply(scenario.reply).waitFor();
@@ -357,6 +358,73 @@ try {
   assert.equal(await locator('[data-ask-card="approval"]:visible').count(), 0);
   await storage(true);
   await capture("resumed");
+  done();
+
+  stage = "核对聊天快照与历史，工作成果仅保留当前消息的相对引用";
+  const thread = "/api/threads/" + encodeURIComponent(threadId);
+  const fileApi = id => thread + "/messages/" + encodeURIComponent(id) + "/file";
+  const snapshot = await sites.request("/api/bots?messages=200");
+  const history = await sites.request(thread + "/messages");
+  assert.equal(snapshot.status, 200);
+  assert.equal(history.status, 200);
+  const delivered = messages => {
+    assert.ok(Array.isArray(messages));
+    const rows = messages.filter(message => message.attachments?.some(item => item.name === scenario.name));
+    assert.equal(rows.length, 1);
+    const [message] = rows;
+    assert.ok(message.id && !Object.hasOwn(message, "workDelivery") && !Object.hasOwn(message, "sentInTurn"));
+    assert.equal(message.attachments.length, 1);
+    const [attachment] = message.attachments;
+    assert.ok(attachment.kind === "file" && !Object.hasOwn(attachment, "source"));
+    assert.equal(attachment.path, "work-result/" + message.id + "/" + encodeURIComponent(attachment.name));
+    inspect(JSON.stringify(message), true);
+    const another = messages.find(item => item.role === "user" && item.id && item.id !== message.id);
+    assert.ok(another);
+    return { id: message.id, path: attachment.path, otherId: another.id };
+  };
+  const result = delivered(snapshot.data.bots.find(row => row.id === botId).messages);
+  assert.deepEqual(delivered(history.data.messages), result);
+  const endpoint = fileApi(result.id);
+  const readFileBody = { method: "POST", body: { path: result.path } };
+  assert.equal(report.fileRequests + report.transport.files, 0);
+  done();
+
+  stage = "点击原版聊天附件的保存按钮，只请求一次并逐字节核对实际下载";
+  const save = locator('[role="log"]').getByRole("button", { name: "保存 " + scenario.name + " 的副本", exact: true });
+  const [download, response] = await Promise.all([
+    page.waitForEvent("download"),
+    page.waitForResponse(item => item.url() === sites.service + endpoint && item.request().method() === "POST"),
+    save.click(),
+  ]);
+  assert.equal(response.status(), 200);
+  const headers = await response.allHeaders();
+  assert.ok(headers["cache-control"]?.includes("no-store") && !headers["set-cookie"]);
+  inspect(headers["content-disposition"] ?? "", true);
+  assert.deepEqual(response.request().postDataJSON(), readFileBody.body);
+  assert.ok(download.url().startsWith("blob:" + sites.pages + "/"));
+  assert.equal(download.suggestedFilename(), scenario.name);
+  assert.equal(await download.failure(), null);
+  const bytes = await readFile(await download.path());
+  assert.ok(bytes.equals(await readFile(file)) && bytes.equals(Buffer.from(scenario.content)));
+  report.delivery = { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  await download.delete();
+  assert.equal(report.fileRequests, 1);
+  assert.equal(report.transport.files, 1);
+  await capture("downloaded");
+  done();
+
+  stage = "拒绝直接打开附件、替换文件名、目录列表、跨消息及额外字段";
+  await denied("直接打开附件", endpoint, {});
+  await denied("改写文件名", endpoint, { method: "POST", body: { path: result.path + ".bak" } });
+  await denied("改为目录", endpoint, { method: "POST", body: { path: "work-result/" + result.id + "/" } });
+  await denied("读取目录列表", endpoint, { method: "POST", body: { path: result.path, listFolder: true } });
+  await denied("跨消息下载", fileApi(result.otherId), readFileBody);
+  await denied("跨线程下载", endpoint.replace(threadId, hidden.threadId), readFileBody);
+  await denied("带额外字段下载", endpoint, { method: "POST", body: { path: result.path, entry: scenario.name } });
+  assert.equal(report.transport.files, 1);
+  done();
+
+  stage = "沿用原 DSH 会话追问，核对审批与交付没有重放";
   await send(scenario.next);
   await reply(scenario.continued).waitFor({ timeout: 60_000 });
   await until(async () => {
@@ -379,6 +447,7 @@ try {
   await denied("已撤销会话", "/api/pages/session", {}, [401]);
   await denied("已撤销快照", "/api/bots", {}, [401]);
   await denied("已撤销事件流", "/api/events", {}, [401]);
+  await denied("已撤销附件", endpoint, readFileBody, [401]);
   await denied("已撤销发言", message, { method: "POST", body: { threadId, sendId: randomUUID(), text: "不应提交" } }, [401]);
   assert.equal((await host("/api/pages/devices")).devices.length, 0);
   await locator('[data-pages-connection="ended"]').waitFor({ timeout: 45_000 });
@@ -394,6 +463,8 @@ try {
   await storage(false);
   assert.equal(report.transport.exchange, 1);
   assert.equal(report.transport.staticApi + report.transport.foreignCookies, 0);
+  assert.equal(report.fileRequests, 1);
+  assert.equal(report.transport.files, 1);
   assert.equal(report.blocked ?? 0, 0);
   assert.ok(!Object.keys(counts()).some(name => name.startsWith("bad")));
   assert.equal(report.pageErrors + report.serverErrors, 0);

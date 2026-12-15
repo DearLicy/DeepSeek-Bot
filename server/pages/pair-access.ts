@@ -21,7 +21,8 @@ export const redeemCode = z.object({
   label: z.string().trim().max(60).default("网页设备"),
 }).strict();
 const message = z.object({
-  threadId: id, text: z.string().min(1), sendId: id, replyToId: id.nullish(),
+  threadId: id, text: z.string().min(1).refine(value => !/<attached-(?:image|file|audio)\b/i.test(value)),
+  sendId: id, replyToId: id.nullish(),
   followUp: z.enum(["queue", "steer", "restart"]).optional(),
 }).strict();
 const stop = z.object({ threadId: id, turnId: z.string().min(1).max(200).optional() }).strict();
@@ -34,6 +35,11 @@ const answer = z.object({
 }).strict();
 
 const reads = new Set(["/api/auth/session", "/api/pages/session", "/api/bots", "/api/config", "/api/instances", "/api/events", "/api/work/engines"]);
+const fileBody = z.object({ path: z.string().max(4096) }).strict();
+export function pagesFileMessage(scope: PagesGrant, path: string) {
+  const match = /^\/api\/threads\/([\w-]+)\/messages\/([\w-]{1,128})\/file$/.exec(path);
+  return match?.[1] === scope.threadId ? match[2] : undefined;
+}
 
 // 独立于上游常规成员的能力列表。新增上游接口不会使已配对网页自动取得新权限。
 export function pagesRoute(scope: PagesGrant, method: string, path: string): boolean {
@@ -44,10 +50,17 @@ export function pagesRoute(scope: PagesGrant, method: string, path: string): boo
   if (method === "DELETE") return path === "/api/pages/session";
   if (method !== "POST") return false;
   return path === bot + "/messages" || path === bot + "/interrupt" || path === thread + "/respond" ||
-    (scope.view && path === work + "/preview");
+    (scope.view && path === work + "/preview") || Boolean(pagesFileMessage(scope, path));
 }
 
 export function pagesBody(scope: PagesGrant, path: string, body: unknown): boolean {
+  const messageId = pagesFileMessage(scope, path);
+  if (messageId) {
+    const value = fileBody.safeParse(body).data?.path;
+    const prefix = "work-result/" + messageId + "/";
+    // 这里只校验引用形状，下载路由还要回查持久化的原消息和授权版本。
+    return Boolean(value?.startsWith(prefix) && value.length > prefix.length && !value.slice(prefix.length).includes("/"));
+  }
   if (path.endsWith("/messages")) return message.safeParse(body).data?.threadId === scope.threadId;
   if (path.endsWith("/interrupt")) return stop.safeParse(body).data?.threadId === scope.threadId;
   if (path.endsWith("/respond")) return answer.safeParse(body).success;

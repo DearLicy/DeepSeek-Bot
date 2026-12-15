@@ -44,7 +44,9 @@ jobs:
             src/components/settings/pages/DevicesPage.dom.test.ts src/components/{HelperIntro,Composer.work.dom,EnginesSettings.work.dom,ComputerPanelWork.dom,ChatTransferSettings.dom}.test.ts
       - name: 服务端受限配对、会话、审批、只读查看和撤销
         if: ${{ !cancelled() && matrix.mode == 'contracts' }}
-        run: pnpm exec vitest run server/pages/pairing.test.ts server/pages-view/ server/sessions.test.ts server/request-auth.test.ts server/routes/bot-messages.test.ts
+        run: |
+          pnpm exec vitest run server/pages/pairing.test.ts server/pages-view/ server/sessions.test.ts server/request-auth.test.ts \
+            server/routes/bot-messages.test.ts server/routes/threads-{message-downloads,file-handle}.test.ts
       - name: 核对迁移数据、备份预览、导入和还原
         if: ${{ !cancelled() && matrix.mode == 'contracts' }}
         run: pnpm exec vitest run shared/chat-transfer/ server/chat-transfer/

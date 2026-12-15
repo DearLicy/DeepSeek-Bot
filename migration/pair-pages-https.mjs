@@ -35,7 +35,7 @@ export async function httpsSites({ home, port, report, inspect }) {
   const tls = { cert: await readFile(certPath), key: await readFile(keyPath) };
   const pub = new X509Certificate(tls.cert).publicKey.export({ type: "spki", format: "der" });
   const pin = createHash("sha256").update(pub).digest("base64");
-  const stats = report.transport = { pages: 0, staticApi: 0, preflight: 0, crossSite: 0, exchange: 0, streams: 0, closed: 0, foreignCookies: 0 };
+  const stats = report.transport = { pages: 0, staticApi: 0, preflight: 0, crossSite: 0, exchange: 0, streams: 0, closed: 0, foreignCookies: 0, files: 0 };
   let device;
   const sites = [];
   async function start(host, handle) {
@@ -87,6 +87,7 @@ export async function httpsSites({ home, port, report, inspect }) {
       delete headers["x-openmausbot-cli"];
       // 保持上游 SSE 流式写入，不在反代中创建额外会话或代签授权。
       const upstream = http.request({ host: loopback, port, path: req.url, method: req.method, headers }, response => {
+        if (path.endsWith("/file") && response.statusCode >= 200 && response.statusCode < 300 && req.method !== "OPTIONS") stats.files++;
         const stream = path === "/api/events" && response.statusCode === 200 && req.method === "GET";
         if (stream) {
           stats.streams++;

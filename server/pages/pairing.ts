@@ -8,8 +8,8 @@ import { isSameOrigin, requestOrigin, requestSource, type RequestAuth, type Requ
 import { PASS, type RouteHandler } from "../routes/pass.ts";
 import { formatPairingCode, type PagesGrant, type SessionRecord, type SessionRegistry } from "../sessions.ts";
 import type { WorkSettings } from "../work/preferences.ts";
-import { createCode, pagesBody, pagesRoute, pagesWorkAllowed, redeemCode, registerPagesRequest } from "./pair-access.ts";
-import { pagesBot, pagesFrame, pagesInstances, pagesQueues } from "./projection.ts";
+import { createCode, pagesBody, pagesFileMessage, pagesRoute, pagesWorkAllowed, redeemCode, registerPagesRequest } from "./pair-access.ts";
+import { pagesBot, pagesFrame, pagesInstances, pagesMessage, pagesQueues, pagesReply } from "./projection.ts";
 
 type Dependencies = {
   enabled: boolean;
@@ -177,7 +177,21 @@ export function createPagesPairing(deps: Dependencies) {
       return pagesBody(scope, path, body) ? null : { status: 403, error: "请在已授权的工作会话中提交此操作。" };
     });
 
-    if (path === "/api/events") {
+    if (pagesFileMessage(scope, path)) {
+      if (url.search || req.headers.range) return deny(403, "仅允许保存当前消息的完整工作成果。");
+      res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+      // 已开始传输时立即中断。尚未开始时，文件路由会在打开副本后再次核对授权。
+      const signal = settings.signal(scope.revision);
+      const abort = () => { if (res.headersSent && !res.writableEnded) res.destroy(); };
+      const off = sessions.onSessionRevoked(id => { if (id === session.id) abort(); });
+      signal.addEventListener("abort", abort, { once: true });
+      res.once("close", () => {
+        signal.removeEventListener("abort", abort);
+        off();
+      });
+    } else if (path === "/api/threads/" + threadId + "/messages" || path === "/api/bots/" + botId + "/messages") {
+      onJsonBody(res, value => valid() ? pagesReply(scope, value) : { error: "设备授权已失效。" });
+    } else if (path === "/api/events") {
       const signal = settings.signal(scope.revision);
       const end = () => { if (!res.writableEnded) res.end(); };
       signal.addEventListener("abort", end, { once: true });
@@ -195,7 +209,8 @@ export function createPagesPairing(deps: Dependencies) {
       } else {
         const limit = pageSize(url.searchParams.get("messages"));
         if (limit === null) return deny(400, "请输入有效的消息数量。");
-        const shown = { ...bot, ...deps.messagePage(threadId, limit ?? 200) };
+        const page = deps.messagePage(threadId, limit ?? 200);
+        const shown = { ...bot, ...page, messages: page.messages.map(message => pagesMessage(scope, message)) };
         json(res, 200, path === "/api/bots" ? {
           cursor: deps.cursor(), selectedId: botId, bots: [shown],
           botQueuedMessages: pagesQueues(scope, deps.queues()),

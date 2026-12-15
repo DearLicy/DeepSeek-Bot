@@ -1,4 +1,5 @@
 import { userError } from "../user-errors.ts";
+import { realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -29,6 +30,8 @@ import {
   messageImageTargetAt, messageReferencesFile, openMessageFile, openMessageFolderEntry, openOutsideWorkspaceMessageFile, referencedFileName,
 } from "../message-file.ts";
 import { ownerOrAdmin, resolveRequestAuth, type RequestAuth, type ResolveOptions } from "../request-auth.ts";
+import { pagesBody, pagesWorkAllowed } from "../pages/pair-access.ts";
+import { workFileRef } from "../work/delivery-ref.ts";
 import type { queuedSteerSnapshot } from "../steer-queue.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { answerAsleep, backgroundWhileAsleep } from "../cloud-power.ts";
@@ -231,6 +234,50 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
 
     // Only a file this exact stored message grants; deliberately not a general path reader.
     m = path.match(/^\/api\/threads\/([\w-]+)\/messages\/([\w-]+)\/file$/);
+    if (m && auth.kind === "session" && auth.session.pages) {
+      // 网页设备只读宿主已经交付的那个副本。不能进入下方原生的链接、目录、媒体和工作区查找逻辑。
+      const scope = auth.session.pages;
+      const threadId = m[1]!, messageId = m[2]!;
+      const denied = () => json(res, 403, { error: "这条消息没有可下载的工作成果。" });
+      if (method !== "POST" || url.search || req.headers.range || !pagesWorkAllowed(auth, scope.botId, threadId)) return denied();
+      const body = await readBody(req, 8192);
+      if (!pagesBody(scope, path, body)) return denied();
+      const delivery = () => {
+        if (!pagesWorkAllowed(auth, scope.botId, threadId) || store.botByThread(threadId)?.id !== scope.botId ||
+            !visibleTo(viewerFor(auth)).thread(threadId)) return;
+        const message = readMessage(threadId, messageId);
+        if (!message || message.id !== messageId || workFileRef(scope, message) !== body.path) return;
+        const attachment = message.attachments?.[0];
+        if (!attachment || attachment.kind === "audio") return;
+        const name = basename(attachment.path);
+        if (!UPLOADED_NAME.test(name) || attachment.path !== join(ATTACHMENTS_DIR, name)) return;
+        return { name, display: attachment.name ?? "成果" };
+      };
+      const saved = delivery();
+      if (!saved) return denied();
+      let file: Awaited<ReturnType<typeof openMessageFile>> | undefined;
+      try {
+        // 仅读取附件库中的单个普通文件。拒绝同目录内的链接，并在异步打开后重新核对消息和工作区。
+        const root = await realpath(ATTACHMENTS_DIR);
+        file = await openMessageFile(saved.name, [root], MESSAGE_FILE_DOWNLOAD_MAX_BYTES);
+        if (file.path !== join(root, saved.name) || (await file.handle.stat()).nlink !== 1 ||
+            delivery()?.name !== saved.name) return denied();
+        if (res.destroyed) return;
+        res.writeHead(200, {
+          "content-type": file.mime, "content-length": String(file.bytes),
+          "content-disposition": messageFileDisposition(messageFileDownloadName(saved.display, saved.name)),
+          "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+        });
+        if (file.bytes === 0) return res.end();
+        await pipeline(file.handle.createReadStream({ start: 0, end: file.bytes - 1, autoClose: true }), res);
+      } catch {
+        if (!res.headersSent && !res.destroyed) return denied();
+        res.destroy();
+      } finally {
+        await file?.handle.close().catch(() => undefined);
+      }
+      return;
+    }
     const streamsMessageImage = Boolean(
       m && method === "GET" && url.searchParams.get("preview") === "1",
     );

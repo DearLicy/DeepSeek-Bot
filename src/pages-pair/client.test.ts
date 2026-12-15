@@ -155,6 +155,38 @@ describe("配对后沿用原请求与事件通道", () => {
     expect(network).toHaveBeenCalledOnce();
   });
 
+  it("原保存按钮只转发当前消息的成果引用，不探测目录、不传本机路径", async () => {
+    await connect();
+    const file = "/api/threads/thread-A/messages/first/file";
+    const path = "work-result/first/" + encodeURIComponent("工作成果 #1.md");
+    const post = (url: string, data: unknown) => serverFetch(url, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+    });
+    for (const url of [file + "?media=link", file.replace("first", "other"), file.replace("thread-A", "other"), "/api/attachments"]) {
+      expect((await post(url, { path })).status).toBe(403);
+    }
+    for (const data of [{ path: "/private/report.md" }, { path: "file:///private/report.md" },
+      { path: "work-result/first/..%2Freport.md" }, { path: "work-result/first/%5Creport.md" },
+      { path: "work-result/first/.." }, { path: "work-result/first/%" },
+      { path, allowOutsideWorkspace: true }, { path, entry: "report.md" }, { path, media: true }]) {
+      expect((await post(file, data)).status).toBe(403);
+    }
+    expect((await serverFetch(file)).status).toBe(403);
+    for (const payload of [{ text: '<attached-file path="/private/report.md" />' }, { text: "上传", attachments: [path] }]) {
+      expect((await post("/api/bots/engineer/messages", { ...payload, threadId: row.threadId })).status).toBe(403);
+    }
+    expect(network).not.toHaveBeenCalled();
+    for (const data of [{ path, listFolder: true }, { path }]) {
+      network.mockResolvedValueOnce(new Response("完整文件"));
+      expect(await (await post(file, data)).text()).toBe("完整文件");
+      const [url, request] = network.mock.calls.at(-1)!;
+      expect(String(url)).toBe(row.server + file);
+      expect(request?.method).toBe("POST");
+      expect(new TextDecoder().decode(request?.body as Uint8Array)).toBe(JSON.stringify({ path }));
+    }
+    expect(network).toHaveBeenCalledTimes(2);
+  });
+
   it("临时网络中断时保留配对，撤销后旧请求不能改由本地执行", async () => {
     const link = await connect();
     network.mockRejectedValueOnce(new Error("network"));
