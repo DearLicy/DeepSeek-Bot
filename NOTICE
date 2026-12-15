@@ -1,0 +1,12 @@
+DeepSeek Bot
+Independent community project, unaffiliated with DeepSeek, Supamaus or xAI.
+The desktop and web clients incorporate and modify the MIT-licensed DeepSeek
+chat-demo (apps/pages/LICENSE). Desktop packages include DeepSeek Harness
+under its own MIT license. Bot UI and skins adapt the open-source edition of
+OpenMausBot. No enterprise code or original mascot is included.
+OpenMausBot
+Copyright 2026 Milind Soni and OpenMausBot contributors
+
+OpenMausBot was relicensed from the MIT License to the Apache License,
+Version 2.0, with the consent of all contributors whose copyright was
+incorporated before the transition.
