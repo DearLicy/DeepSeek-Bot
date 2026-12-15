@@ -104,6 +104,12 @@ export function ChatTransferSettings() {
     setFile(null);
     setPreview(null);
   });
+  const recover = () => run(async () => {
+    check(local, "请切换到当前浏览器后再试。");
+    const parsed = validateArchive(await post<TransferArchive>({ action: "recover", approved: true }));
+    setFile(parsed);
+    setSelection(new Set(parsed.sessions.map(entry => entry.id)));
+  });
   const restore = () => run(async () => {
     const result = await post<{ ok: boolean }>({ action: "undo", backupId: backup.backupId, approved: true });
     check(result.ok);
@@ -127,6 +133,9 @@ export function ChatTransferSettings() {
             }} />
           <button type="button" className="ui-button" disabled={busy} onClick={() => input.current?.click()}>选择备份</button>
         </SettingRow>
+        {local && <SettingRow title="未提前导出旧版聊天" subtitle="点击后只在当前浏览器查找原网站的旧会话和图片。不会读取登录设置或修改旧库。">
+          <button type="button" className="ui-button" disabled={busy} onClick={() => void recover()}>找回旧版聊天</button>
+        </SettingRow>}
         {backup.backupId && <SettingRow title="上次导入的备份" subtitle="包含导入时的会话和可用图片，下载后请妥善保管。可重新选择这份文件恢复。">
           <div className="flex flex-wrap gap-2">
             <button type="button" className="ui-button" disabled={busy} onClick={() => void run(async () => {
@@ -176,6 +185,8 @@ export function ChatTransferSettings() {
           ? "所选聊天只在当前浏览器检查和保存。"
           : "下一步会将所选会话文字、时间和附件发送到当前设备或个人服务检查重复。"}
           旧版仅导出部分图片。不导入账号、渠道设置、思考过程和工具签名。</p>
+        {local && <button type="button" className="ui-button self-start" disabled={busy || !selected.length}
+          onClick={() => download({ version: 1, sessions: selected })}>下载所选会话的备份</button>}
       </>}
       {issue}
     </SettingsDialog>}

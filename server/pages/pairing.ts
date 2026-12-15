@@ -86,7 +86,7 @@ export function createPagesPairing(deps: Dependencies) {
       }
       const revision = settings.revision(botId, threadId);
       if (!revision || revision === "expired") return error(res, 409, "请先在个人服务中确认工作引擎和目录。");
-    const opened = sessions.openPairing({ label: "网页设备", ttlMs: codeLife },
+      const opened = sessions.openPairing({ label: "网页设备", ttlMs: codeLife },
         { origin, server, botId, threadId, revision, view });
       return json(res, 200, { code: formatPairingCode(opened.code), expiresAt: opened.expiresAt, origin, server });
     }
@@ -210,7 +210,13 @@ export function createPagesPairing(deps: Dependencies) {
           deepseek: { configured: Boolean(config.deepseek?.configured) },
           openaiCompat: { configured: Boolean(config.openaiCompat?.configured) },
           profile: { name: "", email: "", aboutMe: "" },
-          onboarding: { complete: true }, signIn: { admins: [], members: [] },
+          onboarding: { completedAt: new Date(session.createdAt).toISOString(), version: WELCOME_VERSION, reelSeen: true, hintsSeen: [] },
+          language: "zh-CN", edition: { edition: "oss", features: [] }, signIn: { admins: [], members: [] },
+          rooms: { turnTimeoutMinutes: 10 }, box: { configured: false }, vps: { configured: false, sshAlias: "" },
+          localVm: { mode: "shared", maxInstances: 0 }, composio: { configured: false, mode: "unavailable" },
+          browserEngine: { kind: "unavailable", reason: "请在个人服务中操作。", installable: false },
+          features: { skillAuthoring: false, browser: false, sharedComputers: false },
+          privacy: { offTheGrid: true, usageData: false, dailyCheckin: false },
         };
       });
     } else if (path === "/api/work/bots/" + botId + "/threads/" + threadId) {

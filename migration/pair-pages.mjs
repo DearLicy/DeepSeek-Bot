@@ -242,13 +242,12 @@ try {
   browser = await chromium.launch({ env, args: sites.args });
   report.chromium = browser.version();
   context = await browser.newContext({ locale: "zh-CN", timezoneId: "UTC", viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
-  await context.route("**/*", route => {
-    const request = route.request();
+  // 拦截网络会让浏览器测试驱动代答预检。只监听请求，解析规则在浏览器启动时限定到两个本地站点。
+  context.on("request", request => {
     inspect(request.url());
     const target = new URL(request.url());
-    if (target.origin === sites.service || target.origin === sites.pages) return route.continue();
+    if (target.origin === sites.service || target.origin === sites.pages || !/^https?:$/.test(target.protocol)) return;
     report.blocked = (report.blocked ?? 0) + 1;
-    return route.abort("blockedbyclient");
   });
   await context.routeWebSocket("**/*", socket => socket.close());
   await openPage();
@@ -393,6 +392,7 @@ try {
   await storage(false);
   assert.equal(report.transport.exchange, 1);
   assert.equal(report.transport.staticApi + report.transport.foreignCookies, 0);
+  assert.equal(report.blocked ?? 0, 0);
   assert.ok(!Object.keys(counts()).some(name => name.startsWith("bad")));
   assert.equal(report.pageErrors + report.serverErrors, 0);
   assert.equal(child.exitCode, null);

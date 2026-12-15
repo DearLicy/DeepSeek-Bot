@@ -56,7 +56,7 @@ afterEach(() => {
 it("本地预览和取消不上传内容，服务只收到选定会话，确认后才导入", async () => {
   render();
   pick();
-  await visible("本地预览");
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="本地预览"]')).not.toBeNull());
   expect(posted()).toHaveLength(0);
   click("取消");
   expect(posted()).toHaveLength(0);
@@ -105,4 +105,16 @@ it("受限远程设备没有迁移入口，含凭据的备份不交给服务", a
   await visible("密钥或登录凭据");
   expect(posted()).toHaveLength(0);
   expect(document.body.textContent).not.toContain("r".repeat(24));
+});
+
+it("网页从不自动读旧站聊天，点击找回仅在本地预览并可先下载", async () => {
+  render(true);
+  expect(posted()).toHaveLength(0);
+  api.mockResolvedValueOnce(archive);
+  click("找回旧版聊天");
+  await visible("旧版会话 a");
+  expect(posted()).toEqual([{ action: "recover", approved: true }]);
+  expect(document.body.textContent).toContain("下载所选会话的备份");
+  click("取消");
+  expect(posted()).toHaveLength(1);
 });

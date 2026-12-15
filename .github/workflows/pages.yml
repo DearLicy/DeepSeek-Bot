@@ -49,7 +49,7 @@ jobs:
         if: ${{ !cancelled() && matrix.mode == 'contracts' }}
         run: pnpm exec vitest run shared/chat-transfer/ server/chat-transfer/
       - name: 使用旧版实际导出程序回放归档
-        if: ${{ !cancelled() && matrix.mode == 'contracts' }}
+        if: ${{ !cancelled() && matrix.mode != 'pairing' }}
         run: |
           npm install --prefix .tmp/legacy-tools --no-package-lock --ignore-scripts --no-save fflate@0.8.3
           node shared/chat-transfer/verify-legacy.mjs

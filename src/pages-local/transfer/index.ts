@@ -5,7 +5,7 @@ import {
   check, digest, imageBytes, invalidTransfer, serializeTransferMessage, sessionDigest, summarize, validateArchive,
 } from "../../../shared/chat-transfer/validate";
 import type { Message, ModelSelection, Task } from "../../state/store";
-import { pageBot, pageTask, type PageData, type PageFile, type PagesDatabase, type PageThread } from "../database";
+import { pageBot, pageTask, type PageBot, type PageData, type PageFile, type PagesDatabase, type PageThread } from "../database";
 import { exportPageHistory } from "./export";
 
 export type TransferState = {
@@ -34,6 +34,17 @@ function previous(data: PageData): Record<string, string> {
 }
 function revision(data: PageData) {
   return JSON.stringify([data.transfer?.backupId, previous(data)]);
+}
+
+// 阅读、切换会话和选择回答分支均不会改写历史。除此以外的任何变化均阻止撤销。
+function content(bot: PageBot | undefined, threads: Record<string, PageThread | undefined>) {
+  return [
+    bot && { ...bot, threadId: undefined, unread: undefined, tasks: bot.tasks?.map(task => ({
+      ...task, unread: undefined, lastReadMessageId: undefined,
+    })) },
+    Object.fromEntries(Object.entries(threads).map(([id, thread]) =>
+      [id, thread && { ...thread, activeLeafId: undefined }])),
+  ];
 }
 
 async function preview(raw: unknown, db: PagesDatabase, models: Models): Promise<TransferPreview> {
@@ -98,7 +109,7 @@ async function confirm(token: unknown, db: PagesDatabase, models: Models): Promi
     name: "旧版会话", description: "从聊天备份导入", memoryEnabled: false,
   };
   const botId = bot.id;
-  const fingerprint = await digest([bot, threads]);
+  const fingerprint = await digest(content(bot, threads));
   const paths = files.map(file => file.path);
   return db.update((data, store) => {
     if (revision(data) !== preview.before || preview.expires <= Date.now()) throw changed();
@@ -116,10 +127,10 @@ async function confirm(token: unknown, db: PagesDatabase, models: Models): Promi
 }
 
 function selected(data: PageData, undo: NonNullable<TransferState["undo"]>) {
-  return [
+  return content(
     data.bots.find(entry => entry.id === undo.botId),
     Object.fromEntries(undo.threadIds.map(id => [id, data.threads[id]])),
-  ];
+  );
 }
 
 async function undo(backupId: unknown, db: PagesDatabase) {
@@ -160,6 +171,11 @@ export async function handleTransfer(path: string, method: string, body: unknown
   check(method === "POST" && body && typeof body === "object" && !Array.isArray(body));
   const request = body as Record<string, unknown>;
   switch (request.action) {
+    case "recover": {
+      check(request.approved === true, "请先确认是否查找旧版浏览器中的聊天。");
+      const { recoverLegacyPage } = await import("./recover");
+      return recoverLegacyPage(models.secret);
+    }
     case "export":
       check(request.approved === true, "请确认后再导出。");
       return exportPageHistory(db, models.secret);

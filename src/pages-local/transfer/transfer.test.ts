@@ -99,6 +99,21 @@ it("导入后已有修改或其他会话引用时不能撤销", async () => {
   }
 });
 
+it("仅阅读会话和切换回答分支后仍可撤销", async () => {
+  const { db, preview, confirm, undo } = setup();
+  const result = await confirm(await preview());
+  await db.update(data => {
+    const thread = data.threads[result.threadId!];
+    thread.activeLeafId = thread.messages.at(-1)!.id;
+    const task = data.bots.find(entry => entry.id === result.botId)!.tasks![0];
+    task.unread = false;
+    task.lastReadMessageId = thread.activeLeafId;
+  });
+  await undo(result);
+  expect((await db.read()).bots).toHaveLength(1);
+  expect(await db.attachments()).toHaveLength(0);
+});
+
 it("空间不足、凭据、换页和竞争预览都不会产生部分导入", async () => {
   const { db, preview, confirm, fill } = setup();
   const before = await db.read();
@@ -113,4 +128,24 @@ it("空间不足、凭据、换页和竞争预览都不会产生部分导入", a
   await expect(confirm(fresh)).rejects.toThrow("空间不足");
   expect(await db.read()).toEqual(before);
   expect(await db.attachments()).toHaveLength(0);
+});
+
+it("旧站本地会话仅在点击确认后读取，保留文字、分支和图片，过滤账户字段及签名", async () => {
+  const { post } = setup();
+  await expect(post({ action: "recover" })).rejects.toMatchObject({ status: 400 });
+  const { recoverLegacySessions } = await import("./recover");
+  const input = {
+    id: "session-1", title: "迁移检查", createdAt: 1, updatedAt: 3, rootMessageId: "q",
+    messages: [
+      { id: "q", role: "user", content: "整理图片", createdAt: 1, parentId: null, selectedChildId: "a1",
+        files: [{ id: "f", name: "图片.png", serverId: "不保留", isImage: true, size: atob(image).length }] },
+      { id: "a1", role: "assistant", createdAt: 2, parentId: "q", providerId: "不保留", latestReminder: "不保留",
+        blocks: [{ type: "thinking", thinking: "不保留", signature: "不保留" }, { type: "text", text: "第一条分支" }] },
+      { id: "a2", role: "assistant", createdAt: 3, parentId: "q", blocks: [{ type: "text", text: "第二条分支" }] },
+    ],
+  };
+  const file = new Blob([Uint8Array.from(atob(image), char => char.charCodeAt(0))], { type: "image/png" });
+  expect(await recoverLegacySessions([input], new Map([["f", file]]))).toEqual(archive);
+  await expect(recoverLegacySessions([{ ...input, rootMessageId: "missing" }], new Map())).rejects.toThrow(/不完整/);
+  await expect(recoverLegacySessions([input], new Map(), value => value.includes("整理图片"))).rejects.toThrow(/密钥/);
 });

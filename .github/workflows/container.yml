@@ -114,7 +114,7 @@ jobs:
           cp compose.deepseek.yml docs/SELF_HOST.md LICENSE NOTICE "$RUNNER_TEMP/package/"
           cd "$RUNNER_TEMP/package"
           printf 'DEEPSEEK_BOT_IMAGE=deepseek-bot:sha-%s\n' "$GITHUB_SHA" >image.env
-          sha256sum deepseek-bot.tar.gz > SHA256SUMS
+          sha256sum deepseek-bot.tar.gz image.env compose.deepseek.yml deploy/deepseek/* LICENSE NOTICE SELF_HOST.md > SHA256SUMS
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         with:

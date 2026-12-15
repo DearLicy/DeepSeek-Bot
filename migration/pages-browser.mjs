@@ -408,6 +408,11 @@ try {
   assert.ok(await form.locator("[data-pages-join]").isDisabled());
   await capture("pairing");
   await done();
+  if (!online) {
+    stage = "在原设置中预览、取消、导入、去重、撤销和还原旧版归档";
+    await (await import("../shared/chat-transfer/browser.mjs")).verifyLegacyImport({ page, capture });
+    await done();
+  }
 
   stage = "在设置主动记住渠道凭据，撤回后清除长期副本";
   await get('[data-settings-page="ai"]:visible').first().click();

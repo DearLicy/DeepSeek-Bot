@@ -60,7 +60,10 @@ export async function httpsSites({ home, port, report, inspect }) {
       if (req.headers.authorization || req.headers.cookie) stats.foreignCookies++;
       try {
         const path = decodeURIComponent(new URL(req.url, "https://" + pagesName).pathname);
-        if (path.startsWith("/api/") || path.startsWith(base + "api/")) stats.staticApi++;
+        if (path.startsWith("/api/") || path.startsWith(base + "api/")) {
+          stats.staticApi++;
+          (report.misrouted ??= []).push(path.replace(/.*?\/api\//, "").split("/")[0].slice(0, 30));
+        }
         if (req.method !== "GET" || !path.startsWith(base)) return res.writeHead(404).end();
         const file = resolve(root, path.slice(base.length) || "index.html");
         if (!file.startsWith(root + sep)) return res.writeHead(404).end();
@@ -156,7 +159,7 @@ export async function httpsSites({ home, port, report, inspect }) {
       pages, service, address: pages + base, device: () => device, request, close,
       args: [
         "--no-proxy-server", "--ignore-certificate-errors-spki-list=" + pin,
-        "--host-resolver-rules=MAP " + pagesName + " 127.0.0.1,MAP " + serviceName + " 127.0.0.1",
+        "--host-resolver-rules=MAP " + pagesName + " 127.0.0.1,MAP " + serviceName + " 127.0.0.1,MAP * ~NOTFOUND",
       ],
     };
   } catch (error) {

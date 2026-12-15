@@ -6,13 +6,13 @@
 
 准备一台自己管理的 Linux x86-64 主机，安装 Docker Engine、Docker Compose 2.24.4 或更新版本、Bash、gzip 和 GNU coreutils。HTTPS 配置使用 [Compose 的端口覆盖语法](https://docs.docker.com/reference/compose-file/merge/#replace-value)。
 
-在仓库 Actions 的「自托管镜像与升级恢复」中选择成功构建，下载并解压 `deepseek-bot-linux-amd64`。在解压目录执行下列命令。文件名中的摘要来自这次构建，执行前请核对它对应的仓库和提交。
+在仓库 Actions 的「自托管镜像与升级恢复」中选择成功构建，下载并解压 `deepseek-bot-linux-amd64`。在解压目录核对仓库和提交，校验镜像、配置和脚本，任一步失败都应停止。
 
 ```sh
-sha256sum -c SHA256SUMS
-docker load -i deepseek-bot.tar.gz
-export DEEPSEEK_BOT_IMAGE="$(cut -d= -f2 image.env)"
-docker compose -f compose.deepseek.yml up -d --no-build --pull never --wait
+sha256sum -c SHA256SUMS &&
+docker load -i deepseek-bot.tar.gz &&
+export DEEPSEEK_BOT_IMAGE="$(cut -d= -f2 image.env)" &&
+docker compose -f compose.deepseek.yml up -d --no-build --pull never --wait &&
 docker compose -f compose.deepseek.yml exec bot deepseek-bot pair
 ```
 
@@ -54,8 +54,8 @@ bash deploy/deepseek/volume.sh backup backups/before-update.tar.gz
 将新版 Actions 制品解压至另一个目录，校验并加载镜像，保留旧镜像和此前使用的 Compose 目录。下面用 `../new-release` 表示新版目录。默认部署重新启动时沿用原卷。
 
 ```sh
-(cd ../new-release && sha256sum -c SHA256SUMS && docker load -i deepseek-bot.tar.gz)
-export DEEPSEEK_BOT_IMAGE="$(cut -d= -f2 ../new-release/image.env)"
+(cd ../new-release && sha256sum -c SHA256SUMS && docker load -i deepseek-bot.tar.gz) &&
+export DEEPSEEK_BOT_IMAGE="$(cut -d= -f2 ../new-release/image.env)" &&
 docker compose -f ../new-release/compose.deepseek.yml up -d --pull never --wait
 ```
 
@@ -63,9 +63,9 @@ docker compose -f ../new-release/compose.deepseek.yml up -d --pull never --wait
 
 ```sh
 export DEEPSEEK_BOT_IMAGE="$OLD_IMAGE"
-bash deploy/deepseek/volume.sh restore backups/before-update.tar.gz deepseek-bot_recovered
-export DEEPSEEK_BOT_DATA_VOLUME=deepseek-bot_recovered
-export DEEPSEEK_BOT_DATA_EXTERNAL=true
+bash deploy/deepseek/volume.sh restore backups/before-update.tar.gz deepseek-bot_recovered &&
+export DEEPSEEK_BOT_DATA_VOLUME=deepseek-bot_recovered &&
+export DEEPSEEK_BOT_DATA_EXTERNAL=true &&
 docker compose -f compose.deepseek.yml up -d --pull never --wait
 ```
 

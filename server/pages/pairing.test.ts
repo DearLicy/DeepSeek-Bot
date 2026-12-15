@@ -246,6 +246,11 @@ it("首屏只返回配对线程，隐藏其他配置、队列、用户目录、�
   expect(instances.instances[0].readOnly).toBe(true);
   expect((await send(work, headers)).body.workspace).toBe("project");
   const config = (await send("/api/config", headers)).body;
+  expect(config).toMatchObject({
+    box: { configured: false }, localVm: { maxInstances: 0 }, rooms: { turnTimeoutMinutes: 10 },
+    onboarding: { completedAt: new Date(now).toISOString(), reelSeen: true },
+    deepseek: { configured: true }, language: "zh-CN",
+  });
   expect(JSON.stringify([snapshot.body, instances, config])).not.toContain("不可见");
   expect((await send(work + "/preview", headers, { action: "open" })).status).toBe(200);
 });
