@@ -16,40 +16,52 @@ import { useStoreDispatch } from "@/state/store-select";
 const FIELD = "w-full rounded-xl border border-hairline/60 bg-panel px-3.5 py-2.5 text-[13px] text-ink outline-none placeholder:text-ink-tertiary focus:border-accent/70";
 const LABEL = "mb-1.5 block text-[12px] font-medium text-ink-secondary";
 
-export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }: { trigger?: AppTrigger; bots: Bot[]; initialBotId?: string; onClose: () => void; onSaved?: (trigger: AppTrigger) => void }) {
+export function AppEventEditor({ trigger, bots, initialBotId, seed, onClose, onSaved }: {
+  trigger?: AppTrigger;
+  bots: Bot[];
+  initialBotId?: string;
+  seed?: { name: string; prompt: string; event: string; canSave?: () => boolean };
+  onClose: () => void;
+  onSaved?: (trigger: AppTrigger) => void;
+}) {
   const dispatch = useStoreDispatch();
   const [botId, setBotId] = useState(trigger?.botId ?? (initialBotId && bots.some((bot) => bot.id === initialBotId) ? initialBotId : bots[0]?.id) ?? "");
   const [catalog, setCatalog] = useState<AppEventCatalog | null>(null);
   const [app, setApp] = useState(trigger?.app ?? "");
-  const [event, setEvent] = useState(trigger?.event ?? "");
+  const [event, setEvent] = useState(trigger?.event ?? seed?.event ?? "");
   const [account, setAccount] = useState(trigger?.accountId ?? "");
   const [filter, setFilter] = useState<AppTriggerFilter>(trigger?.filter ?? {});
   const [config, setConfig] = useState<Record<string, string>>({});
-  const [prompt, setPrompt] = useState(trigger?.prompt ?? "");
-  const [name, setName] = useState(trigger?.name ?? "");
+  const [prompt, setPrompt] = useState(trigger?.prompt ?? seed?.prompt ?? "");
+  const [name, setName] = useState(trigger?.name ?? seed?.name ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalDialog(dialogRef, onClose);
+  const canSave = seed?.canSave;
 
   useEffect(() => {
     if (trigger || !botId) return;
+    if (canSave && !canSave()) return setError("设备或会话已切换，请返回扩展重新确认。");
     let alive = true;
     setCatalog(null);
     appTriggerApi.events(botId)
       .then((next) => {
         if (!alive) return;
+        if (canSave && !canSave()) return setError("设备或会话已切换，请返回扩展重新确认。");
         setCatalog(next);
-        const first = next.apps.find((candidate) => candidate.events.length);
+        const first = next.apps.find((candidate) => candidate.events.some((item) => item.event === seed?.event))
+          ?? next.apps.find((candidate) => candidate.events.length);
         setApp((current) => next.apps.some((candidate) => candidate.app === current) ? current : first?.app ?? "");
       })
       .catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); });
     return () => { alive = false; };
-  }, [botId, trigger]);
+  }, [botId, trigger, seed?.event, canSave]);
 
   const appEntry = catalog?.apps.find((candidate) => candidate.app === app);
   const events = appEntry?.events ?? [];
-  const chosen = events.find((candidate) => candidate.event === event) ?? (trigger ? undefined : events[0]);
+  // 扩展指定的事件不可用时，必须由用户另选，不能悄悄换成第一个事件。
+  const chosen = events.find((candidate) => candidate.event === event) ?? (trigger || seed ? undefined : events[0]);
   useEffect(() => {
     if (!trigger && chosen && chosen.event !== event) setEvent(chosen.event);
   }, [chosen, event, trigger]);
@@ -58,6 +70,7 @@ export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }
   const delivery = trigger?.delivery ?? chosen?.delivery;
 
   const save = async () => {
+    if (canSave && !canSave()) return setError("设备或会话已切换，请返回扩展重新确认。");
     const bot = bots.find((candidate) => candidate.id === botId);
     const cleanFilter = Object.fromEntries(Object.entries(filter).filter(([, value]) => typeof value === "string" && value.trim())) as AppTriggerFilter;
     setSaving(true);
@@ -70,6 +83,7 @@ export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }
           ...(account ? { account } : {}), ...(Object.keys(cleanFilter).length ? { filter: cleanFilter } : {}),
           ...(Object.keys(config).length ? { config } : {}),
         });
+      if (canSave && !canSave()) return setError("设备或会话已切换，请在原设备核对保存结果。");
       onSaved?.(saved);
       onClose();
     } catch (cause) {
@@ -122,8 +136,10 @@ export function AppEventEditor({ trigger, bots, initialBotId, onClose, onSaved }
               <label className="block">
                 <span className={LABEL}>{t("automations.editor.appEvent.event")}</span>
                 <Select value={chosen?.event ?? ""} onChange={(change) => { setEvent(change.target.value); setConfig({}); }} aria-label={t("automations.editor.appEvent.event")} className="w-full">
+                  {seed && !chosen && <option value="" disabled>请选择触发事件</option>}
                   {events.map((candidate) => <option key={candidate.event} value={candidate.event}>{candidate.name}</option>)}
                 </Select>
+                {seed && !chosen && <span className="mt-1 block text-[12px] text-ink-secondary">请核对扩展建议的事件“{seed.event}”，再选择可用的触发事件。</span>}
               </label>
               {appEntry.accounts.length > 1 && (
                 <label className="block sm:col-span-2">

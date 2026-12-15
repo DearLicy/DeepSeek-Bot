@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { intlLocale, t } from "@/lib/i18n";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { sameItems, useStoreSelector } from "@/state/store-select";
+import { sameItems, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { Card, Switch } from "./SettingsPrimitives";
 import { isSkillName } from "../../shared/skill-md";
 import { Layer } from "./Layer";
@@ -50,6 +50,7 @@ export function LibrarySkillMeta({ skill, botName }: { skill: SkillsLibrarySkill
 }
 
 export function SkillsSection() {
+  const dispatch = useStoreDispatch();
   const [skills, setSkills] = useState<SkillsLibrarySkillUsageWire[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -464,6 +465,10 @@ export function SkillsSection() {
         </div>
       </Card>
 
+      <button type="button" className="self-start rounded-lg px-2 py-1.5 text-[13px] font-medium text-accent-text hover:bg-control"
+        onClick={() => dispatch({ type: "togglePlugins", open: true, surface: "extensions" })}>
+        管理助手扩展和 DSH 原生包
+      </button>
       <Card title={t("skills.library.importTitle")} subtitle={t("skills.library.importHint")}>
         <form
           className="flex flex-col gap-2"

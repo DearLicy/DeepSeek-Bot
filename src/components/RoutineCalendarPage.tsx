@@ -101,6 +101,9 @@ export type CalendarEventItem =
 export type EventSeed = {
   kind: EventKind;
   at: number;
+  /** 外部入口只预填新的日程，保存前再确认原设备和会话仍然可用。 */
+  daily?: boolean;
+  canSave?: () => boolean;
   durationMinutes: number;
   botIds: string[];
   name?: string;
@@ -288,7 +291,7 @@ export function EventEditor({
         : existingCall?.schedule.type === "daily"
           ? atLocalTime(seed.at, existingCall.schedule.time)
           : seed.at;
-  const schedule = existingRoutine?.schedule ?? existingCall?.schedule ?? { type: "once" as const, at: initialAt };
+  const schedule = existingRoutine?.schedule ?? existingCall?.schedule ?? makeCalendarSchedule(seed.daily ? "daily" : "none", initialAt, []);
   const [date, setDate] = useState(toLocalDateInput(initialAt));
   const [startTime, setStartTime] = useState(toLocalTimeInput(initialAt));
   const [durationMinutes, setDurationMinutes] = useState(existingRoutine?.durationMinutes ?? existingCall?.durationMinutes ?? seed.durationMinutes);
@@ -454,6 +457,7 @@ export function EventEditor({
 
   const save = async () => {
     if (attachmentPending) return;
+    if (seed.canSave && !seed.canSave()) return setError("设备或会话已切换，请返回扩展重新确认。");
     setSaving(true);
     setError("");
     try {
@@ -494,6 +498,7 @@ export function EventEditor({
           ...(routineTarget === "bot" ? { resultsThreadId, computer: runOn === "cloud" ? null : computer } : {}),
         };
         const response = await editorRequest(existingRoutine ? `/api/routines/${existingRoutine.id}` : "/api/routines", { method: existingRoutine ? "PATCH" : "POST", body: JSON.stringify(input) });
+        if (seed.canSave && !seed.canSave()) return setError("设备或会话已切换，请在原设备核对保存结果。");
         dispatch({ type: "routinePatched", routine: response.routine }); onSavedRoutine?.(response.routine);
       } else {
         if (recurrence === "interval" || recurrence === "limit_reset" || isCronChoice(recurrence)) throw new Error(t("routines.error.callSchedule"));

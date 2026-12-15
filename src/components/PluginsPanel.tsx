@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, RefreshCw, Search, Server, TriangleAlert, X } from "lucide-react";
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Loader2, Puzzle, RefreshCw, Search, Server, TriangleAlert, X } from "lucide-react";
 import { api, type Bot, type InstanceInfo } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
@@ -101,7 +101,9 @@ export function connectorSetupNotice(state: {
   return { key: "connectors.notConfigured", tone: "warning" };
 }
 
-export type AppsFilter = "all" | "connected" | "mcp";
+const ExtensionDirectory = lazy(() => import("./extensions/ExtensionDirectory"));
+
+export type AppsFilter = "all" | "connected" | "mcp" | "extensions";
 
 export const APPS_PREVIEW_COUNT = 48;
 
@@ -424,7 +426,7 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
   const matching = useMemo(() => (shownCards ?? []).filter((c) => (!managedConnectorUnavailableReason(mode, c.slug) || listedConnection(status[c.slug]))
     && matchesCatalogSearch(`${c.label} ${c.slug} ${connectorDescription(c)} ${(c.categories ?? []).join(" ")}`, search)), [shownCards, mode, status, search]);
   const isConnected = useCallback((slug: string) => listedConnection(status[slug]), [status]);
-  const filter: AppsFilter = surface === "mcp" ? "mcp" : tab === "connected" ? "connected" : "all";
+  const filter: AppsFilter = surface === "extensions" || surface === "mcp" ? surface : tab === "connected" ? "connected" : "all";
   const searching = search.trim().length > 0;
   /** A search covers the whole catalog, whichever view it was typed in. */
   const listing: AppsFilter = searching && filter === "connected" ? "all" : filter;
@@ -450,8 +452,8 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
   const setupNotice = connectorSetupNotice({ configured, stale, setup, remoteClient });
   const chooseFilter = (next: AppsFilter) => {
     setCategory(null);
-    if (next === "mcp") {
-      dispatch({ type: "togglePlugins", open: true, surface: "mcp" });
+    if (next === "mcp" || next === "extensions") {
+      dispatch({ type: "togglePlugins", open: true, surface: next });
       return;
     }
     setTab(next === "connected" ? "connected" : "marketplace");
@@ -500,7 +502,7 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
     disconnect: setDisconnecting,
     openBotApps: (botId) => { close(); openBotSettings(dispatch, "access", { botId, page: "apps" }); },
   });
-  const tileWindow = useAppTileWindow(allShown, filter !== "mcp" && allShown.length > APPS_PREVIEW_COUNT, aliasSlug);
+  const tileWindow = useAppTileWindow(allShown, filter !== "mcp" && filter !== "extensions" && allShown.length > APPS_PREVIEW_COUNT, aliasSlug);
   const pickCategory = (next: string | null) => {
     setCategory(next);
     setTab("marketplace");
@@ -565,11 +567,11 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
                 <ChevronRight size={14} aria-hidden="true" className="shrink-0 rtl:-scale-x-100" />
               </button>
               <button
-                onClick={() => { setCardsRefresh((value) => value + 1); void loadConnectionInventory(true); }}
-                disabled={refreshing}
+                onClick={() => { setCardsRefresh((value) => value + 1); if (filter !== "extensions") void loadConnectionInventory(true); }}
+                disabled={filter !== "extensions" && refreshing}
                 className="flex size-8 items-center justify-center rounded-full text-ink-secondary hover:bg-raised hover:text-ink disabled:opacity-50"
-                title={t("connectors.refreshTitle")}
-                aria-label={t("connectors.refreshTitle")}
+                title={filter === "extensions" ? "刷新扩展" : t("connectors.refreshTitle")}
+                aria-label={filter === "extensions" ? "刷新扩展" : t("connectors.refreshTitle")}
               >
                 <RefreshCw size={16} className={cn(refreshing && "animate-spin")} />
               </button>
@@ -590,8 +592,8 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
               <input
                 value={typed}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("connectors.searchPlaceholder")}
-                aria-label={t("connectors.searchPlaceholder")}
+                placeholder={filter === "extensions" ? "搜索扩展、作者或快捷命令" : t("connectors.searchPlaceholder")}
+                aria-label={filter === "extensions" ? "搜索扩展、作者或快捷命令" : t("connectors.searchPlaceholder")}
                 className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-ink-secondary focus:outline-none"
               />
             </label>
@@ -640,10 +642,25 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
               <Server size={14} aria-hidden="true" />
               {t("apps.filter.mcp")}
             </button>
+            <button
+              type="button"
+              data-apps-filter="extensions"
+              aria-pressed={filter === "extensions"}
+              onClick={() => chooseFilter(filter === "extensions" ? "all" : "extensions")}
+              className={cn(pill, pillTone(filter === "extensions"))}
+            >
+              <Puzzle size={14} aria-hidden="true" />
+              扩展
+            </button>
           </div>
         </header>
 
         <div ref={tileWindow.scrollRef} className={cn("min-h-0 flex-1 overflow-y-auto px-5 pb-7 sm:px-7", paged && PAGE_COLUMN)}>
+          {filter === "extensions" ? (
+            <Suspense fallback={<div role="status" className="p-3 text-[13px] text-ink-secondary">正在打开扩展目录…</div>}>
+              <ExtensionDirectory bots={bots} search={search} refresh={cardsRefresh} onClose={close} />
+            </Suspense>
+          ) : <>
           {stale ? (
             <div className="mb-3 flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-[13px] text-warning">
               <TriangleAlert size={14} className="mt-px shrink-0" />
@@ -795,6 +812,7 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
               <McpServersPanel embedded hideHosted={filter === "all"} />
             </div>
           )}
+          </>}
         </div>
         <ConfirmDialog open={disconnecting !== null} layer="z-[60]" tone="danger" title={t("connectors.disconnect")} confirmLabel={t("connectors.disconnect")}
           body={disconnecting ? `${disconnectAccountConfirmation(disconnecting.label, disconnecting.account)}${forYou ? ` ${t("connectors.disconnectForYou")}` : ""}` : ""} onCancel={() => setDisconnecting(null)}
