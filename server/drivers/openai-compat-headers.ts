@@ -66,6 +66,10 @@ const PLACEHOLDER_RE = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const PLACEHOLDER_TEST = /\{[A-Za-z_][A-Za-z0-9_]*\}/;
 const KNOWN_VARS = new Set<string>(RUNTIME_HEADER_VARIABLES);
 const PROTECTED_HEADERS = new Set([
+  "x-omb-cloud-signature",
+  "x-omb-cloud-machine",
+  "x-omb-cloud-timestamp",
+  "x-omb-cloud-nonce",
   "authorization",
   "proxy-authorization",
   "content-type",

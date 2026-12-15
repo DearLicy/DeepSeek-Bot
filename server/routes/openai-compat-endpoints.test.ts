@@ -98,6 +98,17 @@ describe("added OpenAI-compatible servers", () => {
     expect(listed.body.instances.find((row: any) => row.instanceId === "openaiCompat")).not.toHaveProperty("url");
   });
 
+  it("拦截对第三方误填的官方密钥和请求头，失败不保存也不回显", async () => {
+    const { cfg, persisted, call } = await serve();
+    cfg.deepseek = { key: SECRET };
+    for (const body of [add, { ...add, key: "other-secret", customHeaders: { enabled: true, headers: { "X-Api-Token": "Bearer " + SECRET } } }]) {
+      const response = await call("POST", "/api/instances/openai-compat", body);
+      expect(response.status).toBe(400);
+      expect(response.text).not.toContain(SECRET);
+    }
+    expect(persisted).toEqual([]);
+  });
+
   it("returns discovered GLM models from the add route without echoing the key", async () => {
     const url = "https://api.z.ai/api/paas/v4";
     const nativeFetch = globalThis.fetch;

@@ -1,3 +1,4 @@
+import { includesOfficialCredential, OFFICIAL_KEY_REFUSAL } from "../compatible-credential.ts";
 import { compatibleEndpoint, compatibleModelText, sameCompatibleEndpoint } from "../../shared/compatible-endpoint.ts";
 import { liveSavePatch } from "../live-config.ts";
 import { DISPLAY_NAME_MAX } from "../host/person-names.ts";
@@ -271,6 +272,10 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
       if (patch.openaiCompat) {
         const request = patch.openaiCompat;
+        const credentials = [request.key, ...(request.customHeaders?.headers.map((header) => header.value) ?? [])];
+        if (includesOfficialCredential(request.url ?? cfg.openaiCompat?.url, credentials, patch.deepseek?.key ?? cfg.deepseek?.key)) {
+          return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+        }
         if (request.key && (request.key.length > 4096 || /^https?:\/\//i.test(request.key) || /[\p{Cc}]/u.test(request.key))) {
           return json(res, 400, { error: "请填写有效的厂商密钥。" });
         }

@@ -60,6 +60,8 @@ it("a phone through the standalone companion changes only keys, keeps them in co
     expect(await send("PUT", "/api/config", { openaiCompat: { url: `${saved.url}/other` } }, {})).toBe(400);
     expect(disk().openaiCompat.url).toBe(saved.url);
     expect(await send("POST", "/api/keys/test", { provider: "deepseek", key: "official-key", url: elsewhere.url }, {})).toBe(400);
+    expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", key: "phone-deepseek", url: elsewhere.url }, {})).toBe(400);
+    expect(await send("PUT", "/api/config", { openaiCompat: { key: "phone-deepseek", url: elsewhere.url } }, {})).toBe(400);
     expect(elsewhere.heard).toEqual([]);
   } finally {
     await fixture.close();

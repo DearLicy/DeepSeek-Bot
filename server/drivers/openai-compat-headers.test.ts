@@ -35,7 +35,7 @@ describe("OpenAI-compatible custom headers config & resolution", () => {
       ],
     });
 
-    for (const badName of ["", "Bad Name", "X:Header", "X\r\nInject", "Authorization", "authorization", "Content-Type", "Proxy-Authorization", "Host", "Cookie", "Transfer-Encoding"]) {
+    for (const badName of ["", "Bad Name", "X:Header", "X\r\nInject", "Authorization", "authorization", "Content-Type", "Proxy-Authorization", "Host", "Cookie", "Transfer-Encoding", "X-OMB-Cloud-Signature", "X-OMB-Cloud-Nonce"]) {
       expect(() => decodeCustomHeaders({ enabled: true, headers: [{ name: badName, value: "ok" }] })).toThrow(CustomHeaderValidationError);
     }
 

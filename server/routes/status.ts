@@ -13,6 +13,7 @@ import { fleetAvailable, fleetRequest, fleetSocketPath } from "../fleet-client.t
 import { noteKeyAccepted, noteKeyRejected } from "../key-rejections.ts";
 import { loadPlanUsage, planAccountsFromInstances, type PlanUsageReport } from "../plan-usage.ts";
 import { tregProviderApi } from "../included-services.ts";
+import { includesOfficialCredential, OFFICIAL_KEY_REFUSAL } from "../compatible-credential.ts";
 import { sameCompatibleEndpoint } from "../../shared/compatible-endpoint.ts";
 import { checkDeepSeekKey, checkProviderKey, isPhoneProviderUrl, PROVIDER_KEY_KINDS, providerBaseUrl, type ProviderKeyKind } from "../provider-key-check.ts";
 import { checkTregKey } from "../research.ts";
@@ -195,6 +196,9 @@ export function createStatusRoutes(deps: StatusRouteDeps): RouteHandler {
         return json(res, 400, { error: "测试新地址前，请重新填写该厂商的密钥。" });
       }
       const url = asked && (!pairedDevice || (kind === "openaiCompat" && isPhoneProviderUrl(asked))) ? asked : (saved && "url" in saved ? saved.url : undefined);
+      if (kind === "openaiCompat" && includesOfficialCredential(url, [key], cfg.deepseek?.key)) {
+        return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+      }
       res.setHeader("cache-control", "no-store");
       const verdict = await checkProviderKey({ provider: kind, key, url });
       if (kind !== "anthropic") {

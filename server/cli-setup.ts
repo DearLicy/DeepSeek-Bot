@@ -9,7 +9,7 @@ import {
   stripCredentialEnv, stripWorkspaceCredentialEnv, PROVIDER_CREDENTIAL_ENV, type AppConfig,
 } from "./config.ts";
 import type { InstanceConfig, ModelCatalog, ProviderSnapshot } from "./contracts.ts";
-import { compatibleCredential } from "./compatible-credential.ts";
+import { compatibleCredential, includesOfficialCredential, OFFICIAL_KEY_REFUSAL } from "./compatible-credential.ts";
 import { acquireDataDirLease } from "./data-dir-lease.ts";
 import { augmentedPath, resetPathCache } from "./env-path.ts";
 import { resolveCli } from "./procs.ts";
@@ -274,6 +274,7 @@ export async function runSetup(
             key = (await io.secret(`API key for ${url} (hidden): `)).trim();
           }
           if (!key) throw new Error("An API key is required. Nothing was saved.");
+          if (includesOfficialCredential(url, [key], cfg.deepseek?.key)) throw new Error(OFFICIAL_KEY_REFUSAL);
           io.log("Checking the model catalog…");
           let models: ModelCatalog["options"];
           try { models = await deps.models(url, key); }

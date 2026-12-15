@@ -33,6 +33,19 @@ describe("自定义模型与凭据隔离", () => {
       } finally { await bot.dispose(); }
     });
 
+  it("显式复制官方密钥也不得发送至第三方或官方仿冒域名", async () => {
+    vi.stubEnv("OMB_DEEPSEEK_API_KEY", secret);
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    for (const url of [base, "https://api.deepseek.com.example.test/v1", "http://api.deepseek.com/v1"]) {
+      const bot = await instance({ url, key: secret });
+      try { expect((await bot.snapshot()).state).toBe("unavailable"); }
+      finally { await bot.dispose(); }
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(compatibleCredential({ url: "https://api.deepseek.com/v1/", apiKeyEnv: "CUSTOM", key: secret }, {}, "provider")).toBe(secret);
+  });
+
   it("默认密钥只在完整地址相同时继承，命名变量从实例单独提供", () => {
     vi.stubEnv("OMB_DESKTOP_PARENT", undefined);
     vi.stubEnv("OPENAI_COMPAT_URL", base);

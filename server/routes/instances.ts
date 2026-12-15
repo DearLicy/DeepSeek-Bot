@@ -5,6 +5,7 @@ import { signInReasonOf } from "../../shared/sign-in-outcome.ts";
 import { modelManifest } from "../model-manifest/manifest.ts";
 import { randomUUID } from "node:crypto";
 import { providerIconError } from "../../shared/provider-icon.ts";
+import { includesOfficialCredential, OFFICIAL_KEY_REFUSAL } from "../compatible-credential.ts";
 import { compatibleModelText } from "../../shared/compatible-endpoint.ts";
 import {
   assertSeparateClaudeAccount,
@@ -33,7 +34,7 @@ import { updateClaudeCli } from "../claude-update.ts";
 import { appUpdateLock } from "../cli-updates.ts";
 import { instanceConfigs, persistableInstanceConfigs, saveConfig, withInstanceCli, type AppConfig } from "../config.ts";
 import { addEndpoint, addEndpointSchema, changeEndpointAddress, endpointBaseUrl, endpointModelsReadable, isAddedEndpoint, localServerAlreadyAdded, withEndpointUrls } from "../openai-compat-endpoints.ts";
-import { CustomHeaderValidationError, mergeCustomHeadersPatch } from "../drivers/openai-compat-headers.ts";
+import { CustomHeaderValidationError, mergeCustomHeadersPatch, type OpenAICompatCustomHeadersConfig } from "../drivers/openai-compat-headers.ts";
 import { findOllama, probeOllama } from "../drivers/ollama.ts";
 import type { InstanceConfigMap, ModelSelection, ProviderInstance } from "../contracts.ts";
 import { removeAntigravityProfile } from "../drivers/antigravity-acp.ts";
@@ -91,6 +92,12 @@ export interface InstanceRouteDeps {
   env?: NodeJS.ProcessEnv;
   /** Whether this server is a Team Cloud (engine-homes.ts); replaced in tests. */
   teamHomes?(): boolean;
+}
+
+function hasOfficialKey(config: unknown, cfg: AppConfig) {
+  const { key, url, customHeaders } = (config ?? {}) as { key?: string; url?: string; customHeaders?: OpenAICompatCustomHeadersConfig };
+  const headers = Array.isArray(customHeaders?.headers) ? customHeaders.headers.map((header) => header.value) : [];
+  return includesOfficialCredential(url ?? cfg.openaiCompat?.url, [key, ...headers], cfg.deepseek?.key);
 }
 
 /** The engines as a member (a client-scope session) sees them: names, models and capabilities, never the signed-in
@@ -271,6 +278,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
         try {
           const added = addEndpoint(instances, parsed.data);
           if ("error" in added) return json(res, 400, { error: added.error });
+          if (hasOfficialKey(instances[added.instanceId]?.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
           await persistProviderInstance(added.instanceId, instances);
           if (!parsed.data.models?.length && !parsed.data.catalog) await registry?.refreshModels(added.instanceId).catch(() => false);
           return json(res, 201, { instanceId: added.instanceId, instances: await describeInstances() });
@@ -664,6 +672,8 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
             throw error;
           }
         }
+        if (entry.driver === "openai-compat" && (body.url !== undefined || body.apiKey !== undefined || body.customHeaders !== undefined)
+          && hasOfficialKey(entry.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
         if (body.models !== undefined) {
           if (!isAddedEndpoint(instanceId, entry)) return json(res, 400, { ...userError("serverError.instance.modelsUnsupported") });
           const { managedModels: _previous, ...rest } = (entry.config ?? {}) as Record<string, unknown>;
