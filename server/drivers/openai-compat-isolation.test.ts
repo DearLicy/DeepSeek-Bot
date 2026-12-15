@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe("自定义模型与凭据隔离", () => {
   it.each(["OMB_DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY", "omb_deepseek_api_key", "OMB_CLOUD_AI_TOKEN",
-    "OMB_OPENAI_API_KEY", "OMB_OPENROUTER_API_KEY", "OMB_INSTALLATION_CREDENTIAL", "OPENAI_API_KEY", "constructor"])(
+    "OMB_OPENAI_API_KEY", "OMB_OPENROUTER_API_KEY", "OMB_INSTALLATION_CREDENTIAL", "OPENAI_API_KEY", "constructor", "prototype", "__proto__"])(
     "禁止通过 %s 借用凭据，目录和对话均不发出", async (name) => {
       const request = vi.fn();
       vi.stubGlobal("fetch", request);

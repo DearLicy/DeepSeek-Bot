@@ -29,7 +29,7 @@ const instance = (instanceId: string, displayName: string, extra: Record<string,
   snapshot: { state: "available" }, models: { default: "m", options: [] }, ...extra,
 }) as unknown as store.InstanceInfo;
 
-function render(instances: store.InstanceInfo[]) {
+function render(instances: store.InstanceInfo[], onboarding = false) {
   vi.stubGlobal("window", {});
   vi.spyOn(store, "useStore").mockReturnValue({
     state: { ...store.initialState, instances },
@@ -38,7 +38,7 @@ function render(instances: store.InstanceInfo[]) {
     refreshInstances: vi.fn(),
     refreshModels: vi.fn(),
   });
-  return renderToStaticMarkup(createElement(OtherOpenAiCompatServers));
+  return renderToStaticMarkup(createElement(OtherOpenAiCompatServers, { onboarding }));
 }
 
 describe("other OpenAI-compatible servers", () => {
@@ -53,6 +53,14 @@ describe("other OpenAI-compatible servers", () => {
     expect(html).toContain('aria-label="Remove Zhipu"');
     expect(html).not.toContain("api.openai.com");
     expect(html).not.toContain('aria-label="Remove OpenAI"');
+  });
+
+  it("首启只显示原生的自定义接入表单，隐藏厂商预设和外部工作引擎说明", () => {
+    const html = render([], true);
+    expect(html).not.toContain("Gemini");
+    expect(html).not.toContain("Claude or Codex custom endpoint");
+    expect(html).toContain("测试连接并拉取模型");
+    expect(html).toContain('type="password"');
   });
 
   it("says so when none are added", () => {

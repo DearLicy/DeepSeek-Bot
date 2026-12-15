@@ -1,7 +1,10 @@
 import { sameCompatibleEndpoint } from "../shared/compatible-endpoint.ts";
 import { CONTROL_PLANE_ENV, CONTROL_PLANE_ENV_PREFIX, operatorEnvKey, PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV } from "./credential-env.ts";
 
-const reserved = new Set<string>([...WORKSPACE_CREDENTIAL_ENV, ...PROVIDER_CREDENTIAL_ENV, ...CONTROL_PLANE_ENV]);
+const reserved = new Set<string>([
+  ...WORKSPACE_CREDENTIAL_ENV, ...PROVIDER_CREDENTIAL_ENV, ...CONTROL_PLANE_ENV,
+  "CONSTRUCTOR", "PROTOTYPE", "__PROTO__",
+]);
 const usable = (value: unknown) => typeof value === "string" && !/[\p{Cc}]/u.test(value) ? value.trim() : "";
 
 /** 命令行与运行时使用相同的凭据来源。实例可以命名自己的变量，不能借用其他渠道或宿主的密钥。 */

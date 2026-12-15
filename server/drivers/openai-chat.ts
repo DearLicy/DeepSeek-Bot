@@ -253,7 +253,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
       const customHeaders = options.customHeaders ? resolveCustomHeaders(options.customHeaders, headerContext ?? { threadId, providerInstanceId: input.instanceId }) : undefined;
       const response = await send(`${options.apiUrl}/${route === "responses" ? "responses" : "chat/completions"}`, {
         method: "POST",
-        redirect: "manual", credentials: "omit", cache: "no-store",
+        redirect: options.driverKind === "openai-compat" ? "manual" : "error", credentials: "omit", cache: "no-store",
         headers: { ...customHeaders, authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" },
         body: payload,
         signal: activeSignal,

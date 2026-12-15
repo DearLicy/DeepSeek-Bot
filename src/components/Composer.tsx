@@ -790,7 +790,7 @@ export function Composer({
           />
         <DeepSeekOcr
           draftId={draftId}
-          enabled={!locked && !blocking && !placed && !group && bot?.modelSelection?.instanceId === "deepseekOfficial"}
+          enabled={!locked && !blocking && !placed && !group && bot?.modelSelection?.instanceId === "deepseekOfficial" && selectedInstance?.driverKind === "deepseekOfficial"}
           onText={(value) => {
             const next = appendPastedText(text, value);
             editText(next);

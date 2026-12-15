@@ -86,12 +86,12 @@ export function BuiltInReplyWait() {
   );
 }
 
-export function OtherOpenAiCompatServers() {
+export function OtherOpenAiCompatServers({ onboarding = false }: { onboarding?: boolean } = {}) {
   const instances = useStoreSelector((state) => state.instances);
-  return <AddedServers servers={addedServers(instances)} />;
+  return <AddedServers servers={addedServers(instances)} onboarding={onboarding} />;
 }
 
-function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> }) {
+function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typeof addedServers>; onboarding?: boolean }) {
   const { dispatch, refreshInstances } = useStoreActions();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -180,7 +180,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
     <div data-api-keys-other>
       <div className="mb-0.5 text-[13px] font-medium leading-[18px] text-ink">{t("apiInstances.title")}</div>
       <p className="mb-2 text-[12px] leading-4 text-ink-secondary">{t("apiInstances.subtitle")}</p>
-      <p className="mb-2 text-[12px] leading-4 text-ink-secondary">{t("apiInstances.noShellHint")}</p>
+      {!onboarding && <p className="mb-2 text-[12px] leading-4 text-ink-secondary">{t("apiInstances.noShellHint")}</p>}
       {servers.length === 0 && <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.empty")}</p>}
       {servers.map((server) => {
         const newUrl = editUrl.trim().replace(/\/+$/, "");
@@ -291,15 +291,15 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
         );
       })}
       <div className="mt-2 flex flex-col gap-1.5">
-        <button
+        {!onboarding && <button
           type="button"
           onClick={() => { setName(GEMINI_PRESET.name); changeAddress(GEMINI_PRESET.url); }}
           disabled={busy !== null}
           className="ui-button self-end"
         >
           {t("apiInstances.geminiPreset")}
-        </button>
-        {url.trim() === GEMINI_PRESET.url && <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.geminiKeyHint")}</p>}
+        </button>}
+        {!onboarding && url.trim() === GEMINI_PRESET.url && <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.geminiKeyHint")}</p>}
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("apiInstances.name")} aria-label={t("apiInstances.name")}
           spellCheck={false} disabled={busy !== null} className={INPUT} />
         <input type="url" value={url} onChange={(e) => changeAddress(e.target.value)} placeholder="https://api.example.com/v1" aria-label={t("apiInstances.url")}

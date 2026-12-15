@@ -95,7 +95,7 @@ export function DeepSeekOcr({ onText, draftId = "", enabled = true, children }: 
   return (
     <menu.Provider value={item}>
       {item && (busy || notice) && (
-        <div role="status" className="mb-2 flex items-center gap-2 rounded-lg bg-control px-3 py-2 text-[13px] text-ink-secondary">
+        <div role="status" className="relative z-[1] mb-2 flex items-center gap-2 rounded-lg bg-control px-3 py-2 text-[13px] text-ink-secondary">
           {busy && <Loader2 aria-hidden="true" size={14} className="shrink-0 motion-safe:animate-spin" />}
           <span className="min-w-0 flex-1 break-words">{busy ? "正在识别文字，完成后填入草稿" : notice}</span>
           <button type="button" className="shrink-0 rounded p-1 hover:bg-raised hover:text-ink" aria-label={busy ? "取消识别" : "关闭识别提示"}

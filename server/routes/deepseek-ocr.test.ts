@@ -52,9 +52,10 @@ describe("官方文字识别路由", () => {
     const fetcher = vi.fn<typeof fetch>();
     const { start } = fixture(fetcher);
     expect((await start({ path: path + "?path=local.pdf" }).done).status).toBe(400);
-    for (const headers of [
+    const invalidHeaders: Record<string, string>[] = [
       { "x-omb-ocr-format": "../../outside.pdf" }, { "x-omb-ocr-format": "txt" }, { "content-type": "application/json" },
-    ] as const) expect((await start({ headers }).done).status).toBe(400);
+    ];
+    for (const headers of invalidHeaders) expect((await start({ headers }).done).status).toBe(400);
     expect((await start({ headers: { "content-length": String(FILE_MAX_BYTES + 1) } }).done).status).toBe(413);
     const empty = start();
     empty.req.end();

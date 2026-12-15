@@ -4,6 +4,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { isMainThread } from "node:worker_threads";
 
 export const sample = {
   question: "请联网查找春季开放日的集合地点，并标注来源。",
@@ -42,7 +43,7 @@ function install(digest) {
   const connect = Socket.prototype.connect;
   Socket.prototype.connect = function (...args) {
     const target = Array.isArray(args[0]) ? args[0][0] : args[0];
-    const host = typeof target === "object" ? target.host : typeof args[1] === "string" ? args[1] : undefined;
+    const host = typeof target === "object" ? target?.host : typeof args[1] === "string" ? args[1] : undefined;
     if (host && !["127.0.0.1", "::1", "localhost"].includes(host)) {
       note("tcpBlocked");
       queueMicrotask(() => this.destroy(Object.assign(new Error("已阻止外部连接"), { code: "ENETUNREACH" })));
@@ -167,7 +168,7 @@ function install(digest) {
     });
     return new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8" } });
   }
-  note("ready");
+  if (isMainThread) note("ready");
 }
 
 if (process.env.DSB_FIXTURE_HASH) install(process.env.DSB_FIXTURE_HASH);

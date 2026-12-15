@@ -51,7 +51,7 @@ export function ConnectAi({ hosted = false, tested, customOnly = false, onChoose
         </div>
       )}
       {hosted && !connected && <p className="text-[13px] text-ink-secondary">请联系管理员连接模型。</p>}
-      {!hosted && <div className="w-full rounded-2xl bg-card p-4 text-left"><OtherOpenAiCompatServers /></div>}
+      {!hosted && <div className="w-full rounded-2xl bg-card p-4 text-left"><OtherOpenAiCompatServers onboarding /></div>}
       {(failed || tested?.state === "failed") && <p data-ai-silent="" role="alert" className="text-[13px] text-danger">{t("onboarding.engines.error")}</p>}
       <button type="button" onClick={() => void refresh()} disabled={checking || status === "checking"}
         className="flex items-center gap-1.5 self-start rounded-full px-2 py-1 text-[12px] text-ink-secondary transition-colors hover:bg-ink/[0.04] hover:text-ink disabled:opacity-50">

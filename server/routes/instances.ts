@@ -587,7 +587,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
     }
 
     // PATCH /api/instances/:id {cli: "/path/to/cli" | ""}: "" reverts to the driver default. An added OpenAI-compatible
-    // server also takes {url, apiKey}: its address changes in place, and its key stays unless the host changes.
+    // 切换自定义服务的地址或路径，必须同时填写密钥。
     const instancePatch = /^\/api\/instances\/([\w.-]+)$/.exec(path);
     if (method === "PATCH" && instancePatch) {
       // JSON-only, so a hostile page cannot send it as a simple request.
@@ -676,7 +676,6 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           }
           entry.config = models.length ? { ...rest, managedModels: models } : rest;
           if (models.length) detect = null;
-          else if (typeof rest.url === "string" && key) detect = { url: rest.url, key, catalog: rest.catalog };
         }
         if (body.displayName !== undefined) entry.displayName = body.displayName;
         if (body.configDir !== undefined) {

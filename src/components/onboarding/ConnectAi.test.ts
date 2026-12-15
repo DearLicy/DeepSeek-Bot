@@ -65,7 +65,7 @@ describe("连接模型", () => {
     expect(host.querySelectorAll("[data-ai-recommended]")).toHaveLength(1);
     expect(host.querySelector("[data-ai-recommended]")?.getAttribute("data-ai-recommended")).toBe("deepseekOfficial");
     expect(host.querySelector("[data-sign-in], [data-engine-setup], [data-modelgo-option], a[href]")).toBeNull();
-    expect(text()).not.toMatch(/OpenCode|Grok Build|ModelGo|Claude|Codex|ChatGPT/);
+    expect(text()).not.toMatch(/OpenCode|Grok Build|ModelGo|Claude|Codex|ChatGPT|Gemini/);
     expect(f.instances).toHaveLength(6);
     expect(f.api).not.toHaveBeenCalled();
   });
@@ -89,6 +89,9 @@ describe("连接模型", () => {
     expect(text()).not.toContain("upstream detail");
     expect(host.querySelector("[data-deepseek-key]")).not.toBeNull();
     f.instances = [official(false)];
+    // 模拟父组件收到新的实例快照。子组件的刷新状态不能替换上一次的 tested 属性。
+    await show();
+    expect(host.querySelector("[data-ai-silent]")).toBeNull();
     f.refresh.mockRejectedValueOnce(new Error("private error"));
     await refresh();
     expect(text()).toContain("Couldn't check your AI connections");
@@ -96,6 +99,7 @@ describe("连接模型", () => {
     expect(host.querySelector("[data-api-keys-other]")).not.toBeNull();
     await refresh();
     expect(host.querySelector("[data-ai-silent]")).toBeNull();
+    expect(f.refresh).toHaveBeenCalledTimes(2);
     expect(f.api).not.toHaveBeenCalled();
   });
 

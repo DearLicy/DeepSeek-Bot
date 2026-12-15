@@ -9702,6 +9702,7 @@ async function runClaimedGroupMemberTurn(
     readyBot.modelSelection.model !== preparedSelection.model ||
     readyBot.modelSelection.effort !== preparedSelection.effort ||
     readyBot.modelSelection.variant !== preparedSelection.variant ||
+    readyBot.modelSelection.webSearch !== preparedSelection.webSearch ||
     readyBot.composio !== preparedComposio;
   if (setupChanged) {
     if (setupRetry === 0) {

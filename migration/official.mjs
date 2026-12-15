@@ -146,8 +146,9 @@ try {
   await input.fill(key);
   const verdict = await act("/api/keys/test", "POST", () => locator("form[data-deepseek-connect] button[data-primary]").click());
   const checked = await verdict.json();
-  assert.ok(checked.ok && checked.models?.includes("deepseek-flash"));
+  assert.ok(checked.ok && checked.models?.includes("deepseek-flash") && !JSON.stringify(checked).includes(key));
   await locator("[data-welcome]").waitFor({ state: "detached", timeout: 45000 });
+  assert.equal(report.responses["PATCH /api/config"], 200);
   const invite = locator("[data-grok-move-popup]");
   await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
   done();
@@ -202,6 +203,10 @@ try {
     await button.waitFor();
     if (await button.getAttribute("aria-pressed") !== String(enabled)) await button.click();
     await composer.locator(selector + '[aria-pressed="' + enabled + '"]').waitFor();
+    await until(async () => {
+      const { model } = await bot();
+      return name === "search" ? !!model?.webSearch === enabled : model?.effort === (enabled ? "high" : "none");
+    });
   };
   const send = async text => {
     await composer.locator("textarea").fill(text);
@@ -244,7 +249,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await citation.waitFor();
   assert.equal((await bot()).threadId, thread);
-  for (const option of ["thinking", "search"]) await composer.locator('[data-deepseek-' + option + '][aria-pressed="true"]').waitFor();
+  for (const name of ["thinking", "search"]) await composer.locator('[data-deepseek-' + name + '][aria-pressed="true"]').waitFor();
   await hidden(locator("[data-live-reasoning]"));
   assert.ok(!await page.evaluate(secret => [localStorage, sessionStorage].some(store => JSON.stringify(store).includes(secret)), key));
   await capture("restored");
@@ -253,7 +258,7 @@ try {
   stage = "关闭搜索与思考，上传文本附件、通过文件编号引用并清理";
   await option("search", false);
   await option("thinking", false);
-  await act("/api/files", "POST", () => composer.locator('input[type="file"]').setInputFiles({
+  await act("/api/files", "POST", () => composer.locator('input[type="file"][multiple]').setInputFiles({
     name: "spring.txt", mimeType: "text/plain", buffer: Buffer.from(sample.file),
   }));
   await send(sample.attachment);

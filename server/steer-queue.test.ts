@@ -95,6 +95,8 @@ describe("steer-queue module", () => {
     expect(withQueuedSelection(bot, first.selection, first.selectionRevision, "first").modelSelection).toEqual(first.selection);
     expect(bot.modelSelection.effort).toBe("none");
     expect(() => withQueuedSelection(bot, first.selection, "first", "second")).toThrow("确认后重新发送");
+    expect(() => withQueuedSelection(bot, first.selection, "first", undefined)).toThrow("确认后重新发送");
+    expect(() => withQueuedSelection(bot, first.selection, undefined, "second")).toThrow("确认后重新发送");
     expect(() => withQueuedSelection(bot, { ...chosen, instanceId: "other" })).toThrow("确认后重新发送");
     expect(() => withQueuedSelection(bot, { ...chosen, model: "other" })).toThrow("确认后重新发送");
     expect(withQueuedSelection(bot)).toBe(bot);
@@ -485,6 +487,7 @@ describe("steer-queue module", () => {
   it("exports owned public receipts without sharing internal queue state", () => {
     const owned = queueSteeredMessage("bot-public", "thread-public", "public words", {
       prompt: "private provider context", replyToId: "private-reply", sendId: "private-send", reason: "capacity",
+      selection: { instanceId: "deepseekOfficial", model: "deepseek-flash", webSearch: true }, selectionRevision: "private-revision",
     });
     const orphan = queueSteeredMessage("bot-orphan", "thread-orphan", "deleted task");
     try {
@@ -818,6 +821,7 @@ describe("steer-queue module", () => {
 describe("steer-queue e2e (fake ACP fleet)", () => {
   let child: ChildProcess;
   let home: string;
+  let dataDir: string;
   let base = "";
   let stderr = "";
   let drainGate: string;
@@ -876,7 +880,8 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
   beforeAll(async () => {
     chmodSync(FAKE_CLI, 0o755);
     home = mkdtempSync(join(tmpdir(), "omb-steer-test-"));
-    mkdirSync(join(home, ".openmausbot"), { recursive: true });
+    dataDir = join(home, "data");
+    mkdirSync(dataDir, { recursive: true });
     mkdirSync(join(home, "gates"), { recursive: true });
     drainGate = join(home, "gates", "drain.gate");
     stopGate = join(home, "gates", "stop.gate");
@@ -931,7 +936,7 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
       '};',
     ].join("\n"));
     writeFileSync(
-      join(home, ".openmausbot", "config.json"),
+      join(dataDir, "config.json"),
       JSON.stringify({
         instances: {
           steer: {
@@ -976,6 +981,7 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
       ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
       HOME: home,
       USERPROFILE: home,
+      OMB_DATA_DIR: dataDir,
       OMB_PORT: String(port),
     };
     if (process.env.PATH) env.PATH = process.env.PATH;
@@ -1042,7 +1048,7 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
     const firstRoot = firstJob.roots[0];
     const replacementStarted = api("GET", `/api/threads/${bot.threadId}/job?since=${queued.body.at}&wait=20000&version=${firstJob.version}`);
     const receipt = () => {
-      const database = new DatabaseSync(join(home, ".openmausbot", "messages.db"), { readOnly: true });
+      const database = new DatabaseSync(join(dataDir, "messages.db"), { readOnly: true });
       try { return database.prepare("SELECT status FROM chat_followups WHERE id = ?").get(queued.body.queueId); }
       finally { database.close(); }
     };
