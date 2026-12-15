@@ -201,6 +201,26 @@ describe("原版页面的本地接口", () => {
     expect(f.conversation.mock.calls[1][0].history[0]).toEqual({ role: "user", text: "阅读" });
   });
 
+  it("连续排队任务在同一个会话锁内依次提交，每条回执只出现一次", async () => {
+    const f = fixture();
+    let finish!: () => void;
+    f.conversation.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { text: "第一条回复" };
+    });
+    await f.send("首先");
+    const second = await f.send("其次", "two");
+    const third = await f.send("最后", "three");
+    expect(second.queued && third.queued).toBe(true);
+    finish();
+    await f.finish();
+    expect(f.conversation.mock.calls.map(([turn]) => turn.text)).toEqual(["首先", "其次", "最后"]);
+    expect(f.messages().filter(row => row.queueId).map(row => row.queueId)).toEqual([second.queueId, third.queueId]);
+    expect(f.conversation.mock.calls[1][0].history).toEqual([
+      { role: "user", text: "首先" }, { role: "assistant", text: "第一条回复" },
+    ]);
+  });
+
   it("密钥变化后不向新账号提交已接受的排队消息", async () => {
     const f = fixture();
     let finish!: () => void;

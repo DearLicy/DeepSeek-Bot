@@ -202,26 +202,29 @@ export function pageTurns(db: PagesDatabase, events: PageEvents, models: PageMod
     }
   }
 
-  async function start(request: Request) {
+  async function start(request: Request, inheritedLock?: () => void) {
     const { threadId } = request;
     const turn: Active = { request, started: Date.now(), controller: new AbortController(), turnId: crypto.randomUUID() };
     active.set(threadId, turn);
-    let release: (() => void) | undefined;
+    let release = inheritedLock;
     const done = (updated?: PageBot) => {
-      release?.();
       active.delete(threadId);
-      if (closed) return;
-      if (updated) announce(updated);
+      if (closed) { release?.(); return; }
       const rows = waiting.get(threadId);
       const next = rows?.shift();
       if (!rows?.length) waiting.delete(threadId);
       if (next) {
+        // Web Locks 的释放异步生效。已受理的下一轮直接继承本页的锁，
+        // 避免新一轮抢到仍未释放的旧锁，也不允许别的页面插到队列中间。
         publishQueues();
-        void start(next).catch(() => events.invalidate());
+        void start(next, release).catch(() => events.invalidate());
+      } else {
+        release?.();
+        if (updated) announce(updated);
       }
     };
     try {
-      release = await threadLock(threadId);
+      release ??= await threadLock(threadId);
       if (closed) throw changed();
       const entry = await persistUser(request, turn.turnId);
       if (entry.existing) {
