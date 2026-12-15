@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { createDshHost } from "../server/work/dsh/host.ts";
+
+assert.equal(process.env.GITHUB_ACTIONS, "true", "Run DSH acceptance in Actions");
+const root = await mkdtemp(join(process.env.RUNNER_TEMP, "dsh-acceptance-"));
+const workspace = join(root, "workspace");
+await mkdir(join(workspace, ".git"), { recursive: true });
+const token = randomUUID();
+const model = "deepseek-v4-flash";
+let workCalls = 0;
+let paused = false;
+let rejected = 0;
+
+function messages(text) {
+  const events = [
+    { type: "message_start", message: { id: randomUUID(), role: "assistant", model, usage: { input_tokens: 5, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } },
+    { type: "message_stop" },
+  ];
+  return events.map(item => "data: " + JSON.stringify(item) + "\n\n").join("");
+}
+
+const server = createServer(async (req, res) => {
+  if (req.headers["x-api-key"] !== token && req.headers.authorization !== "Bearer " + token) {
+    rejected++;
+    return res.writeHead(401).end();
+  }
+  if (req.url.endsWith("/models")) return res.writeHead(200, { "content-type": "application/json" })
+    .end(JSON.stringify({ data: [{ id: model, object: "model" }] }));
+  if (req.method !== "POST" || !req.url.includes("/messages")) return res.writeHead(404).end();
+  let body = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) body += chunk;
+  const { messages: history } = JSON.parse(body);
+  const context = JSON.stringify(history);
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  if (!context.includes("DSB_TEST_BEGIN") || context.includes("Generate the session title")) {
+    return res.end(messages("DSH CI"));
+  }
+  workCalls++;
+  if (context.includes("DSB_TEST_WAIT")) {
+    paused = true;
+    res.write(": hold\n\n");
+    return;
+  }
+  const continuation = context.includes("DSB_TEST_CONTINUE") && context.includes("DSB_RESULT_ONE");
+  res.end(messages(continuation ? "DSB_RESULT_TWO" : "DSB_RESULT_ONE"));
+});
+await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+
+const options = {
+  workspace, home: join(root, "profile"), nodeBin: process.execPath,
+  dshBin: resolve(process.env.DSH_BIN ?? ".tmp/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"),
+  modelBaseUrl: "http://127.0.0.1:" + server.address().port, modelToken: token, model,
+};
+let host = createDshHost(options);
+
+async function waitFor(sessionId, predicate, description) {
+  const end = Date.now() + 60_000;
+  let status;
+  do {
+    status = await host.status(sessionId);
+    assert.ok(!JSON.stringify(status).includes(token), "DSH returned a gateway credential");
+    if (predicate(status)) return status;
+    if (status.outcome === "failed") break;
+    await delay(300);
+  } while (Date.now() < end);
+  const kinds = status.events.map(event => event.kind).slice(-8).join(",");
+  throw new Error("DSH " + description + " failed; recent events " + kinds
+    + ", model calls " + workCalls + ", rejected " + rejected);
+}
+
+async function verifyIndependentViewer(sessionId, marker) {
+  const url = new URL(await host.loginUrl(sessionId));
+  assert.equal(url.hostname, "127.0.0.1");
+  const auth = await fetch(url, { redirect: "manual" });
+  assert.equal(auth.status, 303);
+  const cookie = auth.headers.get("set-cookie").split(";", 1)[0];
+  const view = await fetch(url.origin, { headers: { cookie }, redirect: "error" });
+  assert.equal(view.status, 200);
+  assert.match(view.headers.get("content-type"), /html/);
+  assert.ok((await view.text()).includes("<script"), "Expected the native DSH Web entry");
+  const method = "session/page";
+  const page = await fetch(url.origin + "/api/" + method, {
+    method: "POST", headers: { cookie, "content-type": "application/json" }, redirect: "error",
+    body: JSON.stringify({
+      type: "client-request", method, rpcId: randomUUID(),
+      payload: { args: { request: { address: { kind: "session", sessionId }, maxMessages: 20 } } },
+    }),
+  });
+  const { result } = await page.json();
+  assert.ok(result.ok && result.value.records.some(({ event }) => event.type === "assistant/message"
+    && event.data.message.content.some(part => part.type === "text" && part.text.includes(marker))),
+  "The independent DSH viewer could not read the same Session");
+}
+
+try {
+  const [a, b] = await Promise.all([host.start(), host.start()]);
+  assert.ok(a.workspaceId && a.workspaceId === b.workspaceId);
+  const { sessionId } = await host.create({ title: "DeepSeek Bot CI" });
+  await assert.rejects(host.status(randomUUID()), /outside selected/);
+  const first = { sessionId, requestId: randomUUID(), text: "DSB_TEST_BEGIN" };
+  const receipts = await Promise.all([host.prompt(first), host.prompt(first)]);
+  assert.ok(receipts.every(receipt => receipt.accepted));
+  const initial = await waitFor(sessionId, status => status.outcomeRequestId === first.requestId, "initial submit");
+  assert.equal(initial.outcome, "completed");
+  assert.equal(initial.output, "DSB_RESULT_ONE");
+  assert.equal(initial.events.filter(e => e.kind === "user/message").length, 1);
+  await host.prompt(first);
+  await verifyIndependentViewer(sessionId, "DSB_RESULT_ONE");
+  assert.equal(workCalls, 1, "A duplicate prompt was executed");
+  console.log("Real DSH Web profile and Session Controller accepted one prompt and verified a second authenticated reader");
+
+  const next = { sessionId, requestId: randomUUID(), text: "DSB_TEST_CONTINUE" };
+  await host.prompt(next);
+  const continued = await waitFor(sessionId, status => status.outcomeRequestId === next.requestId, "continuation");
+  assert.equal(continued.output, "DSB_RESULT_TWO");
+  const changed = await host.status(sessionId, initial.cursor);
+  assert.ok(changed.events.length && changed.events.every(item => item.seq > initial.cursor));
+  assert.equal(workCalls, 2);
+  console.log("DSH continued in the same Session with durable request identity and cursor");
+
+  const blocked = { sessionId, requestId: randomUUID(), text: "DSB_TEST_WAIT" };
+  await host.prompt(blocked);
+  await waitFor(sessionId, status => paused && status.running && status.activeRequestId === blocked.requestId, "active turn");
+  await host.cancel(sessionId);
+  const cancelled = await waitFor(sessionId, status => status.outcomeRequestId === blocked.requestId, "cancel");
+  assert.equal(cancelled.outcome, "cancelled");
+  assert.equal(rejected, 0);
+  await host.close();
+  host = createDshHost(options);
+  const restored = await host.status(sessionId);
+  assert.ok(restored.events.some(event => event.requestId === next.requestId && event.kind === "turn/end"));
+  assert.equal(workCalls, 3);
+  console.log("DSH stopped the current turn and restored the same workspace without resubmitting");
+} finally {
+  await host.close();
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await rm(root, { recursive: true, force: true });
+}

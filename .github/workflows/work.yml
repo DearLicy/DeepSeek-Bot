@@ -1,0 +1,53 @@
+name: 内置工作引擎与会话
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths: ['server/work/**', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OMB_OFF_THE_GRID: '1'
+  OMB_TELEMETRY: '0'
+  OMB_DAILY_CHECKIN: '0'
+  DO_NOT_TRACK: '1'
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dsh, install, contracts]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 检查安装、会话隔离和事件处理
+        if: matrix.mode == 'contracts'
+        run: pnpm exec vitest run server/work/
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: matrix.mode != 'contracts'
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - name: 验证真实 DSH 原生会话的提交、查看、追问、停止和重启
+        if: matrix.mode == 'dsh'
+        run: |
+          npm install --prefix .tmp/dsh-runtime --no-save --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.2
+          node migration/dsh-smoke.mjs
+      - name: 准备三款内置引擎的隔离目录
+        if: matrix.mode == 'install'
+        run: |
+          echo "OMB_DATA_DIR=$RUNNER_TEMP/work-profile" >> "$GITHUB_ENV"
+          echo "DEEPSEEK_BOT_RUNTIME_DIR=$GITHUB_WORKSPACE/dist-native/work-runtime" >> "$GITHUB_ENV"
+      - name: 安装并在空系统路径下启动 Codex、Claude Code 和 DSH
+        if: matrix.mode == 'install'
+        run: node migration/install-engines.mjs
