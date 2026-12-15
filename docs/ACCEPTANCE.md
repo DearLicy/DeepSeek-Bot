@@ -4,7 +4,7 @@
 
 | 阶段 | 可复核的验收证据 | 状态 |
 |---|---|---|
-| P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [导入与校验已完成](UPSTREAM.md)，待浏览器配对后验收 |
+| P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
 | P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | 待验证 |
 | P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | 待验证 |
 | P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
@@ -18,6 +18,8 @@
 - [首轮导入检查](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49531220761) 的差异比对命令传参失败，未推送导入。拆开 Git 选项后重跑。
 - [导入及原版构建](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49531448794) 的导入任务通过，原生服务在健康和版本接口均正常。类型检查、原版 19 项测试、Vite 构建成功。第一版浏览器检查未完成配对，停在登录页，整次工作流失败。修正测试后通过隔离服务的单次配对码登录。
 - 旧站首页在迁移前返回 HTTP 200，版本为 0.1.4。未切换 Pages 发布源。
+
+- [6bb3226 原版回归](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) 全部通过。Chromium 141 通过一次性码实际配对，验证 /api/bots 和 /api/config 均为 200，46 次成功 API 请求，未记录页面异常或 5xx。已人工查看 1280×778 的欢迎页、侧栏主页和 Bot 菜单，焦点及菜单开关断言通过。[下载原版截图、脱敏 DOM 与 first.json](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676/artifacts/16876497484)，归档 SHA-256 为 `4f694b620708c48608209878d27411c4948f5bcf5e7de6cffdc7931054880f86`。
 
 ## 旧原型证据
 
