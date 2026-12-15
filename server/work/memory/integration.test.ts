@@ -73,6 +73,11 @@ it("个人工作记忆仅向明确授权的频道发送选中的原文，撤回�
     await update("thread", { action: "revoke", channelId: group.id });
     const revoked = await deliver(true, "check-revoked-41");
     for (const value of [all, personal, secret, excerpt]) expect(revoked.includes(value), "取消授权后频道不应看见记忆").toBe(false);
+    await update("bot", { action: "disable" });
+    await update("thread", { action: "disable" });
+    const disabled = await deliver(false, "check-disabled-51");
+    expect(disabled.includes(all)).toBe(true);
+    for (const value of [personal, secret, excerpt]) expect(disabled.includes(value), "个人会话不应继续收到已停用的记忆").toBe(false);
   } finally {
     await fixture.close();
     provider.closeAllConnections();

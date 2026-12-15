@@ -239,6 +239,22 @@ export class ScopedMemory {
     return this.db.prepare("SELECT enabled FROM notes WHERE key=?").get(digest("bot", botId))?.enabled !== 0;
   }
 
+  threadEnabled(botId: string, threadId: string) {
+    return this.db.prepare("SELECT enabled FROM notes WHERE key=?").get(digest("thread", botId, threadId))?.enabled !== 0;
+  }
+
+  /** 与原生 scopedMemoryUpdate 的目标一致。未指定范围的替换、遗忘可能跨两种记忆。 */
+  mayWrite(botId: string, threadId: string, defaultsToThread: boolean, update: {
+    scope?: unknown; action?: unknown; oldText?: unknown;
+  }) {
+    const bot = this.botEnabled(botId);
+    if (!defaultsToThread || update.scope === "everywhere" || update.action === "prefer") return bot;
+    if (!this.threadEnabled(botId, threadId)) return false;
+    if (update.action === "forget") return bot;
+    const fallback = update.scope !== "thread" && typeof update.oldText === "string" && update.oldText.trim() !== "";
+    return !fallback || bot;
+  }
+
   checkAudience(channelId: string) {
     const grants = this.db.prepare("SELECT * FROM grants WHERE channel=?").all(channelId) as Grant[];
     for (const grant of grants) {

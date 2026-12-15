@@ -48,6 +48,8 @@ export function createMemoryScopes(deps: MemorySource & {
     route,
     direct: memory.direct.bind(memory),
     botEnabled: memory.botEnabled.bind(memory),
+    threadEnabled: memory.threadEnabled.bind(memory),
+    mayWrite: memory.mayWrite.bind(memory),
     checkAudience: memory.checkAudience.bind(memory),
     channel: memory.channel.bind(memory),
     forget: memory.forget.bind(memory),

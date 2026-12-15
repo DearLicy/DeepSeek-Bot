@@ -37,8 +37,21 @@ function fixture(platform: Platform = "macos") {
       state.revision++;
     }),
   };
+  let guidance!: (ctx: { session?: { id: string } }) => string;
+  const prompt = {
+    getSectionOrder: (name: string) => name === "TOOL_COMPUTER_USE" ? 3000 : NaN,
+    section({ order, text }: { order: number; text: typeof guidance }) {
+      if (!Number.isFinite(order)) throw new TypeError("order must be a finite number");
+      guidance = text;
+      return () => {};
+    },
+  };
   const context = {
-    get(name: string) { return name === "settings" ? settings : name === "cuaAccess" && state.enabled ? access : undefined; },
+    get(name: string) {
+      if (name === "systemPrompt") return prompt;
+      if (name === "settings") return settings;
+      return name === "cuaAccess" && state.enabled ? new Proxy(access, {}) : undefined;
+    },
     on(event: string, callback: typeof dispatch | typeof activity) {
       if (event === "tools/execute") dispatch = callback as typeof dispatch;
       else activity = callback as typeof activity;
@@ -57,8 +70,31 @@ function fixture(platform: Platform = "macos") {
   const operation = (method: string, params: object = {}, next = async () => ({ isError: false }), session = sessionId) =>
     dispatch({ name: "cua", arguments: { method, params: { appHandle: "app", windowId: "window", ...params } },
       signal: new AbortController().signal, agent: { id: session } }, next);
-  return { state, command, send, dispatch, activity, operation, access, settings, bus, channel };
+  return { state, command, send, dispatch, activity, operation, access, settings, bus, channel, guidance };
 }
+
+it("遵循原生提示词顺序，只给当前授权会话提供桌面操作要求", async () => {
+  const { send, guidance } = fixture();
+  const context = { session: { id: sessionId } };
+  expect(guidance(context)).toBe("");
+  await send("enable");
+  expect(guidance(context)).toContain("内置浏览器");
+  expect(guidance({ session: { id: "other" } })).toBe("");
+  await send("disable");
+  expect(guidance(context)).toBe("");
+});
+
+it("确认系统能力期间切换设置则不再派发操作", async () => {
+  const { send, operation, access, state } = fixture("windows");
+  await send("enable");
+  access.systemStatus.mockImplementationOnce(async () => {
+    state.revision++;
+    return { platform: "windows", sessionLocked: false, captureAvailable: true, elevated: true };
+  });
+  const next = vi.fn(async () => ({ isError: false }));
+  await expect(operation("screenshot", {}, next)).rejects.toThrow("确认");
+  expect(next).not.toHaveBeenCalled();
+});
 
 it("脚本与原始操作必须属于已授权会话，其他工具不受影响", async () => {
   const { operation, send, dispatch } = fixture();

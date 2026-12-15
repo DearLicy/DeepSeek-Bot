@@ -146,6 +146,24 @@ it.each(["global", "project", "bot", "thread"] as const)("%s 支持审阅、停�
   expect(JSON.stringify(note(scope).changes)).not.toContain(line);
 });
 
+it("停用范围后仅允许向其他已启用的范围自动写入，禁止通过回退路径改写已停用的记忆", () => {
+  const append = { action: "append" };
+  change("thread", { action: "disable" });
+  expect(notes.mayWrite("A", "T1", true, append)).toBe(false);
+  expect(notes.mayWrite("A", "T2", true, append)).toBe(true);
+  expect(notes.mayWrite("B", "T1", true, append)).toBe(true);
+  expect(notes.mayWrite("A", "T1", true, { ...append, scope: "everywhere" })).toBe(true);
+  change("thread", { action: "enable" });
+  change("bot", { action: "disable" });
+  expect(notes.mayWrite("A", "T1", true, append)).toBe(true);
+  expect(notes.mayWrite("A", "T1", false, append)).toBe(false);
+  expect(notes.mayWrite("A", "T1", true, { action: "prefer" })).toBe(false);
+  expect(notes.mayWrite("A", "T1", true, { action: "forget" })).toBe(false);
+  const replace = { action: "replace", oldText: "旧笔记" };
+  expect(notes.mayWrite("A", "T1", true, replace)).toBe(false);
+  expect(notes.mayWrite("A", "T1", true, { ...replace, scope: "thread" })).toBe(true);
+});
+
 it("删除源会话或频道即撤销授权，历史不再携带源会话的痕迹", () => {
   change("global", { action: "save", text: "资料内容" });
   share("global", "资料");

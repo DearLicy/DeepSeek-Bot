@@ -198,9 +198,9 @@ export function reachThreads(input: {
   before?: string;
   limit?: number;
   /** False while the bot's memory is off: its conversations are still read, their notes are not. */
-  notes?: boolean;
+  notes?: boolean | ((threadId: string) => boolean);
 }) {
-  const notesOf = (threadId: string) => input.notes === false ? { text: "", truncated: false } : loadedThreadNotes(readThreadNotes(input.botId, threadId));
+  const notesOf = (threadId: string) => (typeof input.notes === "function" ? !input.notes(threadId) : input.notes === false) ? { text: "", truncated: false } : loadedThreadNotes(readThreadNotes(input.botId, threadId));
   const others = input.threads.filter((thread) => thread.threadId !== input.current);
   if (input.threadId) {
     const thread = others.find((candidate) => candidate.threadId === input.threadId);

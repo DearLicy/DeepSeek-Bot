@@ -39,7 +39,10 @@ type Settings = {
 export interface PermissionContext {
   get(name: "cuaAccess"): Access | undefined;
   get(name: "settings"): Settings | undefined;
-  get(name: "systemPrompt"): { section(section: { name: string; text(): string }): () => void } | undefined;
+  get(name: "systemPrompt"): {
+    getSectionOrder(name: "TOOL_COMPUTER_USE"): number;
+    section(section: { name: string; order: number; text(ctx: { session?: { id: string } }): string }): () => void;
+  } | undefined;
   on(event: "cua/operation-submit", listener: (entry: { sessionId: string; target?: { appName: string } }) => void): () => void;
   on(event: "tools/execute", listener: (exec: Execution, next: () => Promise<ToolResult>) => Promise<ToolResult>,
      config?: { prepend: boolean }): () => void;
@@ -181,9 +184,12 @@ export function installPermissionBridge(ctx: PermissionContext, platform: Platfo
     const run = async () => {
       signal.throwIfAborted();
       const access = native();
-      if (!access || !current(g, session) || entry()?.value.enabled !== true || !(await permissions(access)).ready) throw refuse();
+      const before = entry();
+      if (!access || !current(g, session) || !before?.value.enabled || !(await permissions(access)).ready) throw refuse();
       signal.throwIfAborted();
-      if (!current(g, session) || access !== native()) throw refuse();
+      // Cordis 每次读取服务都会创建新的代理，需复核启用状态和设置版本。
+      const after = entry();
+      if (!current(g, session) || !native() || !after?.value.enabled || before.revision !== after.revision) throw refuse();
       exec.signal = signal;
       try {
         // 脚本内部会重新派发每个 cua 操作。外层不能抢占内层的锁。
@@ -240,9 +246,11 @@ export function installPermissionBridge(ctx: PermissionContext, platform: Platfo
   };
   // 断开父进程后仍须拒绝工具，直到 DSH 整体退出。
   const disconnect = () => { closed = true; forget(); };
-  const removeGuidance = ctx.get("systemPrompt")?.section({
+  const prompt = ctx.get("systemPrompt");
+  const removeGuidance = prompt?.section({
     name: "deepseek-bot-computer-policy",
-    text: () => grant
+    order: prompt.getSectionOrder("TOOL_COMPUTER_USE"),
+    text: ({ session }) => current(grant, session?.id)
       ? "网页任务优先使用内置浏览器。桌面任务先读取目标窗口，再操作，随后重新读取同一窗口核对结果。请勿使用系统级输入、持续按键或绕过系统和应用授权。"
       : "",
   });

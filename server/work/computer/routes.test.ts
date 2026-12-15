@@ -65,7 +65,9 @@ async function fixture() {
   const control = createWorkComputer({ home: root, dshBin: join(root, "bin") }, async () => ({ platform: "windows", helper: true }));
   controls.push(control);
   await control.patch();
-  control.attach(child as unknown as ChildProcess, workspaceId, root, new Set([sessionId]));
+  await control.attach(child as unknown as ChildProcess, workspaceId, root, new Set([sessionId]));
+  expect(child.send).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ action: "status" }) }), expect.any(Function));
+  child.send.mockClear();
   const active = { revision: "grant", allowed: true };
   const route = createWorkComputerRoutes({
     allowed: () => active.allowed,
@@ -112,4 +114,22 @@ it("任一时刻只有一个 DSH 配置持有本机桌面，停用或子进程�
   second.child.emit("disconnect");
   expect((await first.call(enable)).body.enabled).toBe(true);
   expect((await second.call()).status).toBe(409);
+});
+
+it("未挂载权限插件或返回残留授权时拒绝打开工作区，其他平台无需权限插件", async () => {
+  const child = Object.assign(new EventEmitter(), {
+    connected: true, send: vi.fn(({ request, topic }) => {
+      child.emit("message", { topic, request, state: { enabled: true, ready: true, phase: "operate", applications: [] } });
+    }),
+  });
+  for (const platform of ["macos", "windows", "other"] as const) {
+    const control = createWorkComputer({ home: root, dshBin: join(root, "bin") }, async () => ({ platform, helper: true }));
+    controls.push(control);
+    await control.patch();
+    child.connected = platform !== "macos";
+    const connecting = control.attach(child as unknown as ChildProcess, randomUUID(), root, new Set());
+    if (platform === "other") await expect(connecting).resolves.toBeUndefined();
+    else await expect(connecting).rejects.toThrow("授权状态");
+  }
+  expect(child.send).toHaveBeenCalledTimes(1);
 });

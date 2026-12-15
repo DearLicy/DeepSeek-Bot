@@ -87,7 +87,7 @@ export function createWorkComputer(options: { home: string; dshBin: string }, pr
     return [{ insert: [{ id: "bot-computer-permission", name: pathToFileURL(file).href }] }];
   }
 
-  function send(input: Command) {
+  function send(input: Command, startup = false) {
     const runner = child;
     if (!runner?.connected || closed) return Promise.reject<NativeStatus>(unavailable());
     const request = randomUUID();
@@ -101,9 +101,16 @@ export function createWorkComputer(options: { home: string; dshBin: string }, pr
         if (!parsed.success || closed) reject(unavailable());
         else resolve(parsed.data);
       };
-      const timer = setTimeout(fail, input.action === "request" ? 90_000 : 20_000);
+      const transmit = () => {
+        try { runner.send({ topic, request, input }, error => { if (error) fail(); }); }
+        catch { fail(); }
+      };
+      // Web 登录与插件挂载可能并行。只在初次只读握手时重发，绝不重发用户的授权操作。
+      const retry = startup ? setInterval(transmit, 250) : undefined;
+      const timer = setTimeout(fail, startup ? 8_000 : input.action === "request" ? 90_000 : 20_000);
       const release = () => {
         clearTimeout(timer);
+        clearInterval(retry);
         runner.off("message", receive);
         runner.off("disconnect", fail);
         runner.off("exit", fail);
@@ -111,8 +118,7 @@ export function createWorkComputer(options: { home: string; dshBin: string }, pr
       runner.on("message", receive);
       runner.once("disconnect", fail);
       runner.once("exit", fail);
-      try { runner.send({ topic, request, input }, error => { if (error) fail(); }); }
-      catch { fail(); }
+      transmit();
     });
   }
 
@@ -142,9 +148,14 @@ export function createWorkComputer(options: { home: string; dshBin: string }, pr
     child?.off("disconnect", detach);
   }
 
-  function attach(runner: ChildProcess, workspaceId: string, workspace: string, sessions: ReadonlySet<string>) {
-    if (active || closed) throw unavailable();
+  async function attach(runner: ChildProcess, workspaceId: string, workspace: string, sessions: ReadonlySet<string>) {
+    if (active || child || closed) throw unavailable();
     child = runner;
+    // 仅原生平台要求授权插件应答。插件缺失或继承旧授权时，宿主关闭子进程，阻止绕开会话授权。
+    if (capability.platform !== "other") {
+      const initial = await send({ action: "status", sessionId: randomUUID() }, true);
+      if (closed || !runner.connected || initial.enabled || initial.ready || initial.phase !== "idle") throw unavailable();
+    }
     active = {
       workspaceId, workspace, sessions,
       execute(input) {
