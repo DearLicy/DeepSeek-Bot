@@ -76,12 +76,26 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: 在当前进程准备签名扫描并构建 macOS 安装包
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          hard="$(ulimit -Hn)"
+          soft="$(ulimit -Sn)"
+          target=65536
+          if [[ "$hard" != unlimited && "$hard" -lt "$target" ]]; then target="$hard"; fi
+          if [[ "$soft" != unlimited && "$soft" -lt "$target" ]]; then
+            ulimit -Sn "$target" || echo "当前系统拒绝提高软限制，保留系统值并限制扫描并发。"
+          fi
+          echo "打包进程文件上限，硬限制 $hard，软限制 $soft → $(ulimit -Sn)"
+          node migration/desktop-build.mjs
       - name: 构建当前平台桌面端和安装包
+        if: runner.os != 'macOS'
         run: node migration/desktop-build.mjs
       - name: 准备实窗验证
         run: npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
       - name: 安装、启动、检查中文和内置引擎、退出重开并核对会话
-        timeout-minutes: 20
+        timeout-minutes: 25
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

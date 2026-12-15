@@ -32,9 +32,9 @@ const done = async () => {
   await save();
 };
 
-function command(executable, args, { required = true, env, timeout = 90_000 } = {}) {
+function command(executable, args, { required = true, env, timeout = 90_000, silent = false } = {}) {
   const result = spawnSync(executable, args, {
-    timeout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    timeout, encoding: "utf8", stdio: silent ? "ignore" : ["ignore", "pipe", "pipe"],
     windowsHide: true, maxBuffer: 8 * 1024 * 1024, env,
   });
   if (required && result.status !== 0) {
@@ -127,7 +127,8 @@ async function installWindows(file) {
   const targets = [requested, ...["deepseek-bot", "DeepSeek Bot"].map(name => join(process.env.LOCALAPPDATA, "Programs", name))];
   const candidates = targets.map(folder => join(folder, "DeepSeek Bot.exe"));
   for (const path of candidates) assert.equal(await stat(path).catch(() => null), null);
-  command(file, ["/S", "/D=" + requested], { timeout: 300_000 });
+  // 安装包包含浏览器、工作运行环境和大量依赖，Windows 的逐文件检查可能超过五分钟。
+  command(file, ["/S", "/D=" + requested], { timeout: 600_000, silent: true });
   for (const executable of candidates) {
     if (!(await stat(executable).catch(() => null))?.isFile()) continue;
     report.signatures.application = windowsSignature(executable);

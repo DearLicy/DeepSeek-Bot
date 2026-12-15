@@ -4,10 +4,33 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { MANAGED_NODE_VERSION, MANAGED_PACKAGES } from "../server/engine-versions.ts";
 
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+// @electron/osx-sign 1.3.3 递归 Promise.all 扫描每个目录，判断是否为二进制时
+// 会一次打开成千上万个文件。只在打包进程里限制这个读取步骤，保留全部文件、
+// 原判断逻辑和签名验证。依赖通过打包器自身解析，避免碰到项目的其他版本。
+function limitMacSigningReads() {
+  const require = createRequire(import.meta.url);
+  const builder = createRequire(require.resolve("electron-builder"));
+  const packager = createRequire(builder.resolve("app-builder-lib"));
+  const signing = createRequire(packager.resolve("@electron/osx-sign"));
+  const binary = signing("isbinaryfile");
+  const check = binary.isBinaryFile;
+  assert.equal(typeof check, "function", "请核对已锁定的 macOS 签名扫描依赖");
+  const lanes = Array.from({ length: 48 }, () => Promise.resolve());
+  let cursor = 0;
+  binary.isBinaryFile = (...args) => {
+    const i = cursor++ % lanes.length;
+    const result = lanes[i].then(() => check(...args));
+    lanes[i] = result.catch(() => {});
+    return result;
+  };
+  console.log("macOS 签名扫描并发上限", lanes.length);
+}
 
 // 准备阶段的配置文件只用于安装。所有依赖目录都遵循相同规则，生成的副本会再逐项检查。
 const excluded = new Set([".install", ".npmrc", ".env", "npm-cache"]);
@@ -35,6 +58,7 @@ function checkTree(root) {
 export function stageManagedRuntime(source, resources, platform, arch) {
   assert.equal(platform, process.platform, "请在目标系统准备内置引擎");
   assert.equal(arch, process.arch, "请在目标架构准备内置引擎");
+  if (platform === "darwin") limitMacSigningReads();
   const root = join(resources, "work-runtime");
   const win = platform === "win32";
   const base = join(source, "bundled", "tools", "standalone", "work", "dsh");

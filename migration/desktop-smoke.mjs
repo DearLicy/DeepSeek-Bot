@@ -1,10 +1,12 @@
 // 由 desktop-verify.mjs 在安装完成后调用。不修改发行文件、预加载桥、服务端或桌面窗口中的应用代码。
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { _electron } from "playwright";
+import { _electron, chromium } from "playwright";
 import { MANAGED_PACKAGES } from "../server/engine-versions.ts";
 import { noHostContainerEnv } from "../server/testing/container-env.ts";
 
@@ -41,6 +43,52 @@ async function waitUntil(check, ms) {
     await delay(200);
   } while (Date.now() < expiry);
   throw new Error("等待程序响应超时");
+}
+
+// Windows 的图形安装版没有可靠的控制台，无法依赖标准错误里的两行调试地址。
+// 仅在托管验收机直接启动安装好的程序，从独立的本地浏览器调试连接读取真实窗口。
+async function launchWindows(options, report) {
+  const loopback = "127.0.0.1";
+  const listener = createServer();
+  await new Promise((resolve, reject) => listener.once("error", reject).listen(0, loopback, resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  const proc = spawn(options.executablePath, [
+    ...options.args, "--remote-debugging-address=" + loopback, "--remote-debugging-port=" + port,
+  ], { cwd: options.cwd, env: options.env, stdio: ["ignore", "ignore", "pipe"] });
+  const launch = { debugging: false, started: false };
+  (report.launches ??= []).push(launch);
+  proc.on("spawn", () => { launch.started = true; });
+  proc.on("error", error => { launch.failure = error.code; });
+  proc.on("exit", code => { launch.exit = code; });
+  proc.stderr.on("data", buffer => {
+    const line = buffer.toString();
+    if (/cannot find module|ERR_MODULE_NOT_FOUND/i.test(line)) launch.missingModule = true;
+    if (/uncaught exception/i.test(line)) launch.uncaught = true;
+  });
+  try {
+    const origin = "http://" + loopback + ":" + port;
+    await waitUntil(async () => {
+      if (proc.exitCode !== null || launch.failure) throw new Error("安装版未完成启动就已退出");
+      const res = await fetch(origin + "/json/version", { signal: AbortSignal.timeout(1_000) }).catch(() => null);
+      await res?.body?.cancel();
+      return res?.ok;
+    }, options.timeout);
+    launch.debugging = true;
+    const browser = await chromium.connectOverCDP(origin, { timeout: 30_000 });
+    const windows = () => browser.contexts().flatMap(context => context.pages());
+    return {
+      windows, process: () => proc,
+      async close() {
+        const page = windows().find(item => local.test(item.url()));
+        if (page) await page.evaluate(() => window.ogb.windowControls.close()).catch(() => {});
+        await browser.close().catch(() => {});
+      },
+    };
+  } catch (error) {
+    if (proc.exitCode === null) proc.kill();
+    throw error;
+  }
 }
 
 async function close(app) {
@@ -86,10 +134,23 @@ async function sessionPage(app, report) {
   assert.equal(await page.evaluate(() => typeof window.require), "undefined");
   await page.waitForFunction(() => document.documentElement.lang === "zh-CN" && document.title.includes("DeepSeek Bot"));
   report.language = "zh-CN";
-  const handle = await app.browserWindow(page);
-  try {
-    await handle.evaluate(win => { win.setSize(1280, 778); win.show(); win.focus(); });
-  } finally { await handle.dispose(); }
+  if (process.platform === "win32") {
+    const appInfo = await page.evaluate(() => ({
+      version: window.ogb.app.version, own: window.ogb.app.ownPage, platform: window.ogb.platform,
+      electron: navigator.userAgent.match(/Electron\/([0-9.]+)/)?.[1],
+    }));
+    assert.ok(appInfo.own);
+    assert.equal(appInfo.platform, "win32");
+    assert.equal(appInfo.version, report.version);
+    report.electron = appInfo.electron;
+    report.packaged = true;
+    await page.bringToFront();
+  } else {
+    const handle = await app.browserWindow(page);
+    try {
+      await handle.evaluate(win => { win.setSize(1280, 778); win.show(); win.focus(); });
+    } finally { await handle.dispose(); }
+  }
   const invite = page.locator("[data-grok-move-popup]");
   await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
   return page;
@@ -169,15 +230,16 @@ export async function smokeInstalledApp({ executable, resources, home, report, o
   let selected;
   for (const fresh of [true, false]) {
     await stage(fresh ? "从安装目录打开原版 Electron 和内置服务" : "正常退出后重开同一安装及资料目录");
-    const app = await _electron.launch({
+    const options = {
       executablePath: executable, cwd: home, env, timeout: 90_000,
       args: ["--user-data-dir=" + profile, "--lang=en-US", "--disable-gpu",
         ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []),
         ...(process.platform === "darwin" ? ["--use-mock-keychain"] : [])],
-    });
+    };
+    const app = process.platform === "win32" ? await launchWindows(options, report) : await _electron.launch(options);
     let page;
     try {
-      await identify(app, { executable, resources }, profile, report);
+      if (process.platform !== "win32") await identify(app, { executable, resources }, profile, report);
       page = await sessionPage(app, report);
       await done();
       if (fresh) {
@@ -235,7 +297,11 @@ export async function smokeInstalledApp({ executable, resources, home, report, o
       }
       throw error;
     } finally {
-      await close(app);
+      try { await close(app); }
+      catch (error) {
+        if (!report.visible) throw error;
+        report.closeError = error.name;
+      }
     }
   }
 }
