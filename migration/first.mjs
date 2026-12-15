@@ -1,0 +1,142 @@
+// Run from the OSS checkout after pnpm build, on an isolated Linux Actions runner.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+assert.equal(process.env.GITHUB_ACTIONS, "true", "Run this check in GitHub Actions");
+await mkdir("evidence", { recursive: true });
+const home = await mkdtemp(resolve(process.env.RUNNER_TEMP, "original-"));
+const origin = "http://127.0.0.1:18797";
+const report = { viewport: { width: 1280, height: 778 }, checks: [], errors: [], responses: {} };
+const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, USER: "fixture", TZ: "UTC", LANG: "C.UTF-8" };
+const server = spawn(process.execPath, ["--experimental-strip-types", "server/index.ts"], {
+  detached: true, stdio: ["ignore", "ignore", "pipe"],
+  env: {
+    ...env, OMB_PORT: "18797", OMB_WEBHOOK_PORT: "18796", OMB_STATIC_DIR: resolve("dist"),
+    OMB_DATA_DIR: home + "/data", OMB_BROWSER_CONNECTION: home + "/browser.json",
+    OMB_OFF_THE_GRID: "1", OMB_TELEMETRY: "0", OMB_DAILY_CHECKIN: "0", DO_NOT_TRACK: "1",
+  },
+});
+let browser, page, serverError, stage = "server startup";
+server.on("error", (error) => { serverError = error.code; });
+server.stderr.on("data", (data) => {
+  const code = data.toString().match(/\b(?:ERR_[A-Z_]+|EADDRINUSE|ENOENT|EACCES|SyntaxError|TypeError)\b/);
+  if (code) report.lastServerDiagnostic = code[0];
+});
+function stop(signal) {
+  if (!server.pid) return;
+  try { process.kill(-server.pid, signal); } catch (error) { if (error.code !== "ESRCH") throw error; }
+}
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => { stop("SIGKILL"); process.exit(1); });
+}
+
+async function capture(name) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await page.screenshot({
+    path: "evidence/" + name + ".png", animations: "disabled", caret: "hide",
+    mask: [page.locator('input[type="password"]:visible, [autocomplete="one-time-code"]:visible')],
+  });
+  // Export inert DOM, never request headers, storage, input values, URL parameters or server logs.
+  const dom = await page.evaluate(() => {
+    const tree = document.body.cloneNode(true);
+    tree.querySelectorAll("script,style,iframe,object,embed,template,textarea").forEach((node) => node.remove());
+    for (const node of [tree, ...tree.querySelectorAll("*")]) {
+      for (const { name } of [...node.attributes]) {
+        if (!/^(class|role|type|aria-(label|expanded|current|selected|hidden|disabled)|data-look|data-sidebar-[\w-]+)$/.test(name)) {
+          node.removeAttribute(name);
+        } else if (name.startsWith("data-sidebar-")) node.setAttribute(name, "");
+      }
+    }
+    return tree.outerHTML;
+  });
+  await writeFile("evidence/" + name + ".html", dom
+    .replace(/(?:https?:\/\/|\/(?:home|tmp|Users)\/)[^<"'\s]+/gi, "[location]")
+    .replace(/\b[\w.+-]+@[\w.-]+\.\w+\b|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|[\w-]{36,}/gi, "[redacted]"));
+}
+
+try {
+  let health;
+  for (let i = 0; i < 60 && !health; i++) {
+    assert.ok(!serverError && server.exitCode === null && !server.signalCode, "Server exited before health check");
+    const res = await fetch(origin + "/api/health", { signal: AbortSignal.timeout(1500) }).catch(() => null);
+    if (res?.ok) health = await res.json();
+    else await delay(1000);
+  }
+  assert.ok(health && typeof health === "object", "Missing health response");
+  report.checks.push("/api/health");
+  stage = "OSS edition";
+  const edition = await fetch(origin + "/api/edition", { signal: AbortSignal.timeout(10000) });
+  assert.ok(edition.ok && (await edition.json()).edition === "oss", "Expected the OSS server");
+  report.checks.push("/api/edition=oss");
+
+  stage = "launch Chromium";
+  browser = await chromium.launch({ env });
+  report.chromium = browser.version();
+  page = await browser.newPage({
+    viewport: report.viewport, locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
+  });
+  page.setDefaultTimeout(20000);
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin ? route.continue() : route.abort("blockedbyclient"));
+  page.on("pageerror", (err) => report.errors.push(err.name));
+  page.on("response", (response) => {
+    const { pathname } = new URL(response.url());
+    if (/^\/api\/(config|bots|session|snapshot|edition)$/.test(pathname)) report.responses[pathname] = response.status();
+    if (response.status() >= 500) report.errors.push(response.status());
+  });
+  stage = "native first run";
+  const documentResponse = await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
+  assert.ok(documentResponse?.ok() && page.url() === origin + "/", "Missing native root");
+  await page.locator("#root button:visible, #root input:visible, [data-sidebar-root]:visible").first().waitFor();
+  await capture("first-run");
+  report.checks.push("first-run");
+
+  stage = "dismiss onboarding and focus bot";
+  // The first-run flow supports Escape. Dismiss only while the row is absent or covered.
+  const row = page.locator("[data-sidebar-root] [data-sidebar-bot-row]:visible").first();
+  for (let i = 0; i < 3; i++) {
+    if (await row.click({ trial: true, timeout: 1800 }).then(() => true, () => false)) break;
+    await page.keyboard.press("Escape");
+  }
+  await row.focus();
+  assert.ok(await row.evaluate((node) => document.activeElement === node), "Bot row did not receive focus");
+  await row.press("Enter");
+  await capture("home");
+  report.checks.push("keyboard bot selection");
+  stage = "open and dismiss native bot menu";
+  const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem") }).first();
+  assert.ok(!(await menu.isVisible()), "Menu already open");
+  await row.click({ button: "right" });
+  await menu.waitFor();
+  await menu.getByRole("menuitem").first().waitFor();
+  await capture("bot-menu");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  await row.waitFor();
+  report.checks.push("bot menu open and close");
+  stage = "final assertions";
+  assert.equal(report.errors.length, 0, "Unexpected page errors or 5xx responses");
+  assert.ok(!serverError && server.exitCode === null && !server.signalCode, "Server stopped");
+  report.passed = true;
+} catch (error) {
+  report.passed = false;
+  report.failure = { stage, type: error.name, serverError, exitCode: server.exitCode };
+  if (page && !page.isClosed()) await capture("failure").catch(() => { report.captureFailed = true; });
+  console.error("P0 failed during " + stage + ". Inspect evidence/first.json and the last rendered DOM.");
+  process.exitCode = 1;
+} finally {
+  stop("SIGTERM");
+  try { await browser?.close(); } finally {
+    for (let i = 0; i < 30 && server.exitCode === null && !server.signalCode; i++) await delay(100);
+    stop("SIGKILL");
+    await writeFile("evidence/first.json", JSON.stringify(report, null, 2) + "\n");
+    await rm(home, { recursive: true, force: true });
+  }
+}

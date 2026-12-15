@@ -1,0 +1,254 @@
+[
+  {
+    "path": ".claude/skills/verify-omb/SKILL.md",
+    "mode": "100644",
+    "sha": "ce8f3c4d6ab6704a7c93e8ce7849ec30a55e9da2",
+    "reason": "upstream local automation"
+  },
+  {
+    "path": ".claude/skills/windows-release/SKILL.md",
+    "mode": "100644",
+    "sha": "87489b13d2136b8cc274b66218aa593a08a2b854",
+    "reason": "upstream local automation"
+  },
+  {
+    "path": ".github/CODEOWNERS",
+    "mode": "100644",
+    "sha": "d8e88e3d08d653437a1db230e60c735da540c19b",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/FUNDING.yml",
+    "mode": "100644",
+    "sha": "6e0e5bbbbfe0a0da9124752f1d62e328a6a5595c",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
+    "mode": "100644",
+    "sha": "61292571ecf4c75b4d11fd51cbf81c147d2e7ea9",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/ISSUE_TEMPLATE/feature_request.yml",
+    "mode": "100644",
+    "sha": "430b1b7841a0b963f8c78232de5713f8dde20536",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/pull_request_template.md",
+    "mode": "100644",
+    "sha": "face06e66b69563b3e8e1c0cb75bb82ff0edff6b",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/release.yml",
+    "mode": "100644",
+    "sha": "d7972117a296c3495609bc0b73763770cca32a1a",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/browser-vendor-windows.yml",
+    "mode": "100644",
+    "sha": "402d222c2f25da828c33f5686c47f894e1f0a3fd",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/ci-stop-closed.yml",
+    "mode": "100644",
+    "sha": "cc16c37cf0faf63ef9bee55abab0f4b7231e1167",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/ci.yml",
+    "mode": "100644",
+    "sha": "9f448fbe8a773ea5acf380141c06254a295510cf",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/connector-e2e.yml",
+    "mode": "100644",
+    "sha": "ac5c908bfcc840bf4ebab7350875249966eebadd",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/connector-release.yml",
+    "mode": "100644",
+    "sha": "7a438b609b5b1301106be9fb6c1ceb0bac2b0199",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/connector-rust.yml",
+    "mode": "100644",
+    "sha": "ebe5c913123d1ea97100284f55d6a3f41c2c0e48",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/contributors.yml",
+    "mode": "100644",
+    "sha": "28fc6202e64af764f32013366aadf484a1b4097e",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/docker.yml",
+    "mode": "100644",
+    "sha": "e2a386a9bb6e70c885adee7c858e7bc4dbf482b5",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/docs.yml",
+    "mode": "100644",
+    "sha": "b0b2d57da9d2a24f6514f8cc8e6300f0d1289a68",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/npm-package.yml",
+    "mode": "100644",
+    "sha": "924c91ab2a46d99fd85b0c2f671ab55f3989cd3f",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/package-linux.yml",
+    "mode": "100644",
+    "sha": "8e945daca5e0933848c006e736fad938ced42d12",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/package-win.yml",
+    "mode": "100644",
+    "sha": "a682f32679087d164a3ee6c1ba0a64bfd863adeb",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/podman-service.yml",
+    "mode": "100644",
+    "sha": "4c0d82b29cff253750d61eb409844c1703161ee2",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/prepare-release.yml",
+    "mode": "100644",
+    "sha": "4bff86ea2b7dceabdd3b9075e9e45350d34f96b5",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/promote-stable.yml",
+    "mode": "100644",
+    "sha": "f00291e927731bb6d8316be12ffa0b76328578c2",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/relay-image.yml",
+    "mode": "100644",
+    "sha": "282c044ade554650f3ad730d2e6fbf5a8b0af717",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/release.yml",
+    "mode": "100644",
+    "sha": "b63ade8cf834488009246b0d1a1d48b158890caa",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/server-installer.yml",
+    "mode": "100644",
+    "sha": "d85f6d68c48ebe5368b7da0bdab07e14ff75d622",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/server-update-e2e.yml",
+    "mode": "100644",
+    "sha": "66a863a4d8553dd0f26e431c2c901ca81b34c6bb",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/shared-terminal-smoke.yml",
+    "mode": "100644",
+    "sha": "e64208bb543a2d2546901593ef37754997b19b24",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/sync-published-release.yml",
+    "mode": "100644",
+    "sha": "0c083b80e192339dc7951aa42d4f442b9d462029",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".github/workflows/windows-defender-check.yml",
+    "mode": "100644",
+    "sha": "4d2c6dbe4f69f524141370c763db0071e9eff73c",
+    "reason": "upstream automation, owners, funding and issue routing"
+  },
+  {
+    "path": ".well-known/funding-manifest-urls",
+    "mode": "100644",
+    "sha": "237a8f6d373578d865bd7c432fa35348dbd5bc0f",
+    "reason": "upstream funding metadata"
+  },
+  {
+    "path": "AGENTS.md",
+    "mode": "100644",
+    "sha": "ecb48c854d20b03adbc119c327e8d0a19e571479",
+    "reason": "upstream agent instructions"
+  },
+  {
+    "path": "enterprise/FEATURES",
+    "mode": "100644",
+    "sha": "23d4cef5ddeff45af00555f8d5098a2dc1753a47",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/LICENSE",
+    "mode": "100644",
+    "sha": "9096da6409b4fa33ede3bc471ca35040cbfcfd03",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/README.md",
+    "mode": "100644",
+    "sha": "d124d2b1f08e587ecab9550323721c997ed6f833",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/scripts/issue-license.mjs",
+    "mode": "100644",
+    "sha": "eca14de9a6ab508860e54529c8351773b3950b45",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/index.ts",
+    "mode": "100644",
+    "sha": "5e56ec1a5fd79b5bda8839245a96ea4330b86911",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/license.test.ts",
+    "mode": "100644",
+    "sha": "883f0dc150a50a8a991fa1108676589e744461c8",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/license.ts",
+    "mode": "100644",
+    "sha": "414ce54f626693cbfa9447bb2960905019ce2b1d",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/register.test.ts",
+    "mode": "100644",
+    "sha": "c53c7d6245c7bf86daaee382a87648ec5c359f77",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/workspace-access.test.ts",
+    "mode": "100644",
+    "sha": "d95a9ef46fc424b0414764483c9b82d2e90539e4",
+    "reason": "separate enterprise license"
+  },
+  {
+    "path": "enterprise/server/workspace-access.ts",
+    "mode": "100644",
+    "sha": "fe39d5b5d18c9e3eb0fbf82585981d15fe931de0",
+    "reason": "separate enterprise license"
+  }
+]

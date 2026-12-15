@@ -5,21 +5,38 @@
       "ref": "v0.1.206",
       "commit": "7ba542e05ee533c97db254984ba2e2b185a483f3",
       "license": "Apache-2.0; see LICENSE and NOTICE",
-      "components": ["sidebar layout", "conversation layout", "theme design"]
+      "components": [
+        "application workspace",
+        "React/Vite",
+        "server",
+        "Electron",
+        "companion",
+        "OSS packages",
+        "third-party notices"
+      ],
+      "tree": "9aa839d25b21ae2ffc86debc25c10990e7ea3e24",
+      "files": 11772,
+      "lsTreeSha256": "fb721cef5fe1222b0111450c51f3285fc7e63b27f911ceae223976bec1bb529b",
+      "ossTree": "8f672eceb7971f5d3986a27009cbedf6517e021f"
     },
     {
       "name": "deepseek-ai/chat-demo",
       "ref": "v0.1.4",
       "commit": "cdf9617c5f265d58e0e1805635b2c10a3d41284d",
-      "license": "MIT; see apps/pages/LICENSE",
-      "components": ["static Web chat client"]
+      "license": "MIT",
+      "components": [
+        "protocol reference only"
+      ]
     },
     {
       "name": "deepseek-ai/deepseek-harness",
       "ref": "dsh-v0.3.0-rc.2",
       "commit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
       "license": "MIT",
-      "components": ["desktop work runner", "native Harness web UI"]
+      "components": [
+        "work runtime target",
+        "native session UI"
+      ]
     }
   ]
 }

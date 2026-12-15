@@ -1,0 +1,97 @@
+name: Import pinned OpenMausBot OSS
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206]
+    paths: ['.github/workflows/import-oss.yml', 'migration/import_oss.py']
+permissions:
+  contents: read
+jobs:
+  import:
+    if: github.repository == 'DearLicy/DeepSeek-Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: project
+      - name: Require the clean pre-import branch
+        working-directory: project
+        run: |
+          test ! -e package.json
+          test ! -e electron/boot.mjs
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: milind-soni/OpenMausBot
+          ref: 7ba542e05ee533c97db254984ba2e2b185a483f3
+          persist-credentials: false
+          path: upstream
+      - name: Check every path, object ID and mode and archive the filtered tree
+        working-directory: project
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 migration/import_oss.py ../upstream ../audit
+          cd ../audit
+          sha256sum openmausbot-oss.tar files.txt report.json commit.txt > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: openmausbot-oss-v0.1.206
+          path: |
+            audit/*.tar
+            audit/*.txt
+            audit/report.json
+            audit/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+      - id: publish
+        name: Fast-forward only this migration branch
+        working-directory: project
+        run: |
+          commit="$(cat ../audit/commit.txt)"
+          test "$(git rev-parse "$commit^")" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          git push origin "$commit:$GITHUB_REF"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  baseline:
+    needs: import
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OMB_OFF_THE_GRID: '1'
+      OMB_TELEMETRY: '0'
+      OMB_DAILY_CHECKIN: '0'
+      DO_NOT_TRACK: '1'
+      NODE_OPTIONS: '--max-old-space-size=7168'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.import.outputs.commit }}
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm exec vitest run server/enterprise.test.ts server/brand.test.ts
+      - run: pnpm build
+      - name: Exercise the real OSS server and original React entry in Chromium
+        run: |
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          node migration/first.mjs
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: original-browser-and-edition
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
