@@ -6,7 +6,7 @@
 |---|---|---|
 | P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
 | P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | [原生检查通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936314) · [78 组对照通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936278) |
-| P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | 待验证 |
+| P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | [原生实测通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474673) · 计费接口与实机通话待验 |
 | P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
 | P4 协作 | 授权、记忆隔离、定时与多 Bot 交接 | 待验证 |
 | P5 插件 | 社区分发、双层扩展、依赖和回滚 | 待验证 |
@@ -48,6 +48,17 @@
 ### 用户补充范围
 
 使用 DeepSeek 鲸鱼应用图标，默认助手改成原创 SVG 动画角色，保留原头像设置并提供更多颜色与渐变。界面固定简体中文。工作引擎仅保留 Codex、Claude Code、DSH，宿主负责安装和模型连接。聊天渠道默认 DeepSeek 官方，保留用户选定的自定义模型。分工规模支持 4 至 128 个子任务，并发受宿主当前可用容量约束。
+
+## P2 单一密钥与原生聊天
+
+- `a4e6b07` 至 `2bc6768` 直接扩展上游驱动、配置、语音、队列及 React 组件。[官方与自定义模型回归](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474477)、[应用构建与桌面启动](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474673)和[三种尺寸逐屏对照](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474484)均已通过。前一轮曾发现队列夹具写入旧目录、首启断言和测试属性类型失配，已修复复验。
+- 实际 Chromium 141 与原版服务端完成一次性配对，欢迎页保存一枚模拟密钥，选中官方默认模型。核对充值、赠金、手动与前台刷新，切换高强度思考及搜索，查看分片、折叠思考、引用、刷新恢复、附件上传与删除，停止时模拟厂商收到取消信号。12 项检查全部通过，页面与服务端错误计数均为零。
+- [八组截图、页面和报告](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474673/artifacts/16885560362)已校验，压缩档 SHA-256 为 `a66202b847b951d2013300451e3ebc1d04d04b107f0322fcc7a1a92cad05e059`。已查看 `official/balance.png` 与 `official/answer.png`。截图余额和答复都是夹具数据。
+- [单密钥语音、渠道发现与误填阻断](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49550568139)使用模拟接口。真实计费、长时间通话、实际麦克风和任意第三方部署的兼容性未验收。
+
+## P3 内置引擎
+
+`ebfdd0f` 在 Linux 空路径、无个人登录的环境下[实际安装并启动](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49550568283/job/152563387584)锁定的 Codex、Claude Code 和 DSH。独立安装与交互测试通过。同一轮 DSH 原生会话测试在选择模型时出现 `session/model-unavailable`，会话全流程仍待复验。
 
 ## 旧原型证据
 

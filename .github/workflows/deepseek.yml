@@ -45,7 +45,7 @@ jobs:
       - name: 检查自定义渠道的发现和凭据边界
         if: ${{ !cancelled() }}
         run: |
-          pnpm exec vitest run server/{provider-key-check,phone-standalone-keys,cli-setup}.test.ts \
+          pnpm exec vitest run server/{provider-key-check,provider-key-flow,phone-standalone-keys,cli-setup}.test.ts \
             server/drivers/openai-compat*.test.ts server/routes/openai-compat-endpoints.test.ts src/components/OpenAiCompatServers.test.ts src/components/keys/KeysPage.dom.test.ts
       - name: 保存后只返回状态，切换租户清理密钥
         if: ${{ !cancelled() }}
