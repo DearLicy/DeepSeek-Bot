@@ -331,7 +331,7 @@ export function Composer({
     disabled: locked || blocking || attachmentPending,
     focus: () => inputRef.current?.focus(),
     clearBareCommand: () => {
-      if (/^\s*\/(work|dsh)\s*$/i.test(text)) { editText(""); setCaret(0); }
+      if (/^\s*\/(work|dsh)\s*$/i.test(freshPrompt || text)) { editText(""); setCaret(0); }
     },
   });
   const slash = composerSlashTrigger(text, caret);
@@ -584,7 +584,7 @@ export function Composer({
       (fork.command ? fork : side).submit();
       return;
     }
-    if (!freshPrompt && work.intercept(effectiveText)) {
+    if (work.intercept(freshPrompt || effectiveText, Boolean(freshPrompt && startedThread))) {
       stopDictation();
       setDismissedSlashAt(slash?.start ?? 0);
       return;

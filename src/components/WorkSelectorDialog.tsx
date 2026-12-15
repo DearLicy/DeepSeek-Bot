@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Check, Download, FolderOpen, LoaderCircle, Monitor }
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { cn } from "@/lib/cn";
 import { askComputerPanelView, openComputerPanelOn } from "@/lib/computer-panel-focus";
+import { relayLink } from "@/lib/relay-server";
 import type { Bot } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
 import {
@@ -42,6 +43,7 @@ type Props = {
 export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   const dispatch = useStoreDispatch();
   const dialog = useRef<HTMLDivElement>(null);
+  const origin = useRef(relayLink()).current;
   const pending = useRef(false);
   const engineRequest = useRef(0);
   const workspaceId = useId();
@@ -55,7 +57,12 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [engineError, setEngineError] = useState("");
-  const pickFolder = window.ogb?.remoteClient?.active ? undefined : window.ogb?.pickFolder;
+  const pickFolder = origin || window.ogb?.remoteClient?.active ? undefined : window.ogb?.pickFolder;
+  const targetCurrent = () => {
+    if (relayLink() === origin) return true;
+    setError("已切换目标设备，请关闭窗口后重新确认。");
+    return false;
+  };
   const close = () => { if (!pending.current) onClose(); };
   useModalDialog(dialog, close);
   const working = mode !== "chat";
@@ -81,15 +88,15 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   // 只在选择工作时读安装状态，窗口关闭后由宿主继续安装。
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (!working || installing) return;
+    if (!working || installing || relayLink() !== origin) return;
     const controller = new AbortController();
     const revision = ++engineRequest.current;
     let timer: number | undefined;
     const read = async () => {
-      if (controller.signal.aborted || engineRequest.current !== revision) return;
+      if (controller.signal.aborted || engineRequest.current !== revision || relayLink() !== origin) return;
       try {
         const result = await getWorkEngines(controller.signal);
-        if (controller.signal.aborted || engineRequest.current !== revision) return;
+        if (controller.signal.aborted || engineRequest.current !== revision || relayLink() !== origin) return;
         setEngines(result.engines);
         setEngineError("");
         if (result.engines.some((one) => one.installing)) timer = window.setTimeout(read, 2000);
@@ -101,9 +108,10 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
     };
     void read();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [working, installing, refresh]);
+  }, [working, installing, refresh, origin]);
 
   async function changeInstall(cancel: boolean) {
+    if (!targetCurrent()) return;
     const revision = ++engineRequest.current;
     setInstalling(engine);
     setError("");
@@ -119,7 +127,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   }
 
   async function save() {
-    if (pending.current || !ready || !thread) return;
+    if (pending.current || !ready || !thread || !targetCurrent()) return;
     pending.current = true;
     setSaving(true);
     setError("");
@@ -131,7 +139,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
         setError("未能确认工作区，请重新选择。");
         return;
       }
-      if (dialog.current) onSaved(result);
+      if (dialog.current && targetCurrent()) onSaved(result);
     } catch (reason) {
       setError(failure(reason, "未能保存会话设置，请重试。"));
     } finally {
@@ -204,6 +212,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
           {thread.current?.engine === "dsh" && thread.current.sessionId && window.ogb?.workView && (
             <button type="button" className={cn(buttonStyle, "mt-2 text-accent-text hover:bg-control")} disabled={saving}
               onClick={(event) => {
+                if (!targetCurrent()) return;
                 openComputerPanelOn(dispatch, bot.id, "computer", event.currentTarget, event.detail === 0);
                 askComputerPanelView(bot.id, "computer");
                 close();

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { BriefcaseBusiness, MessageCircle, WandSparkles } from "lucide-react";
+import { picturesForSend } from "@/lib/browser-picks";
 import { cn } from "@/lib/cn";
+import { newThreadPrompt } from "@/lib/composer-commands";
 import { getDraft, getDraftAttachments, getDraftChannelMode, markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
 import { mentionPicksFor, restoreMentionPicks } from "@/lib/mention-picks";
+import { relayLink } from "@/lib/relay-server";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
-import { isNewChatThread } from "@/state/new-chat";
+import { isNewChatThread, newChatThreadId } from "@/state/new-chat";
 import { useStoreRef } from "@/state/store-ref";
 import { getWorkThread, workEngineNames, type WorkThread } from "@/state/work";
 import type { Bot, InstanceInfo } from "@/state/store";
@@ -19,23 +22,25 @@ function workCommand(text: string): WorkCommand | undefined {
   return id === "work" || id === "dsh" ? id : undefined;
 }
 
-type Intent = { draftId: string; command?: WorkCommand };
+type Context = { draftId: string; host: ReturnType<typeof relayLink> };
+type Intent = Context & { command?: WorkCommand };
 // 新聊天落到真实线程时，聊天页会重新挂载输入框。只把打开请求交给这一个输入框。
 let landing: Intent | undefined;
 const landed = new Set<() => void>();
-function moveDraft(source: string, destination: string) {
+function moveDraft(source: string, destination: string, previousThread?: string) {
   let storage: Storage | undefined;
   try { storage = localStorage; } catch { /* 无痕窗口可使用原有内存草稿。 */ }
   if (getDraft(storage, destination) || getDraftAttachments(storage, destination).length) return;
-  const text = getDraft(storage, source);
-  const attachments = getDraftAttachments(storage, source);
+  const current = getDraft(storage, source);
+  const text = previousThread ? newThreadPrompt(current) : current;
+  const { sent: attachments, left } = picturesForSend(previousThread ?? "", getDraftAttachments(storage, source), !previousThread);
   if (!text && !attachments.length) return;
   const picks = mentionPicksFor(source);
   restoreMentionPicks(destination, picks.ids(text));
   restoreComposerDraft(destination, { text, attachments, channelMode: getDraftChannelMode(storage, source) });
   picks.clear();
   markDraftEdited(source);
-  restoreComposerDraft(source, { text: "", attachments: [] });
+  restoreComposerDraft(source, { text: "", attachments: left });
 }
 
 type SelectorOptions = {
@@ -51,29 +56,30 @@ type SelectorOptions = {
 export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus, clearBareCommand }: SelectorOptions) {
   const store = useStoreRef();
   const owner = useOwnerOrAdmin();
+  const host = relayLink();
   const botId = bot?.id;
   const threadId = bot?.threadId;
   const compatible = Boolean(botId && threadId && instance?.instanceId === bot?.modelSelection.instanceId
     && (instance?.driverKind === "openai-compat" || (instance?.driverKind === "deepseekOfficial" && instance.instanceId === "deepseekOfficial")));
   const available = owner === true && compatible;
   const [intent, setIntent] = useState<Intent>();
-  const [saved, setSaved] = useState<{ draftId: string; thread: WorkThread }>();
+  const [saved, setSaved] = useState<Context & { thread: WorkThread }>();
   const [making, setMaking] = useState(false);
   const makingRef = useRef(false);
-  const open = available && intent?.draftId === draftId;
-  const thread = saved?.draftId === draftId ? saved.thread : undefined;
+  const open = available && intent?.draftId === draftId && intent.host === host;
+  const thread = saved?.draftId === draftId && saved.host === host ? saved.thread : undefined;
 
   useEffect(() => {
     if (!available) return;
     const show = () => {
-      if (landing?.draftId !== draftId) return;
+      if (landing?.draftId !== draftId || landing.host !== host) return;
       setIntent(landing);
       landing = undefined;
     };
     show();
     landed.add(show);
     return () => { landed.delete(show); };
-  }, [available, draftId]);
+  }, [available, draftId, host]);
 
   useEffect(() => {
     if (!available || open || !botId || !threadId || isNewChatThread(threadId)) return;
@@ -82,46 +88,52 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
       read?.abort();
       const next = read = new AbortController();
       void getWorkThread(botId, threadId, next.signal, true).then((answer) => {
-        if (!next.signal.aborted) setSaved({ draftId, thread: answer });
+        if (!next.signal.aborted && relayLink() === host) setSaved({ draftId, host, thread: answer });
       }).catch(() => { /* 打开弹窗时再读取，并提供重试。 */ });
     };
     refresh();
     window.addEventListener("focus", refresh);
     return () => { read?.abort(); window.removeEventListener("focus", refresh); };
-  }, [available, draftId, botId, threadId, open]);
+  }, [available, draftId, botId, threadId, open, host]);
 
-  function show(command?: WorkCommand) {
+  function show(command?: WorkCommand, startNew = false) {
     if (!available || disabled || !botId || !threadId || makingRef.current) return;
-    if (!isNewChatThread(threadId)) return setIntent({ draftId, command });
+    if (!startNew && !isNewChatThread(threadId)) return setIntent({ draftId, host, command });
     makingRef.current = true;
     setMaking(true);
     const done = () => { makingRef.current = false; setMaking(false); };
+    if (startNew) store.dispatch({ type: "newTask", botId });
     store.dispatch({
-      type: "makeNewChat", botId, threadId, onError: done,
+      type: "makeNewChat", botId, threadId: startNew ? newChatThreadId(botId) : threadId, onError: done,
       onMade: (id) => {
         done();
         const state = store.state();
-        if (state.newChat || state.selectedId !== botId || state.bots.find((item) => item.id === botId)?.threadId !== id) return;
+        if (relayLink() !== host || state.newChat || state.selectedId !== botId || state.bots.find((item) => item.id === botId)?.threadId !== id) return;
         const next = `bot:${botId}:${id}`;
-        moveDraft(draftId, next);
-        landing = { draftId: next, command };
+        moveDraft(draftId, next, startNew ? threadId : undefined);
+        landing = { draftId: next, command, host };
         for (const notify of landed) notify();
       },
     });
   }
 
-  function intercept(text: string) {
+  function intercept(text: string, startNew = false) {
     if (!compatible) return false;
     const command = workCommand(text);
+    if (startNew && !command) return false;
+    if (relayLink() !== host) {
+      store.dispatch({ type: "error", message: "已切换工作设备，请重新确认会话模式。" });
+      return true;
+    }
     if (!available && command) {
       store.dispatch({ type: "error", message: owner === false ? "当前设备没有工作权限。" : "正在确认工作权限，请稍后再试。" });
       return true;
     }
     const working = thread && thread.mode !== "chat";
     if (!command && !working) return makingRef.current || open;
-    if (working && thread && thread.confirmed && thread.workspace.trim() && (command !== "dsh" || thread.engine === "dsh")
+    if (!startNew && working && thread && thread.confirmed && thread.workspace.trim() && (command !== "dsh" || thread.engine === "dsh")
       && !/^\s*\/(work|dsh)\s*$/i.test(text)) return open;
-    show(command);
+    show(command, startNew);
     return true;
   }
 
@@ -142,7 +154,7 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
   const dialog = open && bot && (
     <WorkSelectorDialog key={draftId} bot={bot} command={intent?.command} onClose={close}
       onSaved={(value) => {
-        setSaved({ draftId, thread: value });
+        setSaved({ draftId, host, thread: value });
         if (intent?.command && value.mode !== "chat") clearBareCommand();
         close();
       }} />

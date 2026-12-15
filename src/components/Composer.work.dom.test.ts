@@ -5,8 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDraft, getDraftAttachments, restoreComposerDraft } from "@/lib/drafts";
 import { mentionPicksFor } from "@/lib/mention-picks";
+import { setRelayLink } from "@/lib/relay-server";
 import { newChatThreadId } from "@/state/new-chat";
-import type { Bot, InstanceInfo } from "@/state/store";
+import { initialState, type Bot, type InstanceInfo } from "@/state/store";
+import { StoreRefContext } from "@/state/store-ref-context";
 import type { WorkEngineStatus, WorkThread } from "@/state/work";
 
 const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), owner: true }));
@@ -37,7 +39,9 @@ const draft = () => `bot:${bot.id}:${bot.threadId}`;
 const draftKeys = new Set<string>();
 const render = () => {
   draftKeys.add(draft());
-  flushSync(() => root.render(createElement(Composer, { key: bot.threadId, bot })));
+  flushSync(() => root.render(createElement(StoreRefContext.Provider, {
+    value: { dispatch: fixture.dispatch, state: () => ({ ...initialState, selectedId: bot.id, bots: [bot], instances: [instance] }) },
+  }, createElement(Composer, { key: bot.threadId, bot }))));
 };
 const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector);
 const click = (selector: string) => {
@@ -101,6 +105,7 @@ beforeEach(() => {
 
 afterEach(() => {
   flushSync(() => root.unmount());
+  setRelayLink(null);
   container.remove();
   for (const key of draftKeys) {
     restoreComposerDraft(key, { text: "", attachments: [] });
@@ -205,9 +210,10 @@ it("从新聊天创建真实线程时，草稿、附件和提及随原输入框�
   click("[data-composer-send]");
   const create = fixture.dispatch.mock.calls.find(([action]) => action.type === "makeNewChat")![0];
   expect(create).toMatchObject({ botId: "engineer", threadId: "new-chat-engineer" });
-  bot.threadId = "made";
-  flushSync(() => create.onMade(bot.threadId));
+  // 原 store 通过 taskSwitched 提供新对象，挂载新输入框后再通知 onMade。
+  bot = { ...bot, threadId: "made" };
   render();
+  flushSync(() => create.onMade(bot.threadId));
   await ready();
   expect(input().value).toBe(text);
   expect(getDraftAttachments(localStorage, draft())).toEqual([file]);
@@ -243,4 +249,43 @@ it("非管理员不能用工作命令绕过授权，也不将工作内容交给�
   expect(input().value).toBe("/work 检查文件");
   expect(writes).toHaveLength(0);
   expect(fixture.dispatch).toHaveBeenCalledWith({ type: "error", message: "当前设备没有工作权限。" });
+});
+
+
+it("从已有对话用 /new 指向工作命令，确认的是新线程而非旧线程", async () => {
+  bot.tasks = [{ threadId: bot.threadId, title: "已有任务", createdAt: 1 }];
+  bot.messages = [{ id: "earlier", role: "user", kind: "text", text: "旧任务", at: 1 }];
+  bot.activeLeafId = "earlier";
+  thread = { ...thread, mode: "work", confirmed: true };
+  render();
+  type("/new /dsh 编写测试");
+  press(input(), "Enter");
+  const actions = fixture.dispatch.mock.calls.map(([action]) => action);
+  expect(actions).toContainEqual({ type: "newTask", botId: bot.id });
+  const create = actions.find((action) => action.type === "makeNewChat");
+  expect(create.threadId).toBe(newChatThreadId(bot.id));
+  expect(sent()).toHaveLength(0);
+  // 回调早于 React 挂载的情况也必须只提交给新线程。
+  bot = { ...bot, threadId: "second", tasks: [], messages: [] };
+  thread = { ...thread, mode: "chat", confirmed: false };
+  flushSync(() => create.onMade(bot.threadId));
+  render();
+  await ready();
+  expect(input().value).toBe("/dsh 编写测试");
+  click("[data-work-save]");
+  await vi.waitFor(() => expect(writes[0]?.path).toBe("/api/work/bots/engineer/threads/second"));
+});
+
+it("配对设备变化后，旧窗口不得向另一台设备提交工作区或安装请求", async () => {
+  render();
+  type("/dsh 核对文件");
+  press(input(), "Enter");
+  await ready();
+  const fetch = vi.fn(async () => Response.json({}));
+  setRelayLink({ fetch, close: vi.fn() });
+  click("[data-work-save]");
+  expect(fetch).not.toHaveBeenCalled();
+  expect(writes).toHaveLength(0);
+  expect(input().value).toBe("/dsh 核对文件");
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("已切换目标设备");
 });
