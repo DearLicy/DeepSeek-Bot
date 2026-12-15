@@ -90,12 +90,32 @@ try {
     const { pathname } = new URL(response.url());
     if (pathname.startsWith("/api/") && response.ok()) report.apiSuccesses++;
     if (/^\/api\/(config|bots|session|snapshot|edition)$/.test(pathname)) report.responses[pathname] = response.status();
-    if (response.status() >= 500) report.errors.push(response.status());
+    if (response.status() >= 500) report.errors.push({ status: response.status(), endpoint: pathname.split("/").slice(0, 3).join("/") });
   });
   stage = "native first run";
   const documentResponse = await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
   assert.ok(documentResponse?.ok() && documentResponse.url() === origin + "/", "Missing native root");
   await page.locator("#root button:visible, #root input:visible, [data-sidebar-root]:visible").first().waitFor();
+  stage = "initial browser pairing";
+  await page.locator("#pair-code").waitFor();
+  await capture("pair");
+  const pairing = await fetch(origin + "/api/auth/pairing", {
+    method: "POST", headers: { "content-type": "application/json", "x-openmausbot-cli": "1" },
+    body: JSON.stringify({ label: "Chromium fixture" }), signal: AbortSignal.timeout(8000),
+  });
+  assert.equal(pairing.status, 200, "The isolated server did not issue a code");
+  const { code } = await pairing.json();
+  assert.ok(code);
+  await page.locator("#pair-code").fill(code);
+  await page.locator("#pair-label").fill("Chromium fixture");
+  const connected = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/auth/pair" && res.request().method() === "POST");
+  await page.locator("form button[type=submit]").click();
+  assert.ok((await connected).ok(), "One-time pairing failed");
+  await page.locator("#pair-code").waitFor({state: "detached"});
+  await page.waitForFunction(() => !document.querySelector("#pair-code") && !!document.querySelector("[data-sidebar-root], [data-sidebar-bot-row], [role=dialog]"));
+  assert.equal(await page.evaluate(async () => (await fetch("/api/bots")).status), 200);
+  report.checks.push("native one-time pairing", "authenticated /api/bots");
+  stage = "native first run";
   await capture("first-run");
   report.checks.push("first-run");
 

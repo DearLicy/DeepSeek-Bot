@@ -1,0 +1,47 @@
+name: Verify native OSS app
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OMB_OFF_THE_GRID: '1'
+      OMB_TELEMETRY: '0'
+      OMB_DAILY_CHECKIN: '0'
+      DO_NOT_TRACK: '1'
+      NODE_OPTIONS: '--max-old-space-size=7168'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify pinned source, notices and preserved entry points
+        run: python3 migration/verify.py
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm exec vitest run server/enterprise.test.ts server/brand.test.ts
+      - run: pnpm build
+      - name: Check authenticated OSS server, React entry and keyboard navigation
+        run: |
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          node migration/first.mjs
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: native-browser-and-edition
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
