@@ -33,7 +33,7 @@ jobs:
       - name: Run the same tests against both application trees
         run: |
           mkdir -p "$RUNNER_TEMP/checks"
-          cp migration/*.mjs "$RUNNER_TEMP/checks/"
+          cp migration/*.mjs migration/ubuntu-browser.sh "$RUNNER_TEMP/checks/"
           if [ "${{ matrix.variant }}" = upstream ]; then
             git checkout --detach 1826b45f8b677e16e48347989fbcc805e6cbddf8
             test "$(git rev-parse HEAD^{tree})" = 10eb91614805b27a5f0f97cd76becfd5606fa89d
@@ -51,7 +51,8 @@ jobs:
       - name: Collect Chromium screenshots, DOM and interaction assertions
         run: |
           npm install --prefix "$RUNNER_TEMP/checks" --no-package-lock --no-save playwright@1.56.1
-          "$RUNNER_TEMP/checks/node_modules/.bin/playwright" install --with-deps chromium
+          bash "$RUNNER_TEMP/checks/ubuntu-browser.sh"
+          "$RUNNER_TEMP/checks/node_modules/.bin/playwright" install chromium
           mkdir -p evidence
           git rev-parse HEAD > evidence/commit.txt
           node "$RUNNER_TEMP/checks/visual.mjs" "$PWD/evidence"

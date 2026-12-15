@@ -3,12 +3,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { MANAGED_NODE_VERSION, MANAGED_PACKAGES } from "../server/engine-versions.ts";
 
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 
+// 准备阶段的配置文件只用于安装。所有依赖目录都遵循相同规则，生成的副本会再逐项检查。
+const excluded = new Set([".install", ".npmrc", ".env", "npm-cache"]);
 function checkTree(root) {
   const origin = realpathSync(root);
   const secure = (file, mode, directory) => {
@@ -19,7 +21,7 @@ function checkTree(root) {
   secure(root, lstatSync(root).mode, true);
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     const path = join(entry.parentPath, entry.name);
-    assert.ok(![".install", ".npmrc", ".env", "npm-cache"].includes(entry.name), "运行环境中存在安装临时文件或用户配置");
+    assert.ok(!excluded.has(entry.name), "运行环境中存在安装临时文件或用户配置");
     if (entry.isSymbolicLink()) {
       const rel = relative(origin, realpathSync(path));
       assert.ok(!isAbsolute(readlinkSync(path)) && !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep), "运行环境的链接越界");
@@ -43,7 +45,10 @@ export function stageManagedRuntime(source, resources, platform, arch) {
   assert.match(pin.release, /^[0-9a-f-]{36}$/);
   assert.equal(pin.entry, join("node_modules", MANAGED_PACKAGES.dsh.name, "lib", "bin.js"));
   assert.deepEqual(readdirSync(base).sort(), ["current.json", pin.release].sort(), "发行版只能包含当前版本的 DSH");
-  cpSync(source, root, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+  cpSync(source, root, {
+    recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
+    filter: path => !excluded.has(basename(path)),
+  });
   checkTree(root);
 
   const bin = win ? root : join(root, "bin");

@@ -57,7 +57,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
-          migration/node_modules/.bin/playwright install --with-deps chromium
+          bash migration/ubuntu-browser.sh
+          migration/node_modules/.bin/playwright install chromium
           node shared/plugins/browser-smoke.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() }}

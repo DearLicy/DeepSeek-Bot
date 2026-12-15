@@ -72,8 +72,8 @@ jobs:
         if: matrix.mode != 'contracts'
         run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
-          migration/node_modules/.bin/playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          bash migration/ubuntu-browser.sh
+          migration/node_modules/.bin/playwright install chromium
       - name: 核对现有线上版本的首页和刷新
         if: matrix.mode == 'browser' && github.repository == 'DearLicy/DeepSeek-Bot' && github.event_name != 'pull_request'
         timeout-minutes: 4
@@ -157,8 +157,8 @@ jobs:
           DEEPSEEK_PAGES_URL: 'https://dearlicy.github.io/DeepSeek-Bot/'
         run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
-          migration/node_modules/.bin/playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          bash migration/ubuntu-browser.sh
+          migration/node_modules/.bin/playwright install chromium
           node migration/pages-browser.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() }}
