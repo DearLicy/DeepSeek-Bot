@@ -1,4 +1,6 @@
 import { OfficeNetworkSection } from "../../devices/OfficeNetworkSection";
+import { PagePairing } from "../../PagesPairing";
+import { PagesDevices } from "../../PagesDevices";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Laptop, Loader2 } from "lucide-react";
 import { deviceGroup, privateNetwork, groupByKind, type Device, type DeviceAction, type DeviceGroup, type PrivateNetwork } from "@/lib/devices";
@@ -72,6 +74,10 @@ const THIS_COMPUTER_ANCHORS = new Set(["here", "network", "computers", "reach", 
 type Adding = { start: AddKind | null; from: string; keys: boolean; ask?: PairAsk };
 
 export function DevicesPage() {
+  return import.meta.env.VITE_DEEPSEEK_PAGES === "1" ? <PagePairing /> : <ServerDevicesPage />;
+}
+
+function ServerDevicesPage() {
   const { ctx, place, go, setSub, setHeaderAction, anchor } = useSettingsShell();
   const dispatch = useStoreDispatch();
   const config = useStoreSelector((state) => state.config);
@@ -452,6 +458,7 @@ export function DevicesPage() {
       </div>
     )}
 
+    {!ctx.desktop && !ctx.cloud && !ctx.team && ctx.admin && !policy && !showMap && <PagesDevices />}
     <DevicesAttention needing={needing} network={networkNeeding} now={now} onOpen={openRow} onNetwork={openNetwork} />
 
     {activeTab === "devices" ? (

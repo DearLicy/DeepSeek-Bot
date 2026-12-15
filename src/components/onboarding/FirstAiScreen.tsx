@@ -12,6 +12,7 @@ import { freeFallback } from "../../../shared/ai-ranking";
 import { ConnectAiDialog } from "./ConnectAi";
 import { DeepSeekConnection, type ConnectionStatus } from "./DeepSeekConnection";
 import { aiRuns, useWelcomeAi } from "./welcome-ai";
+import { isLocalPages, openPagesPairing } from "../../pages-pair/client";
 
 const MASCOT_SIZE = 72;
 
@@ -57,6 +58,12 @@ export function FirstAiScreen({ onConnected, onLater, usageData, onUsageData }: 
           <DeepSeekConnection onReady={onConnected} onStatus={setStatus} />
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
+          {isLocalPages() && <>
+            <button type="button" data-pages-welcome-pair="" disabled={status === "checking"}
+              onClick={() => { onLater(); openPagesPairing(); }}
+              className="rounded text-accent-text transition-colors hover:underline">配对个人服务</button>
+            <span aria-hidden="true"> · </span>
+          </>}
           <button type="button" disabled={status === "checking"} onClick={() => setDialog(true)} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
           <span aria-hidden="true"> · </span>
           <button type="button" data-welcome-later="" onClick={() => { step("later"); onLater(); }} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>

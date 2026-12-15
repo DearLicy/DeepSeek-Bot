@@ -14,6 +14,7 @@ import type { PluginHost, PluginResult } from "../../../shared/plugins/types";
 import { parseThemeFile, THEME_EXPORT_VERSION } from "../../../shared/theme-tokens";
 import { MAUS_COLOR_NAMES } from "../../../shared/wire";
 import { TemplateDetailsBody } from "../TemplateCard";
+import { ExtensionPairing } from "./ExtensionPairing";
 import { compact, Details, ExtensionNotice, Fact, primary, Prompt } from "./ExtensionRows";
 
 const EventEditor = lazy(() => import("../RoutineCalendarPage").then(module => ({ default: module.EventEditor })));
@@ -147,7 +148,7 @@ export function PluginActions({ result, bot, host, onDismiss, onLeave, onCommand
         {appearance?.accent && <Fact name="强调色"><span aria-hidden="true" className="me-1.5 inline-block size-3 rounded-full" style={{ backgroundColor: appearance.accent }} />{appearance.accent}</Fact>}
       </dl>
       {team ? <TemplateDetailsBody details={team.details} /> : <Prompt>{prompt}</Prompt>}
-      {pair ? <ExtensionNotice>请先配对个人自托管服务，再使用这项功能。</ExtensionNotice> : (
+      {pair ? <ExtensionPairing onLeave={onLeave} /> : (
         <>
           {(kind === "draft" || kind === "card" || kind === "work") &&
             <p className="text-ink-secondary">已有草稿和附件会保留。请在输入框核对后手动发送。</p>}

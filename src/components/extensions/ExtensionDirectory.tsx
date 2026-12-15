@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
+import { isLocalPages, isPagesBuild } from "@/pages-pair/client";
 import { relayLink } from "@/lib/relay-server";
 import { useStoreSelector } from "@/state/store-select";
 import type { Bot } from "@/state/store";
 import { Select } from "../Select";
 import { ExtensionNotice } from "./ExtensionRows";
+import { ExtensionPairing } from "./ExtensionPairing";
 import { BotExtensions } from "./BotExtensions";
 import { NativeBundles } from "./NativeBundles";
 import { extensionContext } from "@/lib/plugin-commands";
@@ -23,6 +25,9 @@ export default function ExtensionDirectory({ bots, refresh, search, onClose }: P
   const [native, setNative] = useState(false);
   const bot = eligible.find(item => item.id === (chosen || selected)) ?? eligible[0];
   const host = relayLink();
+  if (isPagesBuild() && !isLocalPages()) {
+    return <ExtensionNotice>当前已配对。请在个人自托管服务上管理扩展和 DSH 原生包。</ExtensionNotice>;
+  }
   if (owner === null) return <ExtensionNotice busy>正在确认设备授权…</ExtensionNotice>;
   if (!owner) return <ExtensionNotice>请由设备所有者或管理员管理扩展。</ExtensionNotice>;
   if (!bot) return <ExtensionNotice>请先选择一位助手并打开对话。</ExtensionNotice>;
@@ -40,7 +45,8 @@ export default function ExtensionDirectory({ bots, refresh, search, onClose }: P
         </Select>
       </div>
       <div key={extensionContext(host, bot.id, bot.threadId, refresh)}>
-        {native ? <NativeBundles host={host} bot={bot} search={search} onClose={onClose} />
+        {native && isLocalPages() ? <ExtensionPairing onLeave={onClose} />
+          : native ? <NativeBundles host={host} bot={bot} search={search} onClose={onClose} />
           : <BotExtensions host={host} bots={eligible} bot={bot} search={search} onClose={onClose} shortcut={shortcut} />}
       </div>
     </section>

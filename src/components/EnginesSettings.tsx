@@ -9,6 +9,9 @@ import { finishKeyFocus, useKeyFocus } from "./keys/key-focus";
 import { OpenAiCompatUrl } from "./keys/KeyPanels";
 import { BuiltInCustomHeaders } from "./OpenAiCompatCustomHeaders";
 import { EngineCard, EngineSections, RefreshEngines, WorkEngineLibrary, engineReady } from "./EngineLibrary";
+import { PageCredentialChoice } from "@/pages-local/model/PageCredentialChoice";
+import { pageLocal } from "@/pages-local/model/network-hint";
+import { PagesEnginesEntry } from "./PagesConnection";
 import { cn } from "@/lib/cn";
 import { useMenuMotion } from "./MenuMotion";
 import { localizedEngineCliReason } from "@/lib/engine-cli-reason";
@@ -636,7 +639,8 @@ export function EnginesSettings({ simple = false, more }: { simple?: boolean; mo
   useEffect(() => forgetAppCopySwitches, []);
   if (hasOfficialChannel(state.instances)) return <>
     <ModelChannels settings />
-    {!state.instances.find((instance) => instance.instanceId === DEEPSEEK_OFFICIAL)?.readOnly && <WorkEngineLibrary />}
+    {import.meta.env.VITE_DEEPSEEK_PAGES === "1" ? <PagesEnginesEntry /> :
+      !state.instances.find((instance) => instance.instanceId === DEEPSEEK_OFFICIAL)?.readOnly && <WorkEngineLibrary />}
   </>;
   const listed = state.instances.filter((i) => i.readOnly || i.cli !== undefined || i.cliDefault !== undefined || i.snapshot.state === "unavailable" || isApiKeyEngine(i) || i.claudeEndpoint !== undefined || i.claudeBedrock !== undefined || i.codexEndpoint !== undefined);
   const { groups, groupOf, rows } = groupedAccounts(listed);
@@ -707,6 +711,7 @@ function ModelChannels({ settings = false }: { settings?: boolean }) {
     <div ref={ref}>
       <SettingsGroup label="模型渠道" actions={<RefreshEngines />}>
         <SettingsRows icons>
+          {pageLocal() && <PageCredentialChoice />}
           <ProviderRow instance={official} ready={engineReady(official)} open={opened === "deepseek"} compact={false} onToggle={() => toggle("deepseek")}>
             <div data-model-channel="deepseek">
               {readOnly ? <p className="text-[13px] leading-[18px] text-ink-secondary">请在工作设备上管理官方密钥。</p> : (

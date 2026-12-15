@@ -208,7 +208,8 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
                       <div key={target.page} data-settings-page-body={target.page} className={cn("flex flex-col gap-6", narrow && "px-4")}>
                         <LicenseExpiryBanner config={config} />
                         <SeatLimitBanner enabled={place.kind === "server" && ctx.admin && !ctx.client} />
-                        {page.owner === "place" && config === null
+                        {page.owner === "place" && config === null &&
+                          !(import.meta.env.VITE_DEEPSEEK_PAGES === "1" && target.page === "devices")
                           ? unreachable ? <SettingsUnreachable place={place.name} onRetry={() => void api<ConfigStatus>("/api/config").then((config) => dispatch({ type: "configStatus", config })).catch(() => {})} />
                             : <><SettingsSkeletonCard place={place.name} /><SettingsSkeletonCard place={place.name} /></>
                           : <SettingsPageBody page={target.page} onShown={() => setArrived((n) => n + 1)} />}

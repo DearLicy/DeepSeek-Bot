@@ -30,8 +30,8 @@ type SharedProps = {
   submit: (action: PluginAction) => void;
 };
 
-function PluginFacts({ plugin, snapshot, bots, bot, preview, workspace }: Pick<SharedProps, "snapshot" | "bots" | "bot"> & {
-  plugin: Plugin; preview?: PluginPreview; workspace: boolean;
+function PluginFacts({ plugin, snapshot, bots, bot, preview, workspace, fileDigest }: Pick<SharedProps, "snapshot" | "bots" | "bot"> & {
+  plugin: Plugin; preview?: PluginPreview; workspace: boolean; fileDigest?: boolean;
 }) {
   const row = snapshot.installed.find(item => item.plugin.id === plugin.id);
   const target = row?.scope?.bot ? bots.find(item => item.id === row.scope?.bot)?.name ?? "其他助手" : bot.name;
@@ -57,7 +57,10 @@ function PluginFacts({ plugin, snapshot, bots, bot, preview, workspace }: Pick<S
       <Fact name="更新内容">{plugin.changes}</Fact>
       <Fact name="配置迁移">{plugin.migrations?.map(item => item.from + " → " + item.to).join("、")}</Fact>
       {preview && plugin.settings?.map(field => <Fact key={field.key} name={field.label}>{preview.config[field.key]}</Fact>)}
-      {digest && <Fact name="SHA-256"><code className="break-all text-[12px]">{digest}</code></Fact>}
+      {digest && <Fact name="SHA-256">
+        <span className="text-ink-secondary">{fileDigest || row?.source ? "原始文件" : "解析后清单"} · </span>
+        <code className="break-all text-[12px]">{digest}</code>
+      </Fact>}
     </dl>
     <details><summary className={linkButton}>查看清单</summary><Prompt>{JSON.stringify(plugin, null, 2)}</Prompt></details>
   </>;
@@ -77,13 +80,13 @@ function ResultPreview({ result }: { result: PluginResult }) {
   </div>;
 }
 
-export function ReviewPlugin({ snapshot, bots, bot, busy, onBack, submit, preview, workspace }: SharedProps & {
-  preview: PluginPreview; workspace: boolean;
+export function ReviewPlugin({ snapshot, bots, bot, busy, onBack, submit, preview, workspace, fileDigest }: SharedProps & {
+  preview: PluginPreview; workspace: boolean; fileDigest: boolean;
 }) {
   const installed = snapshot.installed.find(item => item.plugin.id === preview.plugin.id);
   return <Details title={preview.title + " · " + preview.plugin.name} onBack={onBack} busy={busy}>
     <div className="space-y-3" data-extension-preview={preview.plugin.id}>
-      <PluginFacts plugin={preview.plugin} snapshot={snapshot} bots={bots} bot={bot} preview={preview} workspace={workspace} />
+      <PluginFacts plugin={preview.plugin} snapshot={snapshot} bots={bots} bot={bot} preview={preview} workspace={workspace} fileDigest={fileDigest} />
       {preview.result ? <ResultPreview result={preview.result} />
         : <p className="text-ink-secondary">{installed ? "保留原来的绑定和启停状态。" : "安装后对所选助手启用。"}声明式扩展仅使用列出的功能，不运行外部代码。</p>}
     </div>

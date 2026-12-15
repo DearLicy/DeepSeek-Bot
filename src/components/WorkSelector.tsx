@@ -15,6 +15,7 @@ import type { Bot, InstanceInfo } from "@/state/store";
 import { isWorkRequest, workPrefix } from "../../shared/work-intent";
 import { delegationBadge } from "./WorkSelectorDelegation";
 import { WorkSelectorDialog } from "./WorkSelectorDialog";
+import { isLocalPages, isPagesBuild, openPagesPairing, pairedPage } from "../pages-pair/client";
 
 export type WorkCommand = "work" | "dsh";
 const labels = { chat: "聊天", auto: "自动", work: "工作" };
@@ -65,7 +66,11 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
   const threadId = bot?.threadId;
   const compatible = Boolean(botId && threadId && instance?.instanceId === bot?.modelSelection.instanceId
     && (instance?.driverKind === "openai-compat" || (instance?.driverKind === "deepseekOfficial" && instance.instanceId === "deepseekOfficial")));
-  const available = owner === true && compatible;
+  const paired = pairedPage();
+  const local = isLocalPages();
+  const available = compatible && (isPagesBuild()
+    ? local || (paired?.botId === botId && paired?.threadId === threadId)
+    : owner === true);
   const [intent, setIntent] = useState<Intent>();
   const [saved, setSaved] = useState<Context & { thread: WorkThread }>();
   const [making, setMaking] = useState(false);
@@ -87,7 +92,7 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
 
   const busy = Boolean(bot?.busy && thread?.mode === "work" && thread.engine === "dsh");
   useEffect(() => {
-    if (!visible || !available || open || !botId || !threadId || isNewChatThread(threadId)) return;
+    if (local || !visible || !available || open || !botId || !threadId || isNewChatThread(threadId)) return;
     let read: AbortController | undefined;
     let timer: number | undefined;
     const refresh = () => {
@@ -107,10 +112,11 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
     refresh();
     window.addEventListener("focus", refresh);
     return () => { window.clearTimeout(timer); read?.abort(); window.removeEventListener("focus", refresh); };
-  }, [available, draftId, botId, threadId, open, host, visible, busy]);
+  }, [available, draftId, botId, threadId, open, host, visible, busy, local]);
 
   function show(command?: WorkCommand, startNew = false) {
     if (!available || disabled || !botId || !threadId || makingRef.current) return;
+    if (isPagesBuild()) { openPagesPairing(); return; }
     if (!startNew && !isNewChatThread(threadId)) return setIntent({ draftId, host, command });
     makingRef.current = true;
     setMaking(true);
@@ -155,7 +161,8 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
   const Icon = icons[mode];
   const name = mode === "chat" || !thread ? labels[mode] : `${labels[mode]}，${workEngineNames[thread.engine]}`;
   const badge = delegationBadge(thread);
-  const title = making ? "正在创建会话" : [`切换会话模式，当前为${name}`, badge?.title].filter(Boolean).join("，");
+  const title = local ? "配对个人服务后使用工作模式" : paired ? "管理个人服务配对，当前为" + name :
+    making ? "正在创建会话" : [`切换会话模式，当前为${name}`, badge?.title].filter(Boolean).join("，");
   const button = available && (
     <button type="button" data-work-selector={mode} data-work-delegation-badge={badge?.phase} aria-label={title} title={title} disabled={disabled || making}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => show()}

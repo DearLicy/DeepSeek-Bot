@@ -108,6 +108,26 @@ afterEach(() => {
   flushSync(() => root.unmount());
   element.remove();
   setRelayLink(null);
+  vi.unstubAllEnvs();
+});
+
+it("纯网页仍能管理助手扩展，原生包直接打开配对且不向工作宿主发请求", async () => {
+  vi.stubEnv("VITE_DEEPSEEK_PAGES", "1");
+  render();
+  await ready(tile("bot-notes"));
+  click(dsh);
+  const show = vi.fn();
+  window.addEventListener("deepseek-pair-required", show);
+  try {
+    click("[data-extension-pair]");
+    expect(show).toHaveBeenCalledOnce();
+    expect(show.mock.calls[0][0]).not.toHaveProperty("detail");
+    expect(fixture.leave).toHaveBeenCalledOnce();
+    expect(fixture.api).toHaveBeenCalledTimes(1);
+    expect(fixture.api.mock.calls[0][0]).toBe(service);
+  } finally {
+    window.removeEventListener("deepseek-pair-required", show);
+  }
 });
 
 it("非管理用户、未保存会话和空列表不发出目录请求", () => {
@@ -183,6 +203,7 @@ it("清单上传前拒绝未知字段，允许本地清单安装和版本回滚"
   fill("textarea", JSON.stringify(plugin));
   click(action("import-preview"));
   await ready(confirm);
+  expect(element.querySelector("[data-extension-preview]")?.textContent).toContain("原始文件");
   click(confirm);
   await ready(action("upgrade"));
   click(action("upgrade"));
@@ -194,6 +215,7 @@ it("清单上传前拒绝未知字段，允许本地清单安装和版本回滚"
   await ready(action("rollback"));
   click(action("rollback"));
   await ready(confirm);
+  expect(element.querySelector("[data-extension-preview]")?.textContent).toContain("解析后清单");
   expect((await store.read(ctx)).installed[0].plugin.version).toBe("1.1.0");
   click(confirm);
   await waitText("已保存「个人笔记」1.0.0");

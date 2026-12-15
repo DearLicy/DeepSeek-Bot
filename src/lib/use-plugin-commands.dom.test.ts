@@ -48,6 +48,15 @@ afterEach(() => {
   flushSync(() => root.unmount());
   container.remove();
   setRelayLink(null);
+  vi.unstubAllEnvs();
+});
+
+it("已配对网页不会向个人服务读取扩展目录", () => {
+  vi.stubEnv("VITE_DEEPSEEK_PAGES", "1");
+  setRelayLink({ fetch: vi.fn(), close: vi.fn() });
+  render(true, "bot1");
+  expect(fixture.api).not.toHaveBeenCalled();
+  expect(container.textContent).toBe("");
 });
 
 it("菜单只包含宿主允许的已启用命令，定位信息不携带配置、模板或设备连接", () => {

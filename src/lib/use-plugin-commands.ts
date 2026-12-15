@@ -12,7 +12,9 @@ const none: PluginSlashCommand[] = [];
 export function usePluginCommands(botId: string | undefined, threadId: string, active: boolean) {
   const owner = useOwnerOrAdmin();
   const host = relayLink();
-  const path = owner && active && botId && threadId && !isNewChatThread(threadId)
+  // 已配对网页只有会话权限，不能替个人服务查询已安装的扩展。
+  const paired = import.meta.env.VITE_DEEPSEEK_PAGES === "1" && !host?.localPages;
+  const path = !paired && owner && active && botId && threadId && !isNewChatThread(threadId)
     ? pluginDirectoryPath(botId, threadId) : undefined;
   const context = path && botId ? extensionContext(host, botId, threadId) : "";
   const [menu, setMenu] = useState<{ context: string; list: PluginSlashCommand[] }>();

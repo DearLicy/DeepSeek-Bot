@@ -12,6 +12,7 @@ import {
 } from "@/components/lazy-overlays";
 import { NewBotNameHost } from "@/components/NewBotName";
 import { CloudTimeZoneSync } from "@/components/CloudTimeZone";
+import { PagesConnection } from "@/components/PagesConnection";
 import { cloudSignInDue, noEnginesDue, spotlightsQuiet, workedEarlier, type WelcomeViewer } from "@/lib/onboarding";
 import { LiveCallHost } from "@/components/LiveCallHost";
 import { ThreadRefsProvider } from "@/components/ThreadRefs";
@@ -456,6 +457,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   // The sidebar is on screen, so its update button is too. In Simple that button is the one; the top bar leaves its own out.
   const sidebarShown = !calendarFocus && (sidebarInline || drawerOpen);
   const strips = <>
+    {import.meta.env.VITE_DEEPSEEK_PAGES === "1" && <PagesConnection />}
     <UpdateBanner sidebarIndicator={framed || sidebarShown} />
     <CloudAsleepStrip />
     <LiveConnectionStrip connected={connected} hydrated={hydrated === true} />

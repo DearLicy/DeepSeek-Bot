@@ -61,7 +61,7 @@ export function BotExtensions({ host, bots, bot, search, onClose, shortcut }: Pr
     && [value.installed, value.builtin, value.available, value.sources].every(Array.isArray), [bot.id, bot.threadId]);
   const { data: snapshot, busy, error, run, accept, reload } = useExtensionChannel(host, path, valid);
   const [visited, setPage] = useState<Page>();
-  const [review, setReview] = useState<{ preview: PluginPreview; workspace: boolean }>();
+  const [review, setReview] = useState<{ preview: PluginPreview; workspace: boolean; fileDigest: boolean }>();
   const [result, setResult] = useState<PluginResult>();
   const [notice, setNotice] = useState("");
 
@@ -100,7 +100,10 @@ export function BotExtensions({ host, bots, bot, search, onClose, shortcut }: Pr
       }
       if (response.preview) {
         if ("id" in action && action.id !== response.preview.plugin.id) throw Object.assign(new Error(), { status: 409 });
-        setReview({ preview: response.preview, workspace: "workspace" in action && !!action.workspace });
+        setReview({
+          preview: response.preview, workspace: "workspace" in action && !!action.workspace,
+          fileDigest: action.type === "import" || action.type === "download",
+        });
         return;
       }
       switch (action.type) {

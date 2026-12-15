@@ -69,6 +69,7 @@ afterEach(() => {
   container.remove();
   restoreComposerDraft(draft, { text: "", attachments: [] });
   setRelayLink(null);
+  vi.unstubAllEnvs();
 });
 
 it.each(["draft", "work", "card"] as const)("主动放入 %s 草稿，保留原文、附件及原通道，禁止自动发送", kind => {
@@ -165,6 +166,27 @@ it("浏览器可在本地应用主题，工作、团队和日程需配对", () =
   click();
   expect(control.wear).toHaveBeenCalledOnce();
   expect(control.api).not.toHaveBeenCalled();
+});
+
+it("纯网页配对入口不执行原生工作，切换设备后丢弃旧入口", () => {
+  vi.stubEnv("VITE_DEEPSEEK_PAGES", "1");
+  const show = vi.fn();
+  window.addEventListener("deepseek-pair-required", show);
+  try {
+    render({ ...base, kind: "work" }, "browser");
+    const link = container.querySelector<HTMLButtonElement>("[data-extension-pair]");
+    click(link);
+    expect(show).toHaveBeenCalledOnce();
+    expect(control.leave).toHaveBeenCalledOnce();
+    changeDevice();
+    click(link);
+    expect(show).toHaveBeenCalledOnce();
+    expect(control.api).not.toHaveBeenCalled();
+    expect(control.dispatch).not.toHaveBeenCalled();
+    expect(getDraft(localStorage, draft)).toBe("原文");
+  } finally {
+    window.removeEventListener("deepseek-pair-required", show);
+  }
 });
 
 it("定时工作交给原生日程编辑器，保留时分和线程，等待用户确认", async () => {
