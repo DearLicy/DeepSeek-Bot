@@ -105,7 +105,9 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
       return "container";
     }
     const body = bodies[0];
-    if (body.querySelectorAll("[data-chat-flow]").length !== 1) return "conversation";
+    // 原版滚动区会同时挂载多个视图。聊天视图可以带有多个子流程，不能靠内部列的数量定位会话。
+    if (body.closest("[data-conversation-content]")?.dataset.conversationSession !== expected ||
+        body.querySelector("[data-conversation-content], [data-conversation-session]")) return "conversation";
     if (!body.hasAttribute("data-dsb-view-region")) {
       for (const node of document.querySelectorAll("[data-dsb-view-region]")) node.removeAttribute("data-dsb-view-region");
       body.setAttribute("data-dsb-view-region", "");
@@ -122,7 +124,10 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
     const rect = body.getBoundingClientRect();
     const x = Math.ceil(Math.max(0,rect.x)), y = Math.ceil(Math.max(0,rect.y));
     const width = Math.floor(Math.min(innerWidth,rect.right))-x, height = Math.floor(Math.min(innerHeight,rect.bottom))-y;
-    if (!body.querySelector("[data-chat-flow]").innerText.trim()) return "empty";
+    const readable = [...body.children].some(node =>
+      !node.matches("[data-composer-seat]") && node.checkVisibility({ opacityProperty: true }) &&
+      node.innerText?.trim());
+    if (!readable) return "empty";
     const text = body.innerText.trim();
     if (!text || text.length > 250000 || width < 220 || height < 120 || width > 900 || height > 1200) return "bounds";
     return { text, clip: { x, y, width, height, scale: 1 } };
