@@ -77,6 +77,8 @@ const DRIVER_KIND = "codex";
 export interface CodexConfig {
   cli: string;
   fullAuto: boolean;
+  /** 仅由工作会话在内存中指定，decodeConfig 不接受持久化配置中的该字段。 */
+  workEnvironment?: { redact(message: unknown): unknown };
   authMode?: "chatgpt-plan";
   managed?: CodexEndpointConfig;
   endpoint?: CodexEndpointConfig;
@@ -220,9 +222,9 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
     const plan = config.authMode === "chatgpt-plan" && !deviceHome, planDirectory = chatgptAccountDirectory(instanceId);
     const childEnv = (): Record<string, string | undefined> => {
       const env: Record<string, string | undefined> = {
-        ...process.env,
+        ...(config.workEnvironment ? {} : process.env),
         ...input.environment,
-        PATH: augmentedPath(),
+        PATH: config.workEnvironment ? input.environment.PATH : augmentedPath(),
         NPM_CONFIG_LOGLEVEL: "error",
       };
       // A leaked API key silently flips Codex's own ChatGPT login to pay-as-you-go.
@@ -435,6 +437,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         const launchedLogin = chatgptTurn ? storedCodexLogin(env) : null; if (ownLogin) keepChatsOutOfCodexHistory(env, instanceId);
         if (authBridge) Object.assign(env, authBridge.env); else if (planToken) env.OPENMAUSBOT_CHATGPT_TOKEN = planToken;
         const appServerArgs = ["app-server", ...(plan ? chatgptPlanCodexArgs(!!authBridge) : config.endpoint ? endpointCodexArgs(config.endpoint) : config.managed ? managedCodexArgs(config.managed) : codexSelectedProviderArgs(env, turn.model)), ...codexToolSurfaceArgs(), ...CODEX_PLAN_TOOL_ARGS,
+          ...(config.workEnvironment ? ["-c", 'web_search="disabled"', "-c", "check_for_update_on_startup=false", "-c", "analytics.enabled=false"] : []),
           // Native shell snapshots can restore variables the shell policy removed.
           ...(turn.toolScope === undefined && !authBridge ? [] : ["-c", "features.shell_snapshot=false"]),
           // A guest-driven turn: no shell, no file reads (-c wins over config files).
@@ -1118,7 +1121,8 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       const message = (msg: any) => {
         if (abandoned || state.settled) return;
         const loggedMessage = codexNativeIncomingLogMessage(msg, connection.sensitiveResponseIds);
-        appendNative(threadId, { dir: "in", source: "codex.app-server", msg: loggedMessage });
+        appendNative(threadId, { dir: "in", source: "codex.app-server",
+          msg: config.workEnvironment ? config.workEnvironment.redact(loggedMessage) : loggedMessage });
         if (msg.id !== undefined && (msg.result !== undefined || msg.error !== undefined)) {
           const pend = rpcPending.get(msg.id);
           if (pend) {

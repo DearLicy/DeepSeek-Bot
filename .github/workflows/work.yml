@@ -51,3 +51,6 @@ jobs:
       - name: 安装并在空系统路径下启动 Codex、Claude Code 和 DSH
         if: matrix.mode == 'install'
         run: node migration/install-engines.mjs
+      - name: 验证真实 Codex、Claude Code 的模型接管、回复和续接
+        if: matrix.mode == 'install'
+        run: node migration/cli-smoke.mjs

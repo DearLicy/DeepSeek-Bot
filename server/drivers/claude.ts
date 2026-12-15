@@ -107,8 +107,9 @@ export function claudeEnvironment(
   configDir?: string,
   instanceEnvironment: NodeJS.ProcessEnv = {},
   endpoint = false, bedrock = false, teamHomes = engineHomes.active(),
+  path = augmentedPath(),
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { BASH_MAX_TIMEOUT_MS: String(BASH_MAX_TIMEOUT_MS), ...source, PATH: augmentedPath(), NPM_CONFIG_LOGLEVEL: "error" };
+  const env: NodeJS.ProcessEnv = { BASH_MAX_TIMEOUT_MS: String(BASH_MAX_TIMEOUT_MS), ...source, PATH: path, NPM_CONFIG_LOGLEVEL: "error" };
   if (configDir?.trim()) env.CLAUDE_CONFIG_DIR = resolveClaudeConfigDir(configDir, env);
   else if (env.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = resolveClaudeConfigDir(undefined, env);
   if (configDir?.trim() || endpoint || bedrock) {
@@ -206,6 +207,8 @@ const NO_ANTHROPIC_KEY = "No Anthropic API key — open Settings → AI → Prov
 
 export interface ClaudeConfig {
   cli: string;
+  /** 工作会话使用宿主提供的独立环境，禁止从用户配置中开启。 */
+  workEnvironment?: { redact(message: unknown): unknown };
   configDir?: string;
   managed?: boolean;
   managedModels?: string[];
@@ -423,7 +426,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
   async create(input: DriverCreateInput<ClaudeConfig>): Promise<ProviderInstance> {
     const { instanceId, config } = input;
     const environment = (model?: string | null) =>
-      claudeEnvironment(config.managed ? undefined : model, { ...process.env, ...input.environment }, config.configDir, input.environment, Boolean(config.endpointModels), config.bedrock === true);
+      claudeEnvironment(config.managed ? undefined : model, config.workEnvironment ? input.environment : { ...process.env, ...input.environment },
+        config.configDir, input.environment, Boolean(config.endpointModels), config.bedrock === true, engineHomes.active(),
+        config.workEnvironment ? input.environment.PATH : undefined);
     const catalogEnv = environment();
     if (inheritsUserConfig(catalogEnv)) {
       console.error(`claude (${instanceId}): OMB_CLAUDE_INHERIT_USER_CONFIG=1 — bots inherit this machine's Claude Code MCP servers, skills, hooks and CLAUDE.md on every turn; remove it unless a bot needs a user-scope server`);
@@ -817,7 +822,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       if (shellOff(turn)) allowed.splice(0, allowed.length, ...allowed.filter((name) => name === `mcp__${ASK_SERVER}` || name === "mcp__agents"));
       const env = withEndpointFolder(environment(config.endpointModels ? undefined : turnModel), config, () => retryState.delete(threadId)); if (ownHttp) withLoopbackNoProxy(env); env.PATH = turnEnvironment.PATH; // launch the copy this turn checked, not one a newer PATH finds
 
-      const authSettings = isolated && !injected.injected
+      const authSettings = !config.workEnvironment && isolated && !injected.injected
         ? readClaudeAuthSettings(env, input.environment) : {};
       // The hook helper reads its bearer from a per-thread file refreshed every turn, so a
       // long-lived CLI process never presents a stale token.
@@ -839,7 +844,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       // OMB_CLAUDE_USER_HOOKS=1: the user's own hooks reach a turn whose setting sources would exclude them. A hook is
       // a command, so only this process's own environment turns it on (never an engine's saved environment), a confined
       // guest never gains it, and the setting sources stay project.
-      if (projectSettingsOnly && !shellOff(turn) && process.env.OMB_CLAUDE_USER_HOOKS === "1") {
+      if (!config.workEnvironment && projectSettingsOnly && !shellOff(turn) && process.env.OMB_CLAUDE_USER_HOOKS === "1") {
         const userHooks = withUserClaudeHooks(own.hooks as Record<string, unknown> | undefined, env);
         if (userHooks) own.hooks = userHooks;
       }
@@ -862,7 +867,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         ...(disallowed.length ? { disallowedTools: disallowed } : {}),
         allowedTools: [...allowed],
         ...(strictMcpConfig ? { strictMcpConfig: true } : {}),
-        ...(projectSettingsOnly ? { settingSources: ["project"] } : {}),
+        ...(config.workEnvironment ? { settingSources: [] } : projectSettingsOnly ? { settingSources: ["project"] } : {}),
         ...(additionalDirectories.length ? { additionalDirectories } : {}),
         ...(injected.model ? { model: injected.model } : {}),
         ...(turn.effort ? { effort: turn.effort as ClaudeQueryOptions["effort"] } : {}),
@@ -1154,7 +1159,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       const handleMessage = (o: any) => {
         if (session.closing || session.spare) return;
         // A replayed input message carries its images again: keep their bytes out of the log.
-        appendNative(threadId, { dir: "in", source: "claude.sdk.message", msg: o?.type === "user" && o.isReplay === true && o.message ? diagnosticClaudeUserMessage(o) : o });
+        const loggedMessage = o?.type === "user" && o.isReplay === true && o.message ? diagnosticClaudeUserMessage(o) : o;
+        appendNative(threadId, { dir: "in", source: "claude.sdk.message",
+          msg: config.workEnvironment ? config.workEnvironment.redact(loggedMessage) : loggedMessage });
         if (o.parent_tool_use_id && ["assistant", "user", "stream_event", "system", "result"].includes(o.type)) { // a subagent's frame: its own row, never the parent's turn, session, sign-in or refusal
           if (o.type === "user") handleClaudeUserFrame({ frame: o, pendingSteers: session.turn?.pendingSteers, unshownTools, subagents, ownScreenToolIds, emit: (event) => emit({ ...base(threadId, currentTurnId()), ...event }) });
           else if (!session.turn?.stopRequested) claudeSubagentFrame(subagents, o);
