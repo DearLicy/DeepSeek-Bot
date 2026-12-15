@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { ImageGenerationConfig } from "../shared/image-generation.ts"; import type { PrivacyConfig } from "../shared/privacy.ts";
 import { videoGenConfigSchema, videoGenPatchSchema, type VideoGenerationConfig } from "./video-generation-config.ts";
 import { sameCompatibleEndpoint } from "../shared/compatible-endpoint.ts";
+import { isolateCompatibleInstance } from "./compatible-credential.ts";
 import { imageGenConfigSchema, imageGenPatchSchema, imageGenWithEnv, keepKeysOutOfImageModels, type ImageGenCredentialPatch } from "./image-generation-config.ts";
 import { botAvatarUrlSchema } from "../shared/bot-avatar.ts";
 import { writeFileAtomic } from "./atomic.ts";
@@ -626,16 +627,17 @@ export function engineLaunches(configs: InstanceConfigMap, env: Record<string, s
 
 function fallbackEnv(entry: InstanceConfigMap[string]): string[] {
   const config = typeof entry.config === "object" && entry.config !== null && !Array.isArray(entry.config)
-    ? entry.config as { apiKeyEnv?: unknown } : {};
+    ? entry.config as { apiKeyEnv?: unknown; blockedOfficialCredential?: boolean } : {};
   const named = typeof config.apiKeyEnv === "string" && config.apiKeyEnv ? config.apiKeyEnv : undefined;
   switch (entry.driver) {
     case "mistral": return ["MISTRAL_API_KEY"]; case "minimax": return ["MINIMAX_API_KEY"];
     case "cerebras": return ["CEREBRAS_API_KEY"];
     case "grok": return [named ?? "XAI_API_KEY"];
     case "openai-compat":
+      if (config.blockedOfficialCredential) return [];
       return named && Object.values(API_KEY_FLEET).some((own) => (own.config as { apiKeyEnv?: string } | undefined)?.apiKeyEnv === named)
         ? [named]
-        : [...new Set([named ?? "OPENAI_COMPAT_API_KEY", "OPENAI_COMPAT_API_KEY", "OPENAI_COMPAT_URL", "OPENAI_COMPAT_MODEL", "OPENAI_COMPAT_PROVIDER"])];
+        : [...(!named || named === "OPENAI_COMPAT_API_KEY" ? ["OPENAI_COMPAT_API_KEY"] : []), "OPENAI_COMPAT_URL", "OPENAI_COMPAT_MODEL", "OPENAI_COMPAT_PROVIDER"];
     default: return [];
   }
 }
@@ -1168,6 +1170,7 @@ export function instanceConfigs(cfg: AppConfig): InstanceConfigMap {
         entry.config = merged;
       }
     }
+    isolateCompatibleInstance(entry, cfg.deepseek?.key);
   }
   return map;
 }

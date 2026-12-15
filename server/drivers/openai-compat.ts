@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 // other endpoints that speak the OpenAI chat-completions contract.
 import { titleCaseModelId, type ModelCatalog, type ProviderDriver } from "../contracts.ts";
 import { onWorkspaceServer } from "../credential-env.ts";
-import { compatibleCredential } from "../compatible-credential.ts";
+import { compatibleCredential, OFFICIAL_KEY_REFUSAL } from "../compatible-credential.ts";
 import { compatibleEndpoint, compatibleModelRows, compatibleModelText, DEFAULT_COMPATIBLE_ENDPOINT } from "../../shared/compatible-endpoint.ts";
 import { readDeepSeekJson } from "../../shared/deepseek/json.ts";
 import { isLoopback } from "../provider-key-check.ts";
@@ -193,6 +193,7 @@ function requiredEndpoint(raw: string): string {
 
 function decodeConfig(raw: unknown): OpenAICompatConfig {
   const config = (raw ?? {}) as Record<string, unknown>;
+  if (config.blockedOfficialCredential === true) throw new Error(OFFICIAL_KEY_REFUSAL);
   const reasoningEfforts = decodeReasoningEfforts(config.reasoningEfforts);
   const localConcurrency = positiveTokens(config.localConcurrency);
   if (config.tools !== undefined && typeof config.tools !== "boolean") throw new Error("tools must be a boolean");

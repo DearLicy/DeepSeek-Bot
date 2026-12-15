@@ -1,4 +1,5 @@
 import { compatibleEndpoint, sameCompatibleEndpoint } from "../shared/compatible-endpoint.ts";
+import type { InstanceConfig } from "./contracts.ts";
 import { CONTROL_PLANE_ENV, CONTROL_PLANE_ENV_PREFIX, operatorEnvKey, PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV } from "./credential-env.ts";
 
 const reserved = new Set<string>([
@@ -22,6 +23,23 @@ export function includesOfficialCredential(
     if (!key) return false;
     return values.some((value) => typeof value === "string" && (value.trim() === key || (key.length >= 8 && value.includes(key))));
   });
+}
+
+/** 只替换用于启动的副本。旧配置中相同的密钥可能来自手填、实例环境、全局配置或请求头。 */
+export function isolateCompatibleInstance(entry: InstanceConfig, official?: string): void {
+  if (entry.driver !== "openai-compat") return;
+  if (!official && !process.env.OMB_DEEPSEEK_API_KEY && !process.env.DEEPSEEK_API_KEY) return;
+  const config = (entry.config ?? {}) as Record<string, unknown>;
+  const url = typeof config.url === "string" && config.url.trim() ? config.url : process.env.OPENAI_COMPAT_URL;
+  const headers = (config.customHeaders as { headers?: unknown } | undefined)?.headers;
+  const values = [config.key, ...Object.values(entry.environment ?? {})];
+  if (Array.isArray(headers)) {
+    for (const header of headers) values.push(header?.value);
+  } else if (headers && typeof headers === "object") values.push(...Object.values(headers));
+  if (includesOfficialCredential(url, values, official)) {
+    entry.config = { url, blockedOfficialCredential: true };
+    entry.environment = {};
+  }
 }
 
 /** 命令行与运行时使用相同的凭据来源。实例可以命名自己的变量，不能借用其他渠道或宿主的密钥。 */

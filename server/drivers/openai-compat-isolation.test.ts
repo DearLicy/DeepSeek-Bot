@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { engineLaunches, instanceConfigs, persistableInstanceConfigs, type AppConfig } from "../config.ts";
 import { compatibleCredential } from "../compatible-credential.ts";
 import { recordEvents } from "../testing/events.ts";
 import { OpenAICompatDriver } from "./openai-compat.ts";
@@ -44,6 +45,32 @@ describe("自定义模型与凭据隔离", () => {
     }
     expect(request).not.toHaveBeenCalled();
     expect(compatibleCredential({ url: "https://api.deepseek.com/v1/", apiKeyEnv: "CUSTOM", key: secret }, {}, "provider")).toBe(secret);
+  });
+
+  it("旧配置读取时拦截重复官方密钥，其他实例和原始持久化配置保持不变", () => {
+    const config: AppConfig = {
+      deepseek: { key: secret },
+      openaiCompat: { url: base, key: secret },
+      instances: {
+        shared: { driver: "openai-compat" },
+        manual: { driver: "openai-compat", config: { url: base, key: secret } },
+        named: { driver: "openai-compat", environment: { CUSTOM_API_KEY: secret }, config: { url: base, apiKeyEnv: "CUSTOM_API_KEY" } },
+        headers: { driver: "openai-compat", config: { url: base, key: "fixture-custom", customHeaders: { enabled: true, headers: { "X-Token": "Bearer " + secret } } } },
+        headerList: { driver: "openai-compat", config: { url: base, key: "fixture-custom", customHeaders: { enabled: true, headers: [{ name: "X-Token", value: secret }] } } },
+        private: { driver: "openai-compat", config: { url: base, key: "fixture-custom" } },
+      },
+    };
+    const before = structuredClone(config);
+    const runtime = instanceConfigs(config);
+    for (const id of ["shared", "manual", "named", "headers", "headerList"]) {
+      expect(JSON.stringify(runtime[id])).not.toContain(secret);
+      expect(() => OpenAICompatDriver.decodeConfig(runtime[id]!.config)).toThrow("DeepSeek 官方密钥");
+    }
+    expect(runtime.private!.config).toEqual(config.instances!.private!.config);
+    expect(persistableInstanceConfigs(config)).toEqual(before.instances);
+    expect(config).toEqual(before);
+    const borrowed = { driver: "openai-compat", config: { url: base, apiKeyEnv: "OMB_DEEPSEEK_API_KEY" } };
+    expect(JSON.stringify(engineLaunches({ borrowed }, { OMB_DEEPSEEK_API_KEY: secret }))).not.toContain(secret);
   });
 
   it("默认密钥只在完整地址相同时继承，命名变量从实例单独提供", () => {
