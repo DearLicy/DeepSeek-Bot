@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import https from "node:https";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { verifyPages } from "./container-pairing.mjs";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 const project = "dsb-ci-" + randomUUID().slice(0, 10);
@@ -25,9 +26,23 @@ const options = ["-f", "compose.deepseek.yml"];
 let stage = "准备";
 const begin = value => { stage = value; console.log(value); };
 const done = () => report.checks.push(stage);
-const run = (command, args) => execFileSync(command, args, {
-  env, timeout: 180_000, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: 3_000_000,
-}).trim();
+const run = (command, args) => {
+  try {
+    return execFileSync(command, args, {
+      env, timeout: 180_000, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: 3_000_000,
+    }).trim();
+  } catch (error) {
+    // 只记固定的操作名和错误分类。完整的命令、标准输出和错误中可能有配对凭据。
+    const operation = command === "bash" ? args[1] : args[0] === "compose" ? args[options.length + 1] : args[0];
+    error.operation = operation;
+    const message = String(error.stderr);
+    error.reason = ["permission denied", "unhealthy", "not running", "is restarting", "read-only file system",
+      "no such file", "already exists", "not found", "refused", "address already in use",
+      "invalid", "not empty", "template", "not permitted", "failed to create", "cannot open",
+      "no space left", "no port", "access denied", "timeout"].find(text => message.toLowerCase().includes(text));
+    throw error;
+  }
+};
 const docker = (...args) => run("docker", args);
 const compose = (...args) => docker("compose", ...options, ...args);
 const bot = (...args) => compose("exec", "-T", "bot", ...args);
@@ -69,17 +84,17 @@ async function up(tag, index) {
   env.DEEPSEEK_BOT_DATA_VOLUME = volumes[index];
   env.DEEPSEEK_BOT_DATA_EXTERNAL = String(index !== 0);
   compose("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120");
-  const id = compose("ps", "-q", "bot");
-  assert.ok(id);
-  const revision = docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', id);
-  assert.equal(revision, tag === "previous" ? report.from : report.to);
-  assert.equal(docker("inspect", "--format", "{{.HostConfig.ReadonlyRootfs}}", id), "true");
-  assert.equal(docker("port", id), "");
+  const service = name => JSON.parse(docker("container", "inspect", compose("ps", "-q", name)))[0];
+  const app = service("bot");
+  assert.equal(app.Config.Labels["org.opencontainers.image.revision"], tag === "previous" ? report.from : report.to);
+  assert.equal(app.HostConfig.ReadonlyRootfs, true);
+  assert.equal(Object.keys(app.HostConfig.PortBindings ?? {}).length, 0);
   assert.equal(bot("id", "-u"), "1000");
   assert.equal(compose("exec", "-T", "gateway", "id", "-u"), "1000");
   if (!env.DEEPSEEK_BOT_HOST) {
     await ready();
-    assert.equal(compose("port", "gateway", "8080"), "127.0.0.1:18786");
+    const port = service("gateway").NetworkSettings.Ports["8080/tcp"];
+    assert.deepEqual(port, [{ HostIp: "127.0.0.1", HostPort: "18786" }]);
   }
 }
 async function persisted(confirmed) {
@@ -241,10 +256,20 @@ try {
   const cookie = result.headers["set-cookie"]?.[0];
   assert.ok(cookie && /;\s*secure\b/i.test(cookie) && /;\s*httponly\b/i.test(cookie));
   done();
+  await verifyPages({
+    request: (path, init) => httpsRequest(ca, path, init),
+    admin: token, botId, threadId, begin, done,
+    restart: async () => {
+      compose("restart", "bot");
+      await until(async () => (await httpsRequest(ca, "/api/health")).status === 200);
+    },
+  });
   report.passed = true;
 } catch (error) {
   report.failure = { stage, code: String(error.code || error.name).slice(0, 30), status: error.status,
-    line: error.stack?.match(/container-smoke\.mjs:(\d+)/)?.[1] };
+    operation: error.operation, reason: error.reason,
+    lines: error.stack?.split("\n").filter(line => /^\s+at /.test(line)).flatMap(line =>
+      line.match(/container-(?:smoke|pairing)\.mjs:\d+/g) ?? []).slice(0, 8) };
   for (const name of ["bot", "gateway"]) {
     try {
       const id = compose("ps", "--all", "-q", name);

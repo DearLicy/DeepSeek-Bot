@@ -1,0 +1,169 @@
+name: 网页、配对与会话迁移
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths: ['.github/workflows/pages.yml', 'vite.config.ts', 'src/**', 'shared/**', 'server/pages*/**', 'server/chat-transfer/**', 'server/sessions.ts', 'server/index.ts', 'server/routes/bot-messages.ts', 'migration/pages*.mjs', 'migration/pair-pages*.mjs', 'marketplace/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: '从主分支发布已经验收的网页'
+        default: false
+permissions:
+  contents: read
+env:
+  OMB_OFF_THE_GRID: '1'
+  OMB_TELEMETRY: '0'
+  OMB_DAILY_CHECKIN: '0'
+  DO_NOT_TRACK: '1'
+  NODE_OPTIONS: '--max-old-space-size=7168'
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [contracts, browser, pairing]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 校验本地存储、密钥、上传、配对及原界面
+        if: matrix.mode == 'contracts'
+        run: |
+          pnpm exec vitest run src/pages-local/ src/pages-pair/ src/lib/{relay-server,live-events,composer-attachments}.test.ts \
+            src/components/settings/pages/DevicesPage.dom.test.ts src/components/{Composer.work.dom,EnginesSettings.work.dom,ComputerPanelWork.dom,ChatTransferSettings.dom}.test.ts
+      - name: 服务端受限配对、会话、审批、只读查看和撤销
+        if: ${{ !cancelled() && matrix.mode == 'contracts' }}
+        run: pnpm exec vitest run server/pages/pairing.test.ts server/pages-view/ server/sessions.test.ts server/request-auth.test.ts server/routes/bot-messages.test.ts
+      - name: 核对迁移数据、备份预览、导入和还原
+        if: ${{ !cancelled() && matrix.mode == 'contracts' }}
+        run: pnpm exec vitest run shared/chat-transfer/ server/chat-transfer/
+      - name: 使用旧版实际导出程序回放归档
+        if: ${{ !cancelled() && matrix.mode == 'contracts' }}
+        run: |
+          npm install --prefix .tmp/legacy-tools --no-package-lock --ignore-scripts --no-save fflate@0.8.3
+          node shared/chat-transfer/verify-legacy.mjs
+      - name: 构建网页静态资源和社区目录
+        if: matrix.mode != 'contracts'
+        env:
+          VITE_DEEPSEEK_PAGES: '1'
+          DEEPSEEK_PAGES_BASE: '/DeepSeek-Bot/'
+        run: |
+          node migration/brand-icons.mjs
+          pnpm exec vite build
+          node tools/plugin.mjs build marketplace --out dist-pages/marketplace
+          node tools/plugin.mjs review dist-pages/marketplace
+          test -f dist-pages/index.html
+          touch dist-pages/.nojekyll
+      - name: 构建同一原版客户端的个人服务版本
+        if: matrix.mode == 'pairing'
+        run: pnpm exec vite build
+      - name: 安装 Chromium 和中文字形
+        if: matrix.mode != 'contracts'
+        run: |
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: 核对现有线上版本的首页和刷新
+        if: matrix.mode == 'browser' && github.repository == 'DearLicy/DeepSeek-Bot' && github.event_name != 'pull_request'
+        timeout-minutes: 4
+        run: node migration/pages-live.mjs
+      - name: 验证无需服务器的仓库子路径、聊天和重开
+        if: ${{ !cancelled() && matrix.mode == 'browser' }}
+        timeout-minutes: 8
+        run: node migration/pages-browser.mjs
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: matrix.mode == 'pairing'
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - name: 准备应用内置的 DSH 和插件安装环境
+        if: matrix.mode == 'pairing'
+        run: |
+          node migration/install-engines.mjs --runtime-only --with-dsh
+          node migration/bundle-runtime.mjs
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: matrix.mode == 'pairing'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 在两个 HTTPS 站点验证设备授权、关页续做、重开和撤销
+        if: matrix.mode == 'pairing'
+        timeout-minutes: 9
+        run: node migration/pair-pages.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() }}
+        with:
+          name: pages-${{ matrix.mode }}-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: matrix.mode == 'browser'
+        with:
+          name: deepseek-bot-pages
+          path: dist-pages/
+          if-no-files-found: error
+          retention-days: 14
+  deploy:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'DearLicy/DeepSeek-Bot'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages-release
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: deepseek-bot-pages
+          path: dist-pages
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: dist-pages
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  live:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 用正式地址复查中文首页、交互和关闭后的恢复
+        env:
+          DEEPSEEK_PAGES_URL: 'https://dearlicy.github.io/DeepSeek-Bot/'
+        run: |
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          node migration/pages-browser.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() }}
+        with:
+          name: pages-live-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
