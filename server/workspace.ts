@@ -32,6 +32,10 @@ export const MEMORY_ENTRY_MAX_LINES = 20;
 export const ARCHIVE_TOPIC = "archive.md";
 
 const MEMORY_SEEDS: Record<string, string> = {
+  "zh-cn": `# 记忆
+
+在每次会话开始时，系统会载入前 ${MEMORY_MAX_LINES} 行、最多 ${MEMORY_MAX_BYTES} 字节。请记录长期有用的信息，把详细内容保存到 memory/ 目录的主题文件中。
+`,
   en: `# Memory
 
 Durable notes this bot keeps between tasks. The first ${MEMORY_MAX_LINES} lines

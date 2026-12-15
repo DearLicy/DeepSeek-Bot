@@ -130,7 +130,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   }, [isTop]);
   const save = async () => {
     if (!ready || savingRef.current || parent.state.botCreationPending) return;
-    const prior = !defaultsMode && !draft.preset && existingDeepSeekRole(draft.role, parent.state.bots);
+    const prior = !defaultsMode && !draft.preset && existingDeepSeekRole(draft.role, parent.state.bots, team?.me?.email);
     if (prior && prior.name.trim().toLowerCase() === draft.bot.name.trim().toLowerCase()) {
       setError("名册里已有“" + prior.name + "”。请直接打开已有角色，或为新助手选择另一个名字。");
       return;

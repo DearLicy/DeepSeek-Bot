@@ -6,7 +6,8 @@ import { memoryLabels, memoryScopes, type MemoryAction, type MemoryScope, type S
 import { journalMemoryWrite } from "../../memory-journal.ts";
 import { deleteMemoryDoc, hashMemoryText, MEMORY_INDEX, readMemoryDoc, threadNotesPath, writeMemoryDoc } from "../../memory-store.ts";
 import { redactSecretsInText } from "../../redact.ts";
-import { MEMORY_FILE_MAX_BYTES, loadMemory } from "../../workspace.ts";
+import { loadedThreadNotes } from "../../thread-notes.ts";
+import { MEMORY_FILE_MAX_BYTES, ensureWorkspace, loadMemory } from "../../workspace.ts";
 
 type NativeScope = "bot" | "thread";
 type Address = { botId: string; threadId: string };
@@ -28,7 +29,11 @@ export interface MemorySource {
 }
 
 const nativeNotes: NativeNotes = {
-  read: ({ botId, threadId }, scope) => readMemoryDoc(botId, scope === "bot" ? MEMORY_INDEX : threadNotesPath(threadId)),
+  read: ({ botId, threadId }, scope) => {
+    // 和上游写入入口一致，先创建初始索引。第一次保存也必须针对已展示内容校验版本。
+    if (scope === "bot") ensureWorkspace(botId, "zh-CN");
+    return readMemoryDoc(botId, scope === "bot" ? MEMORY_INDEX : threadNotesPath(threadId));
+  },
   activeBot: botId => loadMemory(botId)?.text ?? "",
   change: ({ botId, threadId }, scope, text, hash) => {
     if (scope === "bot") {
@@ -199,7 +204,7 @@ export class ScopedMemory {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       if (action === "save" || action === "erase") {
-        text = action === "erase" ? "" : redactSecretsInText(request.text, at.botId);
+        text = request.action === "save" ? redactSecretsInText(request.text, at.botId) : "";
         if (Buffer.byteLength(text, "utf8") > MEMORY_FILE_MAX_BYTES) throw new NotesUnavailable(413, "记忆内容过长，请缩短后保存。");
         if (scope === "bot" || scope === "thread") {
           this.native.change(at, scope, action === "erase" ? null : text, current.hash);
@@ -261,7 +266,8 @@ export class ScopedMemory {
         const current = this.state(scoped(at, scope, key));
         if (current.enabled) {
           enabled.add(scope);
-          const text = scope === "bot" && this.native.activeBot ? this.native.activeBot(botId) : current.doc.text;
+          const text = scope === "bot" && this.native.activeBot ? this.native.activeBot(botId) :
+            scope === "thread" ? loadedThreadNotes(current.doc.text).text : current.doc.text;
           items.push([scope, redactSecretsInText(text, botId)]);
         }
       } catch { /* 任一范围不可读时仅跳过该范围。 */ }

@@ -48,6 +48,14 @@ it("同名角色只复用可见名册中的现有助手", () => {
   expect(existingDeepSeekRole("inbox", [active])).toBeUndefined();
 });
 
+it("通用助手改名后仍沿用当前成员的已有身份，不会打开他人的同名会话", () => {
+  const other = { name: "DeepSeek", defaultBot: { person: "other@example.test" } } as Bot;
+  const own = { name: "小助手", defaultBot: { person: "owner@example.test" } } as Bot;
+  expect(existingDeepSeekRole("assistant", [other, own], "OWNER@example.test")).toBe(own);
+  expect(existingDeepSeekRole("assistant", [other], "owner@example.test")).toBeUndefined();
+  expect(existingDeepSeekRole("assistant", [other])).toBeUndefined();
+});
+
 it("只继承可用的官方或自定义会话模型，排除密钥、历史和不可用的 CLI", () => {
   const instance = { instanceId: selection.instanceId, driverKind: "openai-compat", snapshot: { state: "available" } } as InstanceInfo;
   const selected = {
@@ -55,6 +63,7 @@ it("只继承可用的官方或自定义会话模型，排除密钥、历史和�
     tasks: [{ threadId: "here", modelSelection: { ...selection, key: "fixture-only", other: "private" } }],
   } as unknown as Bot;
   expect(roleModel(selected, [instance])).toEqual(selection);
+  expect(roleModel(selected, [{ ...instance, access: "custom", snapshot: { state: "available", authenticated: false } }])).toEqual(selection);
   expect(roleModel(selected, [{ ...instance, driverKind: "claudeAgent" }])).toBeUndefined();
   expect(roleModel(selected, [{ ...instance, snapshot: { state: "unavailable" } }])).toBeUndefined();
   const official = { ...instance, instanceId: "deepseekOfficial", driverKind: "deepseekOfficial" };

@@ -106,22 +106,25 @@ export function ScopedMemoryFields({ bot, children, advanced = false }: {
   const path = "/api/work/bots/" + encodeURIComponent(bot.id) + "/threads/" + encodeURIComponent(bot.threadId) + "/memory";
   const [data, setData] = useState<ScopedNotes | null>(null);
   const [warning, warn] = useState("");
+  const [reload, setReload] = useState(0);
   const [link] = useState(() => relayLink());
   const active = useRef(true);
   const sequence = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reset = false) => {
+    if (!bot.threadId || !bot.id || bot.threadId.startsWith("new-chat-")) return;
     const id = ++sequence.current;
     try {
       if (link !== relayLink()) throw new Error();
       const value = await api<ScopedNotes>(path);
       if (active.current && id === sequence.current && link === relayLink() && Array.isArray(value?.scopes) && Array.isArray(value.channels)) {
         setData(value);
+        if (reset) setReload(previous => previous + 1);
         warn("");
       }
     } catch {
-      if (active.current && id === sequence.current) setData(null);
+      if (active.current && id === sequence.current) warn("暂时无法刷新记忆。");
     }
-  }, [path, link]);
+  }, [path, link, bot.id, bot.threadId]);
   useEffect(() => {
     active.current = true;
     void refresh();
@@ -151,9 +154,9 @@ export function ScopedMemoryFields({ bot, children, advanced = false }: {
   if (!data) return <>{children}</>;
   return <>
     {warning && <div role="alert" className="px-3.5 text-[13px] text-warning">
-      {warning}<button type="button" className={quiet} onClick={() => void refresh()}>重新载入</button>
+      {warning}<button type="button" className={quiet} onClick={() => void refresh(true)}>重新载入</button>
     </div>}
-    {data.scopes.map(row => <ScopeField key={row.scope} row={row} bot={bot} data={data} save={save} advanced={advanced} />)}
+    {data.scopes.map(row => <ScopeField key={row.scope + "-" + reload} row={row} bot={bot} data={data} save={save} advanced={advanced} />)}
     {!data.project && <p className="px-3.5 text-[12px] text-ink-tertiary">在此会话确认工作区后，可管理项目记忆。</p>}
   </>;
 }

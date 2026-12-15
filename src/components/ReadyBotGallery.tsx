@@ -8,6 +8,7 @@ import { READY_BOT_CATEGORIES, READY_BOTS, matchesReadyBot, readyBot, readyBotCo
 import { existingDeepSeekRole, isDeepSeekRole } from "@/lib/deepseek-roles";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openBot } from "@/state/thread-navigation";
+import { useTeamPeople } from "@/state/team-people";
 import { useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -35,10 +36,11 @@ export function ReadyBotGallery({ search, onDialog, onAdded }: {
   const store = useStoreRef();
   const bots = useStoreSelector(state => state.bots);
   const showThreads = useShowThreads();
+  const viewer = useTeamPeople()?.me?.email;
   const [adding, setAdding] = useState<string | null>(null);
   const open = (id: string | null) => {
     if (id !== null) {
-      const existing = existingDeepSeekRole(id, store.state().bots);
+      const existing = existingDeepSeekRole(id, store.state().bots, viewer);
       if (existing) {
         openBot(store.dispatch, existing, showThreads);
         onAdded(existing);
@@ -73,7 +75,7 @@ export function ReadyBotGallery({ search, onDialog, onAdded }: {
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
       {visible.map((bot) => {
         const copy = readyBotCopy(bot), partner = bot.partner ? readyBot(bot.partner) : undefined;
-        const existing = existingDeepSeekRole(bot.id, bots);
+        const existing = existingDeepSeekRole(bot.id, bots, viewer);
         return <article key={bot.id} data-ready-bot={bot.id} className="flex flex-col rounded-2xl border border-hairline/40 bg-card p-4">
         <div className="flex items-center gap-3">
           <MausAvatar color={bot.look.color} bodyId={bot.look.mascotBody} bodyColor={bot.look.mascotBodyColor} size={40} animated={false} label={bot.name} />
