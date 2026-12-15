@@ -19,6 +19,7 @@ const bridge = {
   open: vi.fn(async (_input: { viewId: string }) => true),
   layout: vi.fn(async (_input: { viewId: string; bounds: DesktopWorkspaceBounds | null }) => true),
   hide: vi.fn(async (_input: { viewId: string }) => true),
+  onLost: vi.fn((_callback: (viewId: string) => void) => vi.fn()),
 };
 const state = { confirmed: true, engine: "dsh", current: { engine: "dsh", phase: "running", sessionId: "same-session", model: "deepseek-flash" } };
 let root: Root;
@@ -126,4 +127,17 @@ it("拒绝显示登录错误的原文，重试时重新申请视图", async () =
   expect(bridge.open).toHaveBeenCalledTimes(2);
   expect(bridge.hide).toHaveBeenCalledTimes(1);
   expect(host.querySelector("[data-work-view=ready]")).not.toBeNull();
+});
+
+it("只在当前视图失效时提示重试，退出会话后取消监听", async () => {
+  await render();
+  await click("接管 DSH");
+  const [notify] = bridge.onLost.mock.calls[0]!;
+  const { viewId } = bridge.open.mock.calls[0]![0];
+  await act(async () => notify("previous"));
+  expect(host.querySelector("[data-work-view=ready]")).not.toBeNull();
+  await act(async () => notify(viewId));
+  expect(host.querySelector("[data-work-view=failed]")).not.toBeNull();
+  await click("隐藏 DSH");
+  expect(bridge.onLost.mock.results[0]!.value).toHaveBeenCalledTimes(1);
 });

@@ -12,7 +12,10 @@ const grant = { url: "http://127.0.0.1:9091/?token=private-token", sessionId: in
 function fixture(options = {}) {
   const f = { partitions: [], views: [], requests: [], logins: [], children: [] };
   f.win = Object.assign(new EventEmitter(), {
-    webContents: Object.assign(new EventEmitter(), { getZoomFactor: () => 1.25 }),
+    webContents: Object.assign(new EventEmitter(), {
+      getZoomFactor: () => 1.25, isDestroyed: () => false,
+      send: (channel, id) => { f.event = [channel, id]; },
+    }),
     getContentSize: () => [800, 640],
     contentView: {
       addChildView: (view) => f.children.push(view),
@@ -203,4 +206,17 @@ test("原生预加载仅绑定本机主页面的指定会话，中文设置与 D
     });
     assert.deepEqual(values, success ? { "dsh.locale": "zh", "dsh.sessions.current": JSON.stringify({ sessionId: input.sessionId }) } : {});
   }
+});
+
+test("原生界面进程退出只通知当前面板，正常隐藏不会触发失败提示", async () => {
+  const f = fixture();
+  assert.equal(await f.manager.open(input), true);
+  f.manager.hide(input);
+  assert.equal(f.event, undefined);
+  const next = { ...input, viewId: "view-2" };
+  assert.equal(await f.manager.open(next), true);
+  f.views[1].webContents.emit("render-process-gone");
+  assert.deepEqual(f.event, ["work-view:lost", next.viewId]);
+  assert.equal(f.children.length, 0);
+  assert.ok(f.partitions[1].cleared);
 });

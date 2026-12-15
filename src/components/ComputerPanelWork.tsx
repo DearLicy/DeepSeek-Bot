@@ -90,6 +90,7 @@ function NativeView({ bridge, botId, threadId, sessionId }: Target & { bridge: B
     const viewId = crypto.randomUUID();
     setPhase("opening");
     const failed = () => { if (live) setPhase("failed"); };
+    const detach = bridge.onLost?.((lost) => { if (lost === viewId) failed(); });
     void bridge.open({ viewId, botId, threadId, sessionId }).then((ok) => {
       if (live) setPhase(ok ? "ready" : "failed");
     }, failed);
@@ -103,6 +104,7 @@ function NativeView({ bridge, botId, threadId, sessionId }: Target & { bridge: B
     const stop = followBounds(element, layout);
     return () => {
       live = false;
+      detach?.();
       stop();
       place.current = () => {};
       void bridge.hide({ viewId }).catch(() => {});

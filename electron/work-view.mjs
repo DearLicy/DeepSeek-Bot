@@ -176,7 +176,13 @@ export function createWorkView({ owner, request, token, fromPartition, createVie
           navigateOnDragDrop: false,
         },
       });
-      guard(view.webContents, endpoint.origin, entry.lost);
+      guard(view.webContents, endpoint.origin, () => {
+        if (entry !== current) return;
+        if (entry.ready && live() && !entry.page.isDestroyed()) {
+          try { entry.page.send("work-view:lost", entry.viewId); } catch { /* 主窗口正在关闭 */ }
+        }
+        close(entry);
+      });
       view.setVisible(false);
       view.setBounds(entry.bounds ?? { x: 0, y: 0, width: 440, height: 600 });
       win.contentView.addChildView(view);

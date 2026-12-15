@@ -513,6 +513,7 @@ const __APP_VERSION__: string;
         open(input: { viewId: string; botId: string; threadId: string; sessionId: string }): Promise<boolean>;
         layout(input: { viewId: string; bounds: DesktopWorkspaceBounds | null }): Promise<boolean>;
         hide(input: { viewId: string }): Promise<boolean>;
+        onLost?(callback: (viewId: string) => void): () => void;
       };
       /** A bot's browser as a native view over its Browser panel (browserEngine.surface "pane"). The main process asks
        * the server which browser the bot's panel shows; the page never names one. */

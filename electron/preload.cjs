@@ -506,9 +506,15 @@ const bridge = {
   },
   // 仅在本机桌面服务上出现。地址、登录信息和原生会话的权限只在主进程中传递。
   workView: isLocalPage && !desktopRemoteClient && process.argv.includes("--omb-company-desktop=1") ? {
-    open: (input) => ipcRenderer.invoke("work-view:open", input),
+    open: (input) => navigator.userActivation?.isActive === true
+      ? ipcRenderer.invoke("work-view:open", input) : Promise.resolve(false),
     layout: (input) => ipcRenderer.invoke("work-view:layout", input),
     hide: (input) => ipcRenderer.invoke("work-view:hide", input),
+    onLost: (callback) => {
+      const listener = (_event, id) => callback(id);
+      ipcRenderer.on("work-view:lost", listener);
+      return () => ipcRenderer.removeListener("work-view:lost", listener);
+    },
   } : undefined,
   // This computer's page only: where a bot's Browser panel shows its native browser view.
   browserPane: {

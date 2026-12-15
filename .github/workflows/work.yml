@@ -15,7 +15,7 @@ env:
 jobs:
   work:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -73,15 +73,21 @@ jobs:
       - name: 验证真实 Codex、Claude Code 的模型接管、回复和续接
         if: matrix.mode == 'install'
         run: node migration/cli-smoke.mjs
-      - name: 构建并在 Chromium 验证原生工作模式、审批及结果
+      - name: 为真实工作验收构建原版客户端
         if: matrix.mode == 'install'
         env:
           NODE_OPTIONS: '--max-old-space-size=7168'
         run: |
           pnpm build
+      - name: 准备浏览器和简体中文字体
+        if: matrix.mode == 'install'
+        run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
           migration/node_modules/.bin/playwright install --with-deps chromium
-          node migration/work-browser.mjs
+      - name: 在 Chromium 验证原生工作模式、审批及结果
+        if: matrix.mode == 'install'
+        timeout-minutes: 8
+        run: timeout --signal=TERM --kill-after=10 420 node migration/work-browser.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() && matrix.mode == 'install' }}
         with:
@@ -95,6 +101,10 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=7168'
         run: |
           pnpm build:server
+      - name: 真实桌面接管、审批与文件回传
+        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        timeout-minutes: 7
+        run: |
           xvfb-run -a -s '-screen 0 1440x900x24' node electron/work-view-app.test.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() && matrix.mode == 'install' }}
