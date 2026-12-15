@@ -7606,6 +7606,11 @@ async function beginTurn(
   const instance = workChoice && selectedInstance ? workDriver.forTurn(selectedInstance, {
     engine: workChoice.engine, turnId: workTurnId, workspace: workChoice.workspace,
     target: currentWorkTarget(botId, threadId, workTurnId, turnSelection, workChoice.grant),
+    origin: () => {
+      const id = directRequestOwners.get(threadId)?.messageId;
+      const source = id ? store.activePath(threadId).find(line => line.id === id) : undefined;
+      return source ? { source, grant: workChoice.grant, approval: approvalModeForTurn(bot, false, threadId) } : undefined;
+    },
     claimDelegation: () => workSettings.claimDelegation(botId, threadId, workChoice.grant),
   }) : selectedInstance;
   if (!instance) {
@@ -14772,6 +14777,25 @@ for (const row of chatFollowups()) {
   }
   settleChatFollowups([row.id], null);
 }
+// 工作引擎属于此前的宿主进程。先核对原工作请求，再允许队列进入该线程。
+const workRecovery = workDriver.recover({
+  store,
+  authorize(row) {
+    const { botId, threadId, turnId, workspace, engine, instanceId, model } = row;
+    const task = store.taskByThread(botId, threadId), bot = store.projectBotForTask(botId, threadId);
+    if (!task || task.archivedAt !== undefined || !bot || bot.approvalGrant || threadBusy(botId, threadId) ||
+        store.botByThread(threadId)?.id !== botId || cloudGuestDriven(threadId) || botApiThread(threadId) ||
+        bot.modelSelection.instanceId !== instanceId || bot.modelSelection.model !== model) return;
+    const provider = registry.get(instanceId);
+    if (!provider?.enabled || policyModelRefusal(provider)) return;
+    const settings = workSettings.read(botId, threadId, "");
+    const grant = workSettings.revision(botId, threadId);
+    if (!grant || grant === "expired" || !settings.confirmed || settings.workspace !== workspace || settings.engine !== engine) return;
+    const target = workModels.target(bot.modelSelection, { botId, threadId, turnId }, () => workSettings.revision(botId, threadId) === grant);
+    return { target, grant, approval: approvalModeForTurn(bot, false, threadId) };
+  },
+});
+if (workRecovery.errors) console.warn("部分工作会话未能核对，未重复执行任务。");
 restoreSteeredMessages();
 restoreChannelMessages();
 
@@ -14830,7 +14854,7 @@ function noteTurnsCutByShutdown(): void {
   const cut = (threadId: string) => !coordinator.continuesAfterRestart(threadId) && !runtimeHoldsRoot(threadId);
   for (const bot of store.bots) {
     for (const task of store.tasks(bot.id)) {
-      if (threadBusy(bot.id, task.threadId) && cut(task.threadId)) {
+      if (threadBusy(bot.id, task.threadId) && cut(task.threadId) && !workDriver.tracks(bot.id, task.threadId)) {
         store.appendMessage(task.threadId, { role: "bot", kind: "activity", tool: failedNoticeTool("chat.notice.restartInterrupted") });
       }
     }

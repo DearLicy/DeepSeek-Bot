@@ -23,6 +23,12 @@ export type WorkSession = WorkBinding & {
   replySeq: number;
   phase: WorkPhase;
 };
+export type WorkReceipt = {
+  messageId: string;
+  proof: string;
+  stopping: number;
+  outcome: "completed" | "failed" | "cancelled" | null;
+};
 
 export function workDigest(parts: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -68,6 +74,10 @@ export class WorkSessions {
         UNIQUE(hostId,botId,threadId,turnId)
       );
       CREATE INDEX IF NOT EXISTS latest_turn ON turns(hostId,botId,threadId,ordinal DESC);
+      CREATE TABLE IF NOT EXISTS work_receipts (
+        requestId TEXT PRIMARY KEY, messageId TEXT NOT NULL, proof TEXT NOT NULL,
+        stopping INTEGER NOT NULL DEFAULT 0, outcome TEXT CHECK (outcome IN ('completed','failed','cancelled'))
+      );
     `);
     db.prepare("INSERT OR IGNORE INTO host VALUES (1,?)").run(randomUUID());
     this.hostId = db.prepare("SELECT id FROM host WHERE singleton=1").get()!.id as string;
@@ -76,6 +86,36 @@ export class WorkSessions {
   current(botId: string, threadId: string): WorkSession | undefined {
     return this.db.prepare(`SELECT ${columns} FROM turns WHERE hostId=? AND botId=? AND threadId=?
       ORDER BY ordinal DESC LIMIT 1`).get(this.hostId, botId, threadId) as WorkSession | undefined;
+  }
+
+  // 只核对每个线程最后一次提交。正常结束的回执会在原会话接收终态后删除。
+  pending(): WorkSession[] {
+    return this.db.prepare(`SELECT ${columns} FROM turns AS t WHERE hostId=?
+       AND (phase IN ('preparing','submitted','accepted','running') OR requestId IN (SELECT requestId FROM work_receipts))
+       AND NOT EXISTS (SELECT 1 FROM turns AS newer WHERE newer.hostId=t.hostId
+         AND newer.botId=t.botId AND newer.threadId=t.threadId AND newer.ordinal>t.ordinal)`)
+      .all(this.hostId) as WorkSession[];
+  }
+
+  record(requestId: string, messageId: string, proof: string): void {
+    this.db.prepare("INSERT INTO work_receipts(requestId,messageId,proof) VALUES(?,?,?)").run(requestId, messageId, proof);
+  }
+
+  receipt(requestId: string): WorkReceipt | undefined {
+    return this.db.prepare("SELECT messageId,proof,stopping,outcome FROM work_receipts WHERE requestId=?")
+      .get(requestId) as WorkReceipt | undefined;
+  }
+
+  stopping(requestId: string, value: boolean): void {
+    this.db.prepare("UPDATE work_receipts SET stopping=? WHERE requestId=?").run(Number(value), requestId);
+  }
+
+  confirm(requestId: string, outcome: NonNullable<WorkReceipt["outcome"]>): void {
+    this.db.prepare("UPDATE work_receipts SET outcome=? WHERE requestId=? AND outcome IS NULL").run(outcome, requestId);
+  }
+
+  acknowledge(requestId: string): void {
+    this.db.prepare("DELETE FROM work_receipts WHERE requestId=?").run(requestId);
   }
 
   // 唯一允许调用 prompt 的是首次插入记录的调用方。重连即使发生在发送与收到回执之间，也只能读取。
@@ -101,6 +141,7 @@ export class WorkSessions {
       // 已有现场仍在时，由宿主的运行表阻止并发。重启后显式提交的新一轮可续用同一原生会话。
       const resume = !reset && previous && previous.engine === engine && previous.workspace === workspace &&
         previous.instanceId === instanceId && previous.model === model && previous.sessionId ? previous : undefined;
+      if (previous) this.acknowledge(previous.requestId);
       const row: WorkSession = {
         ...binding, hostId: this.hostId, workspaceId: resume?.workspaceId ?? null, sessionId: resume?.sessionId ?? null,
         requestId: randomUUID(), seq: resume?.seq ?? 0, replySeq: 0, phase: "preparing",

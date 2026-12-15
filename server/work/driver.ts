@@ -12,6 +12,7 @@ import type { DshEvent, DshHost, DshStatus } from "./dsh/types.ts";
 import { startModelGateway, type ModelGateway, type WorkModelTarget } from "./gateway/index.ts";
 import { readDelegationProgress, type DelegationPlan } from "./delegation/ledger.ts";
 import type { ManagedEngine } from "./installer.ts";
+import { recoverWork, workProof, type WorkOrigin, type WorkRecoveryHost } from "./recovery.ts";
 import {
   workDigest, workDirectory, workFinished, WorkSessions, type WorkEngine, type WorkSession,
 } from "./sessions.ts";
@@ -34,8 +35,9 @@ export type WorkTurnOptions = {
   turnId: string;
   target: WorkModelTarget;
   workspace?: string;
-  /** 宿主重启后只读取已登记的 DSH 轮次，不依赖或重新构造原文。 */
+  /** 已授权的连接只跟踪现有请求。宿主启动单独执行离线核对，不会走此入口。 */
   reconnect?: boolean;
+  origin?: () => WorkOrigin | undefined;
   claimDelegation?: () => DelegationPlan | undefined;
 };
 type Body<T = RuntimeEvent> = T extends RuntimeEvent
@@ -196,6 +198,21 @@ export function createWorkDriver(options: WorkDriverOptions) {
       if (!fresh && (workFinished(row.phase) || engine !== "dsh" || !row.sessionId || row.phase === "preparing")) {
         throw new Error("该工作请求已记录，不会重复提交。");
       }
+      const existing = !fresh && sessions.receipt(row.requestId);
+      if (!fresh && selection.origin && !existing) throw new Error("缺少原工作授权，不能自动接管旧请求。");
+      if (existing) {
+        const origin = selection.origin?.();
+        if (existing.stopping || !origin || origin.source.requestCancelled || origin.source.requestPending !== true ||
+            workProof(row, origin, target) !== existing.proof) throw new Error("原工作授权已失效，无法重新接管。");
+      }
+      const remember = () => {
+        const origin = selection.origin?.();
+        if (!origin) return;
+        const proof = workProof(row, origin, target);
+        if (proof && !origin.source.requestCancelled && origin.source.requestPending === true) {
+          sessions.record(row.requestId, origin.source.id, proof);
+        }
+      };
 
       let stopped = false, disposed = false;
       let host: DshHost | undefined, gate: ModelGateway | undefined, cli: ProviderInstance | undefined;
@@ -241,6 +258,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
         sessions.save(row, { phase });
         void release();
         emit(body ?? { type: "turn.completed", ok: phase === "completed", stopReason: phase === "cancelled" ? "interrupted" : null });
+        sessions.acknowledge(row.requestId);
       };
       const revoked = () => {
         if (done()) return;
@@ -273,6 +291,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
       const interrupt = async () => {
         if (done() || stopped) return;
         stopped = true;
+        sessions.stopping(row.requestId, true);
         if (cli) return cli.adapter.interruptTurn(threadId);
         if (!host || !row.sessionId || row.phase === "preparing") return;
         try {
@@ -281,10 +300,12 @@ export function createWorkDriver(options: WorkDriverOptions) {
             await host.cancel(row.sessionId);
           } else if (!done() && status.outcomeRequestId !== row.requestId) {
             stopped = false;
+            sessions.stopping(row.requestId, false);
             emit({ type: "runtime.notice", message: "此请求当前未执行，已保留原生队列。" });
           }
         } catch {
           stopped = false;
+          if (!done()) sessions.stopping(row.requestId, false);
           throw new Error("无法确认当前执行的工作，未停止其他任务。");
         }
       };
@@ -430,6 +451,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
           }
           if (state.cursor > row.seq) sessions.save(row, { seq: state.cursor });
           if (state.activeRequestId === row.requestId && row.phase !== "running") sessions.save(row, { phase: "running" });
+          if (result) sessions.confirm(row.requestId, result);
           syncCards(state);
           syncChildren();
           if (result) {
@@ -502,6 +524,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
             }
             const sessionId = row.sessionId!;
             if (stopped || done() || row.workspaceId !== profile.workspaceId) throw new Error("工作会话不可用。");
+            if (fresh) remember();
             emit({ type: "session.started", sessionId: null, model: target.model });
             emit({ type: "turn.started" });
             if (fresh) {
@@ -531,6 +554,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
             unsubscribe = cli.adapter.onEvent(cliEvent);
             gate.signal.addEventListener("abort", revoked, { once: true });
             sessions.save(row, { workspaceId: workDigest([row.hostId, workspace]), phase: "submitted" });
+            remember();
             await cli.adapter.sendTurn({ ...input, cwd: workspace, model: gate.model, startupRecovery: false, engineAdmission: undefined,
               resumeCursor: row.sessionId ?? undefined, sessionReset: !row.sessionId });
             if (!done() && row.phase === "submitted") sessions.save(row, { phase: "accepted" });
@@ -587,5 +611,13 @@ export function createWorkDriver(options: WorkDriverOptions) {
     if (!state || state.requestId !== row.requestId || state.sessionId !== row.sessionId) return;
     return { phase: state.phase, concurrency: state.concurrency, tasks: state.tasks };
   }
-  return { forTurn, loginUrl, current: (botId: string, threadId: string) => sessions.current(botId, threadId), progress, close };
+  function recover(host: WorkRecoveryHost) {
+    if (closed || active.size || profiles.size || opening.size) return { checked: 0, errors: 0 };
+    return recoverWork(sessions, host);
+  }
+  function tracks(botId: string, threadId: string) {
+    const run = active.get(threadKey(botId, threadId));
+    return !!run && !!sessions.receipt(run.row.requestId);
+  }
+  return { forTurn, loginUrl, current: (botId: string, threadId: string) => sessions.current(botId, threadId), progress, recover, tracks, close };
 }
