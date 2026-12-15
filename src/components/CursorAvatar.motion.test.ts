@@ -144,7 +144,7 @@ describe("loops", () => {
 });
 
 describe("CursorAvatar at rest and under the pointer", () => {
-  it.each([24, 36, 60, 86])("writes nothing at rest at %i px", (size) => {
+  it.each([24, 36, 48, 60])("小头像空闲时不写入任何属性，尺寸 %i 像素", (size) => {
     render([{ state: "idle", size }, { state: "happy", size, animated: false }]);
     run(500);
     const changes = watch();
@@ -152,6 +152,57 @@ describe("CursorAvatar at rest and under the pointer", () => {
     expect(changes.attributes()).toEqual([]);
     changes.stop();
     expect(mascotClock().pending()).toBe(0);
+  });
+
+  it("大头像自然呼吸，禁用动画后完全静止", () => {
+    render([{ state: "idle", size: 86 }, { state: "idle", size: 86, animated: false }]);
+    run(500);
+    const [live, still] = svgs();
+    const chest = (svg: SVGSVGElement) => svg.querySelector("[data-companion-chest]")!;
+    const changes = watch();
+    run(1000);
+    const touched = (svg: SVGSVGElement) => changes.attributes().some((entry) => entry.target === chest(svg));
+    expect(touched(live)).toBe(true);
+    expect(touched(still)).toBe(false);
+    expect(mascotClock().pending()).toBe(1);
+    changes.stop();
+  });
+
+  it("工作时双手交替动作，头部点动，切换到休息状态后停止更新", () => {
+    render([{ state: "working", size: 96 }]);
+    run(200);
+    const figure = svgs()[0];
+    const parts = [...figure.querySelectorAll("[data-companion-head], [data-companion-hand]")];
+    expect(parts).toHaveLength(3);
+    const changes = watch();
+    run(1100);
+    for (const part of parts) {
+      expect(changes.attributes().some((entry) => entry.target === part && entry.attributeName === "transform")).toBe(true);
+    }
+    changes.stop();
+    render([{ state: "idle", size: 96, animated: false }]);
+    run(2000);
+    expect(mascotClock().pending()).toBe(0);
+  });
+
+  it("欢迎页无需先碰到头像，目光和头部就能跟随鼠标", () => {
+    act(() => root.render(createElement("div", { "data-chat-welcome": "" },
+      createElement(MausAvatar, { state: "idle", size: 64, color: "green", material: "matte" }))));
+    run(100);
+    const svg = svgs()[0]!;
+    placeAt(svg, 64);
+    const dock = host.querySelector("[data-chat-welcome]")!;
+    const shift = svg.querySelector("g[clip-path] > g > g")!;
+    const head = svg.querySelector("[data-companion-head]")!;
+    for (const x of [340, -60]) {
+      act(() => { dock.dispatchEvent(pointer("pointermove", x, 132)); });
+      run(550);
+      const side = Math.sign(x - 132);
+      const gaze = /translate\(([-\d.]+)/.exec(shift.getAttribute("transform") ?? "");
+      const turn = /rotate\(([-\d.]+)/.exec(head.getAttribute("transform") ?? "");
+      expect(Math.sign(Number(gaze?.[1]))).toBe(side);
+      expect(Math.sign(Number(turn?.[1]))).toBe(side);
+    }
   });
 
   it("follows the pointer within its neighbourhood, blinks, then settles and drops its listener", () => {

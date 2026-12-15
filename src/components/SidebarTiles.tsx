@@ -91,7 +91,7 @@ export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, dr
           size={60}
           motion={(beat && mascotMotion?.kind) || "none"}
           motionKey={mascotMotion?.nonce ?? 0}
-          animated={beat || working || noticing}
+          animated={beat || working || noticing || (primary && selected)}
         />
         {primary && bot.chiefOfStaff && (
           <span data-testid="chief-badge" className={cn("absolute -bottom-px -right-px flex size-4 items-center justify-center rounded-full bg-[#E8993A] text-white", RING)}>

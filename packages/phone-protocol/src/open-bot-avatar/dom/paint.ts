@@ -161,7 +161,7 @@ const isMark = (shape: FrameShape) => shape.key.startsWith('mark-');
  * canvas color. A `fluffy` body falls back to flat where fluffy can't be drawn. MausBot: returns
  * whether the frame shows the material asked for, false when it painted nothing or fell back to flat.
  */
-export function paintCanvas(surface: CanvasSurface, frame: AvatarFrame, size: number, fill = frame.color, ink = frame.ink, material: AvatarMaterial = 'flat'): boolean {
+export function paintCanvas(surface: CanvasSurface, frame: AvatarFrame, size: number, fill = frame.color, ink = frame.ink, material: AvatarMaterial = 'flat', gradient?: readonly [string, string, string]): boolean {
   const { canvas, ctx } = surface;
   if (!ctx || size <= 0) return false;
   const dpr = window.devicePixelRatio || 1;
@@ -201,11 +201,18 @@ export function paintCanvas(surface: CanvasSurface, frame: AvatarFrame, size: nu
 
   // The whole body and its eyes as one image, unless it has shrunk away into a mark.
   const { view, scale: bodyScale, eyes } = frame.surface;
-  const coat = volume && bodyScale > 0.001 ? renderFluffy(volume(), view, { color: fill, ink, eyes, finish: finish ?? undefined }, scale) : null;
+  const coat = volume && bodyScale > 0.001 ? renderFluffy(volume(), view, { color: fill, gradient, ink, eyes, finish: finish ?? undefined }, scale) : null;
+  // 共用同一组局部坐标，切片和三维材质在退回平面绘制时仍有相同的配色。
+  let bodyPaint: string | CanvasGradient = fill;
+  if (gradient && !coat) {
+    const paint = ctx.createLinearGradient(20, 20, 80, 80);
+    gradient.forEach((stop, index) => paint.addColorStop(index / 2, stop));
+    bodyPaint = paint;
+  }
   let coatPainted = false;
   ctx.lineCap = 'round';
   ctx.strokeStyle = ink;
-  ctx.fillStyle = fill;
+  ctx.fillStyle = bodyPaint;
   // Shapes run in the thousands per second across a page: one setTransform each beats save/restore.
   for (let i = 0; i < frame.shapes.length; i++) {
     const shape = frame.shapes[i], m = matrices[i];
@@ -229,14 +236,14 @@ export function paintCanvas(surface: CanvasSurface, frame: AvatarFrame, size: nu
       if (coat && shape.key !== 'mouth') continue;
       ctx.fillStyle = ink;
       paintEye(ctx, shape.mark);
-      ctx.fillStyle = fill;
+      ctx.fillStyle = bodyPaint;
     } else {
       const g = shape.gradient;
       const paint = ctx.createLinearGradient(g.x1, g.y1, g.x2, g.y2);
       g.stops.forEach((c, i) => paint.addColorStop(i / (g.stops.length - 1), c));
       ctx.fillStyle = paint;
       ctx.fill(new Path2D(shape.d));
-      ctx.fillStyle = fill;
+      ctx.fillStyle = bodyPaint;
     }
   }
   // A body shrunk into a mark, or one with no surface to coat, shows no coat as asked.

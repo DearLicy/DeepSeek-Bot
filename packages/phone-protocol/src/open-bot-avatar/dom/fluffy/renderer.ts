@@ -22,6 +22,7 @@ export type FluffyFinish = keyof typeof FINISH;
 export interface FluffyLook {
   /** Body color, any CSS color. */
   color: string;
+  gradient?: readonly [string, string, string];
   /** Eye color, any CSS color. */
   ink: string;
   /** Up to two eyes, left first. */
@@ -200,7 +201,8 @@ function createRenderer(onContextRestored: () => void): Renderer | null {
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const u = {
     view: uniform('view'), pivot: uniform('pivot'), extent: uniform('extent'), radius: uniform('radius'),
-    shell: uniform('shell'), strandWidth: uniform('strandWidth'), pass: uniform('pass'), finish: uniform('finish'), color: uniform('color'), ink: uniform('ink'),
+    shell: uniform('shell'), strandWidth: uniform('strandWidth'), pass: uniform('pass'), finish: uniform('finish'), color: uniform('solidColor'), ink: uniform('ink'),
+    gradient: uniform('hasGradient'),
     eyeRegion: uniform('eyeRegion[0]'), eyeSize: uniform('eyeSize[0]'),
   };
   gl.enable(gl.DEPTH_TEST);
@@ -228,7 +230,7 @@ function createRenderer(onContextRestored: () => void): Renderer | null {
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.generateMipmap(gl.TEXTURE_3D);
   texture(3, 'dyeRamp', gl.TEXTURE_2D);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, DYE_RAMP_SIZE, 1);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, DYE_RAMP_SIZE, 3);
   clampLinear();
   // Last, so its unit stays active: the eyes' tiles sit side by side, and change the most.
   texture(1, 'eyeField', gl.TEXTURE_2D);
@@ -336,6 +338,7 @@ function createRenderer(onContextRestored: () => void): Renderer | null {
     regions: new Float32Array(8), contours: ['', ''],
   };
   let dye = '';
+  let gradient: FluffyLook['gradient'];
 
   return (shape, view, look, scale) => {
     if (gl.isContextLost()) return null;
@@ -365,7 +368,7 @@ function createRenderer(onContextRestored: () => void): Renderer | null {
       ? Math.abs(view.cY - shown.view.cY) + Math.abs(view.sY - shown.view.sY) + Math.abs(view.sP - shown.view.sP) + Math.abs(view.cP - shown.view.cP)
       : Infinity;
     if (
-      shown.geometry === geometry && shown.pixels === pixels && shown.color === look.color && shown.ink === look.ink && shown.finish === finish &&
+      shown.geometry === geometry && shown.pixels === pixels && shown.color === look.color && gradient === look.gradient && shown.ink === look.ink && shown.finish === finish &&
       contours.every((key, slot) => key === shown.contours[slot]) && regions.every((value, i) => value === shown.regions[i]) &&
       turn < SAME_VIEW / (radius * scale)
     ) {
@@ -390,11 +393,18 @@ function createRenderer(onContextRestored: () => void): Renderer | null {
 
     const [r, g, b] = readColor(look.color);
     gl.uniform3f(u.color, r / 255, g / 255, b / 255);
-    if (dye !== look.color) {
+    if (dye !== look.color || gradient !== look.gradient) {
+      // 三行分别存放各色在不同光照下的颜色。纯色只读写中间行。
+      gl.uniform1i(u.gradient, look.gradient ? 1 : 0);
       gl.activeTexture(gl.TEXTURE3);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, DYE_RAMP_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, dyeRamp([r, g, b]));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 1, DYE_RAMP_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, dyeRamp([r, g, b]));
+      if (look.gradient) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, DYE_RAMP_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, dyeRamp(readColor(look.gradient[0])));
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 2, DYE_RAMP_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, dyeRamp(readColor(look.gradient[2])));
+      }
       gl.activeTexture(gl.TEXTURE1);
       dye = look.color;
+      gradient = look.gradient;
     }
     const [inkR, inkG, inkB] = readColor(look.ink);
     gl.uniform3f(u.ink, inkR / 255, inkG / 255, inkB / 255);

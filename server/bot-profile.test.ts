@@ -153,9 +153,9 @@ describe("mascotBodyColor", () => {
     }
   });
 
-  it.each(["red", "#fff", "#12ab9f0", "12ab9f", "url(#x)", "", 1, {}])("rejects %j", (mascotBodyColor) => {
+  it.each(["red", "#fff", "#12ab9f0", "12ab9f", "url(#x)", "gradient-unknown", "gradient-aurora;url(#x)", "linear-gradient(red, blue)", "", 1, {}])("拒绝无效的头像颜色 %j", (mascotBodyColor) => {
     expect(parseBotProfilePatch({ mascotBodyColor } as never, true)).toEqual({
-      ok: false, error: "mascotBodyColor must be a #rrggbb hex colour or null",
+      ok: false, error: "头像颜色只能是 #rrggbb 格式的纯色、内置渐变编号或空值",
     });
   });
 });

@@ -138,7 +138,7 @@ export function parseBotProfilePatch(input: BotProfilePatchInput, strict = false
       return { ok: false, error: "mascotFaceColor must be white, black, or null" };
     }
     if (issue?.path[0] === "mascotBodyColor") {
-      return { ok: false, error: "mascotBodyColor must be a #rrggbb hex colour or null" };
+      return { ok: false, error: "头像颜色只能是 #rrggbb 格式的纯色、内置渐变编号或空值" };
     }
     if (issue?.path[0] === "mascotMaterial") {
       return { ok: false, error: `mascotMaterial must be ${MASCOT_MATERIALS.join(", ")}, or null` };

@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { StoreProvider, type Bot } from "@/state/store";
+import { MASCOT_GRADIENTS } from "@/lib/mascot";
+import { MASCOT_GRADIENT_IDS } from "../../shared/bot-avatar";
 import { MASCOT_BODY_IDS, MASCOT_BODIES } from "../../shared/mascot-bodies";
 import { CARVED_BODIES, DIWALI_BODY_IDS, HALLOWEEN_BODY_IDS } from "../../shared/carved-bodies";
 import { BotProfileAvatarCard } from "./BotProfileAvatarCard";
@@ -39,6 +41,18 @@ function renderCard(bot: Bot) {
 }
 
 describe("BotProfileAvatarCard body picker", () => {
+  it("新建与编辑共用的头像卡展示所有渐变，选中的渐变不占用自定义颜色选择器", () => {
+    const markup = renderCard(makeBot({ mascotBodyColor: "gradient-aurora" }));
+    for (const id of MASCOT_GRADIENT_IDS) {
+      expect(markup).toContain(`data-avatar-gradient="${id}"`);
+      expect(markup).toContain(`aria-label="${MASCOT_GRADIENTS[id].name}渐变"`);
+    }
+    expect(markup).toMatch(/data-avatar-gradient="gradient-aurora"[^>]*aria-pressed="true"/);
+    expect(markup).toMatch(/data-avatar-body-color[^>]*aria-pressed="false"/);
+    expect(markup).toMatch(/type="color"[^>]*value="#2993ff"/);
+    expect(markup).not.toContain('value="gradient-aurora"');
+  });
+
   it("renders one option per body catalog entry, labeled by name", () => {
     const markup = renderCard(makeBot());
 

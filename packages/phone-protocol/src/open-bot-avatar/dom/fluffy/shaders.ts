@@ -55,7 +55,7 @@ float socketDistance(vec3 p, vec3 normal, out vec2 uv, out vec3 local) {
 
 // MausBot: the body with no pile. `d` is the distance to the nearer eye's contour.
 const bareSurface = `
-vec3 bareSurface(vec3 n, vec3 light, float d) {
+vec3 bareSurface(vec3 n, vec3 light, float d, vec3 color) {
   float lambert = dot(n, light);
   float socket = 1. - smoothstep(-.1, 1.7, d);
   if (finish == ${FINISH.matte}) {
@@ -202,7 +202,8 @@ precision highp int;
 uniform sampler2D pile;
 uniform sampler2D dyeRamp;
 uniform highp sampler3D brushedPile;
-uniform vec3 color, ink;
+uniform vec3 solidColor, ink;
+uniform bool hasGradient;
 uniform mat3 view;
 uniform int pass, finish;
 uniform float shell;
@@ -307,7 +308,9 @@ void main() {
   // above the nominal exposure of the dye.
   float backing = diffuseLevel * pileFill;
   float exposure = backing * backing * (.72 - .12 * ${float(PILE.form)} + (.39 + .16 * ${float(PILE.form)}) * wrap) + 1.45 * fiberLight * pileFill;
-  vec4 ramp = texture(dyeRamp, vec2(exposure / ${float(DYE_RAMP_RANGE)}, .5));
+  float row = hasGradient ? clamp(.5 + (P.x + P.y - 100.) / 180., 1. / 6., 5. / 6.) : .5;
+  vec3 color = hasGradient ? texture(dyeRamp, vec2(1. / ${float(DYE_RAMP_RANGE)}, row)).rgb : solidColor;
+  vec4 ramp = texture(dyeRamp, vec2(exposure / ${float(DYE_RAMP_RANGE)}, row));
   vec3 base = ramp.rgb;
   if (ramp.a > 0.) {
     // On yellow, the dyed roots and the light scattered by the tips can have the same lightness
@@ -320,7 +323,7 @@ void main() {
     base = mix(base, (dye + scatter) * brightness * pileFill, ramp.a);
   }
 
-  if (finish != ${FINISH.fluffy}) base = bareSurface(n, light, d);
+  if (finish != ${FINISH.fluffy}) base = bareSurface(n, light, d, color);
 
   if (pass == BODY && d < 3.7) {
     // The eye: a glossy bead in the socket.

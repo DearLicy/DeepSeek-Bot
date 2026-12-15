@@ -3,6 +3,7 @@ import React, { useEffect, useId, useMemo, useRef } from 'react'
 
 import { MASCOT_BODIES } from "../../shared/mascot-bodies"
 import { GLYPH_BANG, GLYPH_MESSAGE, GLYPH_QUERY } from "./mascot-glyphs"
+import { CompanionAvatar, companionAnchor, companionEyes, companionHead, companionMouths, type CompanionHandle } from "./mascot-companion"
 import { mascotLabel } from "@/lib/mascot-names"
 import {
   EXPRESSIONS,
@@ -571,6 +572,8 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
     },
     ref
   ) {
+    const companion = !picture && (silhouette === DEFAULT_SILHOUETTE || silhouette === MASCOT_BODIES.cursor)
+    const partner = useRef<CompanionHandle>(null)
     const reactId = useId()
     const uid = useMemo(() => 'mascot' + reactId.replace(/[^a-zA-Z0-9]/g, ''), [reactId])
     const svg = useRef<SVGSVGElement | null>(null)
@@ -587,19 +590,19 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
     const wake = () => ticket.current?.wake(nextFrameAt(performance.now(), frameFloorMs(engine.current.props.sizePx, engine.current.hovered)))
 
     const reduced = usePrefersReducedMotion()
-    const motionStrength = motion ?? (reduced ? 0 : 1)
+    const motionStrength = reduced ? 0 : motion ?? 1
     const paint = `url(#${uid}-grad)`
     const sizePx = typeof size === 'number' ? size : 160
     const props = {
       state, expression, gaze, glance, turn, flip, spring, eyeScale, resting, reduced, lookAround,
-      motionStrength, effects, glyphs, autoBlink, paint, sizePx, compact: sizePx <= COMPACT_MASCOT_PX,
+      motionStrength, effects, glyphs, autoBlink, autoExpression, paint, sizePx, companion, compact: sizePx <= COMPACT_MASCOT_PX,
     }
 
     const engine = useRef({
-      current: clone(EXPRESSIONS[0]),
-      target: EXPRESSIONS[0],
-      currentMouth: MOUTHS[0].slice(),
-      targetMouth: MOUTHS[0],
+      current: clone(companion ? companionEyes[0] : EXPRESSIONS[0]),
+      target: companion ? companionEyes[0] : EXPRESSIONS[0],
+      currentMouth: (companion ? companionMouths[0] : MOUTHS[0]).slice(),
+      targetMouth: companion ? companionMouths[0] : MOUTHS[0],
       currentGaze: [...GAZE[0]],
       targetGaze: [...GAZE[0]],
       expression: 0,
@@ -609,6 +612,7 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
       drawn: false,
       blinkStart: noTimestamp(),
       nextBlinkAt: noTimestamp(),
+      nextExpressionAt: noTimestamp(),
       spinStart: noTimestamp(),
       spinDuration: 900,
       last: 0,
@@ -628,23 +632,24 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
     })
     engine.current.props = props
 
-    const selectExpression = (index: number) => {
+    const selectExpression = (index: number, notify = true) => {
       const e = engine.current
       const i = ((index % EXPRESSION_COUNT) + EXPRESSION_COUNT) % EXPRESSION_COUNT
-      if (i === e.expression && e.morph >= 1) return
+      const eyes = e.props.companion ? companionEyes[i] : EXPRESSIONS[i]
+      if (eyes === e.target && e.morph >= 1) return
       const from = { rings: displayed(e), mouth: displayedMouth(e), gaze: displayedGaze(e) }
       e.current = from.rings
       e.currentMouth = from.mouth
       e.currentGaze = from.gaze
-      e.target = EXPRESSIONS[i]
-      e.targetMouth = MOUTHS[i]
+      e.target = eyes
+      e.targetMouth = e.props.companion ? companionMouths[i] : MOUTHS[i]
       e.targetGaze = GAZE[i]
       e.travel = faceTravelUnits(from, { rings: e.target, mouth: e.targetMouth, gaze: e.targetGaze })
       e.expression = i
       e.morph = e.drawn ? 0 : 1
       e.velocity = 0
       e.last = performance.now()
-      wake()
+      if (notify) wake()
     }
 
     React.useImperativeHandle(
@@ -667,29 +672,11 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
     )
 
     useEffect(() => {
+      engine.current.nextExpressionAt = null
       selectExpression(expression ?? POOLS[state][0])
-    }, [state, expression])
+    }, [state, expression, companion])
 
-    useEffect(() => {
-      if (!autoExpression || expression !== undefined || resting || reduced) return
-      let timer: ReturnType<typeof setTimeout>
-      const tick = () => {
-        timer = setTimeout(() => {
-          const pool = POOLS[state]
-          const alternatives = pool.filter(x => x !== engine.current.expression)
-          selectExpression(
-            alternatives.length
-              ? alternatives[Math.floor(Math.random() * alternatives.length)]
-              : pool[0]
-          )
-          tick()
-        }, between(EXPR_CADENCE[state]))
-      }
-      tick()
-      return () => clearTimeout(timer)
-    }, [state, autoExpression, expression, resting, reduced])
-
-    useEffect(() => { engine.current.faceStale = true; wake() }, [state, expression, gaze?.x, gaze?.y, turn, eyeScale, lookAround, resting, reduced, motionStrength, effects, glyphs, paint, showMouth, size, autoBlink])
+    useEffect(() => { engine.current.faceStale = true; wake() }, [state, expression, gaze?.x, gaze?.y, turn, eyeScale, lookAround, resting, reduced, motionStrength, effects, glyphs, paint, showMouth, size, autoBlink, autoExpression, companion, eyeColor])
     useEffect(() => {
       const e = engine.current
       if (e.hovered) return
@@ -702,7 +689,8 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
       const el = svg.current
       if (!pointerGaze || reduced || !el) return
       const doc = el.ownerDocument
-      const scope = el.parentElement?.closest(HOVER_SCOPE) ?? el
+      const welcome = companion && sizePx >= 64 && !resting ? el.closest("[data-chat-welcome]") : null
+      const scope = welcome ?? el.parentElement?.closest(HOVER_SCOPE) ?? el
       let inside = false
       let following = false
       const stop = () => {
@@ -745,14 +733,19 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
         inside = false
         if (following) follow(event)
       }
+      const enterOnMove = (event: Event) => {
+        if (!following) enter(event as PointerEvent)
+      }
+      welcome?.addEventListener('pointermove', enterOnMove, { passive: true })
       scope.addEventListener('pointerenter', enter as EventListener)
       scope.addEventListener('pointerleave', leave as EventListener)
       return () => {
+        welcome?.removeEventListener('pointermove', enterOnMove)
         scope.removeEventListener('pointerenter', enter as EventListener)
         scope.removeEventListener('pointerleave', leave as EventListener)
         stop()
       }
-    }, [pointerGaze, reduced])
+    }, [pointerGaze, reduced, companion, sizePx, resting])
 
     useEffect(() => {
       const drawFace = (e: typeof engine.current, now: number, spinTurn: number) => {
@@ -842,6 +835,15 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
           put(faceShift.current, 'transform', Math.abs(fx) < 0.005 && Math.abs(fy) < 0.005 ? null : `translate(${fx.toFixed(2)} ${fy.toFixed(2)})`)
         }
         if (gradRef.current) put(gradRef.current, 'gradientTransform', specularTransform(e.look[0], e.look[1], pose.fx))
+        partner.current?.draw({
+          state: p.state,
+          phase: e.seed.phase,
+          elapsed: now - e.stateStart,
+          strength: engaged ? strength : 0,
+          lookX: e.look[0],
+          lookY: e.look[1],
+          compact: p.compact,
+        })
       }
 
       const drawEffects = (e: typeof engine.current, now: number, showEffects: boolean, showGlyphs: boolean) => {
@@ -894,9 +896,25 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
         }
       }
 
+      // 共享时钟在头像滚出视口或页面不可见时暂停，表情也随之暂停。
+      const scheduleExpression = (e: typeof engine.current, now: number) => {
+        const p = e.props
+        if (p.reduced || p.resting || !p.autoExpression || p.expression !== undefined) {
+          e.nextExpressionAt = null
+          return
+        }
+        if (e.nextExpressionAt === null) e.nextExpressionAt = now + between(EXPR_CADENCE[p.state])
+        else if (now + FRAME_SLACK_MS >= e.nextExpressionAt) {
+          const choices = POOLS[p.state].filter(index => index !== e.expression)
+          if (choices.length) selectExpression(choices[Math.floor(Math.random() * choices.length)], false)
+          e.nextExpressionAt = now + between(EXPR_CADENCE[p.state])
+        }
+      }
+
       const frame = (now: number): number => {
         const e = engine.current
         const p = e.props
+        scheduleExpression(e, now)
         const dt = Math.min(Math.max(now - e.last, 0) / 1000, 0.05)
         const f = p.spring ?? BLEND_OMEGA
         e.last = now
@@ -907,6 +925,9 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
         if (p.reduced) {
           e.blinkStart = null
           e.spinStart = null
+          e.blend.blending = false
+          e.look = [0, 0]
+          e.lookTarget = [0, 0]
         } else {
           e.velocity += (-2 * f * e.velocity - f * f * (e.morph - 1)) * dt
           e.morph += e.velocity * dt
@@ -950,8 +971,8 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
           hovered: e.hovered,
           blending: e.blend.blending,
         })
-        const blinkDue = e.nextBlinkAt === null ? Infinity : nextFrameAt(e.nextBlinkAt - FRAME_SLACK_MS - 0.01, frameFloorMs(p.sizePx, e.hovered))
-        return Math.min(due, blinkDue)
+        const faceDue = Math.min(e.nextBlinkAt ?? Infinity, e.nextExpressionAt ?? Infinity)
+        return faceDue === Infinity ? due : Math.min(due, nextFrameAt(faceDue - FRAME_SLACK_MS - 0.01, frameFloorMs(p.sizePx, e.hovered)))
       }
 
       engine.current.last = performance.now()
@@ -966,12 +987,13 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
     const dimension = typeof size === 'number' ? `${size}px` : size
     const label = title === undefined ? mascotLabel(silhouette.name) : title
     const body = useMemo(() => ({ __html: silhouette.body.replace(/\{\{GRADIENT\}\}/g, `url(#${uid}-grad)`) }), [silhouette.body, uid]), clip = useMemo(() => ({ __html: silhouette.clip }), [silhouette.clip])
-    const cutFace = !eyeColor && !picture
-    const ink = cutFace ? 'black' : eyeColor
+    const cutFace = !companion && !eyeColor && !picture
+    const ink = cutFace ? 'black' : eyeColor ?? '#15233D'
+    const iris = companion && !eyeColor && !props.compact ? `url(#${uid}-iris)` : ink
     const face = (
       <g clipPath={`url(#${uid}-clip)`} visibility={picture ? 'hidden' : undefined}>
-        <g transform={anchorTransform(silhouette.anchor)}><g ref={faceShift}>
-          <path ref={eye0} fill={ink} /><path ref={eye1} fill={ink} />
+        <g transform={anchorTransform(companion ? companionAnchor : silhouette.anchor)}><g ref={faceShift}>
+          <path ref={eye0} fill={iris} /><path ref={eye1} fill={iris} />
           {showMouth && <path ref={mouth} fill="none" stroke={ink} strokeWidth={mouthStroke} strokeLinecap="round" />}
         </g></g>
       </g>
@@ -990,17 +1012,23 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
         aria-hidden={label ? undefined : true}
       >
         <defs>
-          <linearGradient ref={gradRef} id={`${uid}-grad`} x1="1" y1="0" x2="0" y2="1">
+          <linearGradient ref={gradRef} id={`${uid}-grad`} x1={companion ? "0" : "1"} y1="0" x2={companion ? "1" : "0"} y2="1">
             <stop offset="0%" stopColor={gradient[0]} />
             <stop offset="55%" stopColor={gradient[1]} />
             <stop offset="100%" stopColor={gradient[2]} />
           </linearGradient>
           {/* The fit goes on the clipPath itself: browsers ignore a <g> inside one, which is also why silhouette.clip is pre-flattened. */}
-          <clipPath
-            id={`${uid}-clip`}
-            transform={silhouette.fit || undefined}
-            dangerouslySetInnerHTML={clip}
-          />
+          {companion && !eyeColor && !props.compact &&
+            <radialGradient id={`${uid}-iris`} cx=".32" cy=".24" r=".8">
+              <stop offset="0" stopColor="#fff" />
+              <stop offset=".12" stopColor="#fff" />
+              <stop offset=".16" stopColor="#142038" />
+              <stop offset=".66" stopColor="#142038" />
+              <stop offset="1" stopColor="#365389" />
+            </radialGradient>}
+          {companion
+            ? <clipPath id={`${uid}-clip`}><path d={companionHead} /></clipPath>
+            : <clipPath id={`${uid}-clip`} transform={silhouette.fit || undefined} dangerouslySetInnerHTML={clip} />}
           {cutFace && <mask id={`${uid}-face`} maskUnits="userSpaceOnUse" x={-VIEW_SPAN} y={-VIEW_SPAN} width={VIEW_SPAN * 3} height={VIEW_SPAN * 3}>
             <rect x={-VIEW_SPAN} y={-VIEW_SPAN} width={VIEW_SPAN * 3} height={VIEW_SPAN * 3} fill="white" />{face}</mask>}
         </defs>
@@ -1008,10 +1036,14 @@ export const CursorAvatar = React.forwardRef<CursorAvatarHandle, CursorAvatarPro
           <g ref={trailLayer} />
           <g ref={bodyGroup}>
           <g ref={bodyContent}>
-          {picture ? <image href={picture} x="-15" y="-15" width={VIEW_SPAN} height={VIEW_SPAN} preserveAspectRatio="none" /> : <g mask={cutFace ? `url(#${uid}-face)` : undefined}>
-            <g transform={silhouette.fit || undefined} dangerouslySetInnerHTML={body} />
-          </g>}
-          {!cutFace && face}
+          {companion
+            ? <CompanionAvatar ref={partner} paint={paint} mid={gradient[1]} shade={gradient[2]} compact={props.compact} darkFace={eyeColor === "#ffffff"}>{face}</CompanionAvatar>
+            : <>
+              {picture ? <image href={picture} x="-15" y="-15" width={VIEW_SPAN} height={VIEW_SPAN} preserveAspectRatio="none" /> : <g mask={cutFace ? `url(#${uid}-face)` : undefined}>
+                <g transform={silhouette.fit || undefined} dangerouslySetInnerHTML={body} />
+              </g>}
+              {!cutFace && face}
+            </>}
           </g>
           <g ref={glyphLayer} style={{ opacity: 0 }} />
           </g>

@@ -52,8 +52,9 @@ it("saves, reads and clears a custom body color through the isolated HTTP routes
     }, 201);
     expect(bot.mascotBodyColor).toBe("#abcdef");
     const path = `/api/bots/${bot.id}`;
-    for (const mascotBodyColor of ["#12ab9f", null]) {
+    for (const mascotBodyColor of ["gradient-aurora", "gradient-prism", "#12ab9f", null]) {
       expect((await api("PATCH", path, { mascotBodyColor })).bot.mascotBodyColor).toBe(mascotBodyColor);
+      expect((await api("GET", "/api/bots")).bots.find((value) => value.id === bot.id)).toMatchObject({ color: "yellow", mascotBodyColor });
       const saved = JSON.parse(readFileSync(join(fixture.info.dataDir, "bots.json"), "utf8"));
       expect(saved.find((value: { id: string }) => value.id === bot.id).mascotBodyColor).toBe(mascotBodyColor);
     }

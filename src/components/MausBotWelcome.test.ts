@@ -10,6 +10,15 @@ const maus = { id: "maus", threadId: "t1", name: "MausBot", title: "", descripti
   avatarUrl: null, unread: false, modelSelection: { instanceId: "claude", model: "sonnet" }, createdAt: 1, defaultBot: {} } as unknown as Bot;
 
 describe("MausBot's first-launch welcome", () => {
+  it("欢迎页只保存修改过的渐变，选回纯色时清除渐变", () => {
+    const draft = { ...draftOf(maus), mascotBodyColor: "gradient-prism" };
+    expect(welcomePatch(maus, draft, false)).toMatchObject({ mascotBodyColor: "gradient-prism" });
+    const saved = { ...maus, ...draft };
+    expect(welcomePatch(saved, draftOf(saved), false)).not.toHaveProperty("mascotBodyColor");
+    expect(welcomePatch(saved, { ...draft, color: "green", mascotBodyColor: null }, false))
+      .toMatchObject({ color: "green", mascotBodyColor: null });
+  });
+
   it("shows once, after onboarding and its tour, and never again after either choice", () => {
     const due = (bot: Pick<Bot, "welcomed" | "hidden"> | undefined, more: Partial<Parameters<typeof mausBotWelcomeDue>[0]> = {}) =>
       mausBotWelcomeDue({ bot, onboardingDue: false, welcomeOpen: false, tourOpen: false, ...more });

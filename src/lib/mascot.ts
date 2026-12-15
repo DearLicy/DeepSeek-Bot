@@ -2,6 +2,7 @@ import { CURSOR_STATES, type CursorState } from "@/components/CursorAvatar";
 import { botShowsUnread } from "./bot-unread";
 import { lastNonReceipt } from "./receipts";
 import type { MausColor } from "../../shared/wire";
+import type { MascotGradientId } from "../../shared/bot-avatar";
 import type { LocaleKey } from "@/locales";
 
 export { MAUS_COLOR_NAMES, type MausColor } from "../../shared/wire";
@@ -72,6 +73,22 @@ export const MAUS_COLOR_LABEL = {
 
 export const CHROME_GRADIENT: [string, string, string] = ["#F1F4F7", "#AEB8C3", "#66717E"];
 export const CHROME_EYES = "#1E2833";
+
+export type MascotGradient = [string, string, string];
+export const MASCOT_GRADIENTS = {
+  "gradient-aurora": { name: "极光", stops: ["#61f5c7", "#2993ff", "#7135da"] },
+  "gradient-sunset": { name: "落日", stops: ["#ffe066", "#ff694f", "#c32794"] },
+  "gradient-lagoon": { name: "浅海", stops: ["#b2fa75", "#09bca8", "#1556c9"] },
+  "gradient-orchid": { name: "紫藤", stops: ["#ffa6de", "#a456ef", "#4231ba"] },
+  "gradient-peach": { name: "蜜桃", stops: ["#fff196", "#ff9874", "#ec3674"] },
+  "gradient-prism": { name: "炫彩", stops: ["#15e6ff", "#9953ff", "#ff367f"] },
+} satisfies Record<MascotGradientId, { name: string; stops: MascotGradient }>;
+
+export function mascotGradient(value: unknown): MascotGradient | undefined {
+  return typeof value === "string" && Object.hasOwn(MASCOT_GRADIENTS, value)
+    ? MASCOT_GRADIENTS[value as MascotGradientId].stops
+    : undefined;
+}
 
 export function colorSwatch(color: MausColor): string {
   if (color !== "chrome") return MAUS_COLORS[color];

@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MausAvatar, type MausAvatarHandle, type MausAvatarProps } from "./Avatar";
-import { EFFECTS, EXPRESSIONS, POOLS } from "./CursorAvatar";
+import { EFFECTS, POOLS } from "./CursorAvatar";
+import { companionEyes } from "./mascot-companion";
 import { mascotClock } from "./mascot-clock";
 import { UNREAD_NOTICE_MS, useUnreadNotice } from "./unread-notice";
 
@@ -89,7 +90,7 @@ describe("CursorAvatar on the shared clock", () => {
   it("paints a still mascot with its state's face and then asks for nothing", () => {
     render([{ state: "sleeping", animated: false, size: 24 }]);
     run(100);
-    expect(eyePaths()[0]).toBe(toPath(EXPRESSIONS[POOLS.sleeping[0]][0]));
+    expect(eyePaths()[0]).toBe(toPath(companionEyes[POOLS.sleeping[0]][0]));
     frameRequests = 0;
     run(2000);
     expect(frameRequests).toBe(0);

@@ -8,7 +8,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { MAUS_COLORS, type MausColor, type MausMotion, type MausState } from "@/lib/mascot";
+import { MAUS_COLORS, type MascotGradient, type MausColor, type MausMotion, type MausState } from "@/lib/mascot";
 import { avatarMarks, type AvatarKind } from "@/lib/avatar-marks";
 import { CARVED_BODIES, type CarvedBody, type CarvedBodyId } from "../../shared/carved-bodies";
 import type { CursorAvatarHandle } from "./CursorAvatar";
@@ -146,6 +146,7 @@ export function carvedFills(body: CarvedBody, color: MausColor): { body: string;
 export type CarvedAvatarProps = {
   body: CarvedBodyId;
   color: MausColor;
+  gradient?: MascotGradient;
   faceColor?: MascotFaceColor | null;
   size?: number;
   state?: MausState;
@@ -159,7 +160,7 @@ export type CarvedAvatarProps = {
 };
 
 function CarvedAvatarComponent(
-  { body: bodyId, color, faceColor, size = 44, state = "idle", motion = "none", motionKey = 0, gaze, trackPointer = true, animated, label, kind }: CarvedAvatarProps,
+  { body: bodyId, color, gradient, faceColor, size = 44, state = "idle", motion = "none", motionKey = 0, gaze, trackPointer = true, animated, label, kind }: CarvedAvatarProps,
   ref: React.Ref<CursorAvatarHandle>,
 ) {
   const body = CARVED_BODIES[bodyId];
@@ -298,7 +299,10 @@ function CarvedAvatarComponent(
   };
 
   const fills = carvedFills(body, color);
-  const resolve = (fill: string) => (fill === "body" ? fills.body : fill === "accent" ? fills.accent : fill);
+  const resolve = (fill: string) => {
+    if (gradient && (fill === "body" || fill === "accent")) return `url(#carved-paint-${uid})`;
+    return fill === "body" ? fills.body : fill === "accent" ? fills.accent : fill;
+  };
   const cutFace = !faceInk;
   const ink = faceInk ?? "black";
   const face = (
@@ -334,6 +338,11 @@ function CarvedAvatarComponent(
         style={{ overflow: "visible" }}
       >
         <defs>
+          {gradient && (
+            <linearGradient id={`carved-paint-${uid}`} gradientUnits="userSpaceOnUse" x1="36" y1="36" x2="204" y2="204">
+              {gradient.map((stop, index) => <stop key={index} offset={index / 2} stopColor={stop} />)}
+            </linearGradient>
+          )}
           <clipPath id={`carved-${uid}`}><path d={body.clip} /></clipPath>
           {cutFace && (
             <mask id={`carved-face-${uid}`} maskUnits="userSpaceOnUse" x="-300" y="-300" width="900" height="900">

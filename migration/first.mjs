@@ -122,9 +122,10 @@ try {
   await capture("first-run");
   report.checks.push("first-run");
 
-  if (process.env.GITHUB_REPOSITORY === "DearLicy/DeepSeek-Bot" && (await page.title()).includes("DeepSeek Bot")) {
-    report.language=await page.evaluate(() => document.documentElement.lang);
-  }
+  report.language = await page.evaluate(() => document.documentElement.lang);
+  assert.equal(report.language, "zh-CN");
+  assert.ok((await page.title()).includes("DeepSeek Bot"));
+  report.checks.push("英文系统下启动简体中文");
   stage = "dismiss onboarding and focus sidebar";
   // Some layouts display only pinned tiles and the New button before a regular bot exists.
   const row = page.locator("[data-sidebar-root] [data-sidebar-bot-row]:visible").first();
@@ -155,6 +156,33 @@ try {
   await menu.waitFor({ state: "hidden" });
   await target.waitFor();
   report.checks.push(stage + " opened and dismissed");
+  stage = "默认动画角色与跟随";
+  const avatar = row.locator("[data-companion]").first();
+  const head = avatar.locator("[data-companion-head]");
+  await avatar.waitFor();
+  assert.equal(await avatar.locator("[data-companion-hand]").count(), 2);
+  await avatar.hover();
+  await page.waitForFunction(() => document.querySelector("[data-sidebar-bot-row] [data-companion-head]")?.hasAttribute("transform"));
+  const pose = await head.getAttribute("transform");
+  const bounds = await avatar.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width * .9, bounds.y + bounds.height * .2, { steps: 6 });
+  await page.waitForFunction(before => document.querySelector("[data-sidebar-bot-row] [data-companion-head]")?.getAttribute("transform") !== before, pose);
+  report.checks.push(stage);
+  stage = "极光渐变读取与刷新";
+  const id = await row.getAttribute("data-sidebar-bot-row");
+  assert.ok(id);
+  assert.ok(await page.evaluate(async bot => {
+    const res = await fetch("/api/bots/" + encodeURIComponent(bot), {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mascotBodyColor: "gradient-aurora" }),
+    });
+    return res.ok && (await res.json()).bot?.mascotBodyColor === "gradient-aurora";
+  }, id));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await row.locator('svg stop[stop-color="#61f5c7"]').first().waitFor({ state: "attached" });
+  assert.equal(await row.locator('svg stop[stop-color="#7135da"]').count(), 1);
+  await capture("gradient");
+  report.checks.push(stage);
   stage = "final assertions";
   assert.ok(report.apiSuccesses > 0, "Native app made no successful API request");
   assert.equal(report.errors.length, 0, "Unexpected page errors or 5xx responses");

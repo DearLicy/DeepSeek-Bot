@@ -9,11 +9,18 @@ export const MASCOT_MATERIALS = ["fluffy", "matte", "metallic"] as const;
 export const mascotMaterialSchema = z.enum(MASCOT_MATERIALS);
 export type MascotMaterial = z.infer<typeof mascotMaterialSchema>;
 
-/** A custom avatar body tint, stored as lowercase `#rrggbb`. */
-export const mascotBodyColorSchema = z
+/** 头像只保存预设编号，避免把外部传入的 CSS 交给浏览器。 */
+export const MASCOT_GRADIENT_IDS = [
+  "gradient-aurora", "gradient-sunset", "gradient-lagoon",
+  "gradient-orchid", "gradient-peach", "gradient-prism",
+] as const;
+export type MascotGradientId = (typeof MASCOT_GRADIENT_IDS)[number];
+
+export const mascotBodyHexSchema = z
   .string()
   .regex(/^#[0-9a-f]{6}$/i, "must be a #rrggbb hex colour")
   .transform((value) => value.toLowerCase());
+export const mascotBodyColorSchema = mascotBodyHexSchema.or(z.enum(MASCOT_GRADIENT_IDS));
 
 export function mascotFaceInk(value: unknown): string | undefined {
   const color = mascotFaceColorSchema.safeParse(value).data;

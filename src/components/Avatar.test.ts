@@ -10,7 +10,7 @@ import {
   type BotAvatarProps,
   type MausAvatarProps,
 } from "./Avatar";
-import { MASCOT_BODIES } from "../../shared/mascot-bodies";
+import { companionHead } from "./mascot-companion";
 
 const render = (props: Partial<MausAvatarProps>) =>
   renderToStaticMarkup(createElement(MausAvatar, { color: "green", animated: false, ...props }));
@@ -21,14 +21,22 @@ const renderBot = (bot: Partial<BotAvatarProps["bot"]>) =>
   );
 
 describe("MausAvatar body", () => {
-  it("draws the product bubble for new bots and saved cursor profiles, including chrome", () => {
-    const bubble = MASCOT_BODIES.cursor;
-    expect(bubble.name).toBe("Bubble");
-    for (const markup of [render({}), renderBot({ mascotBody: "cursor" }), renderBot({ color: "chrome" })]) {
-      expect(markup).toContain(bubble.fit);
-      expect(markup).toContain(bubble.clip);
+  it("新建、已有及银色默认头像均使用带双手和眼睛的小伙伴", () => {
+    for (const markup of [render({}), renderBot({ mascotBody: "cursor" }), renderBot({ color: "chrome" }), renderBot({ mascotMaterial: "matte" })]) {
+      expect(markup).toContain(companionHead);
+      expect(markup).toContain("data-companion-head");
+      expect(markup).toContain("data-companion-chest");
+      expect(markup.match(/data-companion-hand=/g)).toHaveLength(2);
       expect(markup).not.toContain("<image");
     }
+  });
+
+  it("小头像简化高光，保留两只眼睛和自定义前景色", () => {
+    const small = render({ size: 24 });
+    expect(small).not.toContain("-iris");
+    expect(small).toContain("data-companion-head");
+    expect(render({ size: 96 })).toContain("-iris");
+    expect(render({ size: 96, faceColor: "white" })).not.toContain("-iris");
   });
 
   it("draws every shape but the flat cursor with the Open Bot Avatar engine", () => {
@@ -38,8 +46,8 @@ describe("MausAvatar body", () => {
     expect(render({ bodyId: "cursor" })).not.toContain("data-object-body");
   });
 
-  it("moves the cursor onto the engine when it wears a finish, a bot with no body included", () => {
-    for (const material of ["matte", "metallic", "fluffy"] as const) {
+  it("金属与绒毛材质仍由原材质引擎渲染", () => {
+    for (const material of ["metallic", "fluffy"] as const) {
       expect(render({ bodyId: "cursor", material })).toContain('data-object-body="cursor"');
       expect(renderBot({ mascotMaterial: material })).toContain('data-object-body="cursor"');
     }
@@ -56,7 +64,7 @@ describe("MausAvatar body", () => {
     // SAFETY: "hexagram" is deliberately not a MascotBodyId, to exercise the runtime fallback for persisted or streamed
     // data.
     expect(render({ bodyId: "hexagram" as MausAvatarProps["bodyId"] })).toContain(
-      MASCOT_BODIES.cursor.fit,
+      companionHead,
     );
   });
 
@@ -81,12 +89,12 @@ describe("mascot facial feature colors", () => {
     }
   });
 
-  it("cuts the features out of the body when no colour is set", () => {
+  it("未指定前景色时保留材质和节日面具，默认眼睛使用独立高光", () => {
     expect(renderBot({ color: "chrome", mascotFaceColor: null })).toContain('stroke="#1E2833"');
-    for (const markup of [renderBot({ mascotBody: "ghost" }), renderBot({})]) {
-      expect(markup).toContain("<mask");
-      expect(markup).not.toMatch(/stroke="#(?:ffffff|0d0a10)"/);
-    }
+    const festival = renderBot({ mascotBody: "ghost" });
+    expect(festival).toContain("<mask");
+    expect(festival).not.toMatch(/stroke="#(?:ffffff|0d0a10)"/);
+    expect(renderBot({})).toContain("-iris");
   });
 
   it("does not paint features over an uploaded image", () => {

@@ -28,6 +28,8 @@ export interface AvatarOptions {
   definition: AvatarDefinition;
   /** Body color: #rgb or #rrggbb, or any CSS color (e.g. var(--brand)). */
   color?: string;
+  /** 预设的左上、中间、右下三色。无法使用画布时沿用中间色。 */
+  gradient?: readonly [string, string, string];
   /** Eye color: #rgb or #rrggbb, or any CSS color. Defaults to a near-black ink. */
   eyeColor?: string;
   /**
@@ -277,7 +279,7 @@ export function mountAvatar(host: HTMLElement, initial: AvatarOptions): MountedA
   const litStillKey = (p: AvatarOptions): string | null => {
     if (!isHex(p.color) || !isHex(p.eyeColor)) return null;
     const look = resolveLook({ state: p.state, mood: p.mood, motion: p.mood });
-    return stillKey(size, [geometryKey(p.definition), p.depth, p.color, p.eyeColor, p.material, look.state, look.mood, p.view, p.lookAt]);
+    return stillKey(size, [geometryKey(p.definition), p.depth, p.color, p.gradient, p.eyeColor, p.material, look.state, look.mood, p.view, p.lookAt]);
   };
 
   /** Paint one frame; true when it shows the finish asked for (false where it fell back to flat). */
@@ -289,7 +291,7 @@ export function mountAvatar(host: HTMLElement, initial: AvatarOptions): MountedA
     const css = isHex(p.color) && isHex(p.eyeColor) ? null : getComputedStyle(host);
     const fill = css && !isHex(p.color) ? css.color || flat.color : flat.color;
     const ink = css && !isHex(p.eyeColor) ? css.getPropertyValue('--avatar-ink').trim() || flat.ink : flat.ink;
-    return paintCanvas(surface, flat, size, fill, ink, p.material);
+    return paintCanvas(surface, flat, size, fill, ink, p.material, p.gradient);
   };
 
   const draw = (time: number, pointer: { x: number; y: number } | null): boolean => {
@@ -310,7 +312,7 @@ export function mountAvatar(host: HTMLElement, initial: AvatarOptions): MountedA
           gaze: p.lookAt ?? undefined,
           reducedMotion: true,
         };
-        if (fluffy()) {
+        if (fluffy() || (p.gradient && p.renderer !== 'scene' && canvasSupported())) {
           // Nothing to paint until the host has a size; the resize that gives it one redraws.
           // MausBot: a look painted before is copied back rather than rendered again.
           if (size > 0) {

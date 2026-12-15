@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { MausState } from "@/lib/mascot";
+import type { MascotGradient, MausState } from "@/lib/mascot";
 import { avatarMarks, type AvatarKind } from "@/lib/avatar-marks";
 import { mascotFaceInk, type MascotFaceColor, type MascotMaterial } from "../../shared/bot-avatar";
 import { mountAvatar, type AvatarOptions, type MountedAvatar } from "../../packages/phone-protocol/src/open-bot-avatar/dom/index.ts";
@@ -55,6 +55,7 @@ export type ObjectAvatarProps = {
   definition: AvatarDefinition;
   /** Body colour as a hex. */
   fill: string;
+  gradient?: MascotGradient;
   faceColor?: MascotFaceColor | null;
   material?: MascotMaterial;
   size?: number;
@@ -65,7 +66,7 @@ export type ObjectAvatarProps = {
   kind?: AvatarKind;
 };
 
-function ObjectAvatarComponent({ definition, fill, faceColor, material, size = 44, state = "idle", trackPointer = true, animated, label, kind }: ObjectAvatarProps) {
+function ObjectAvatarComponent({ definition, fill, gradient, faceColor, material, size = 44, state = "idle", trackPointer = true, animated, label, kind }: ObjectAvatarProps) {
   const reduced = usePrefersReducedMotion();
   const cheering = useFinishCheer(state);
   const live = !reduced && (animated ?? (ACTIVE_STATES.has(state) || cheering));
@@ -73,6 +74,7 @@ function ObjectAvatarComponent({ definition, fill, faceColor, material, size = 4
   const options: AvatarOptions = {
     definition,
     color: fill,
+    gradient,
     eyeColor: mascotFaceInk(faceColor),
     material,
     followPointer: trackPointer,
@@ -92,7 +94,7 @@ function ObjectAvatarComponent({ definition, fill, faceColor, material, size = 4
   }, []);
   // Only a change reaches the engine, which also skips options equal to what it shows.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `options` is rebuilt from exactly these each render
-  useEffect(() => avatar.current?.update(options), [definition, fill, options.eyeColor, material, trackPointer, live, options.label, shown.state, shown.mood]);
+  useEffect(() => avatar.current?.update(options), [definition, fill, gradient, options.eyeColor, material, trackPointer, live, options.label, shown.state, shown.mood]);
   return (
     <span
       {...avatarMarks(kind, "mascot")}

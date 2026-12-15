@@ -89,7 +89,9 @@ try {
   await row.click();
   assert.equal(await page.evaluate(async()=> (await fetch("/api/bots")).status),200);
   assert.ok((await page.title()).includes("DeepSeek Bot"));
-  report.checks.push("authenticated bot selection");
+  report.language = await page.evaluate(() => document.documentElement.lang);
+  assert.equal(report.language, "zh-CN");
+  report.checks.push("桌面端配对后使用简体中文");
   await page.screenshot({path:"evidence/electron-home.png",animations:"disabled",caret:"hide"});
   report.passed=true;
 } catch(e) {

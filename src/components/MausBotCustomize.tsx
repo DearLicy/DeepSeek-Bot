@@ -10,6 +10,7 @@ import type { Bot } from "@/state/store";
 import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile";
 import { MASCOT_BODY_IDS } from "../../shared/mascot-bodies";
 import { MausAvatar } from "./Avatar";
+import { MascotGradientSwatches } from "./MascotBodyColorSwatch";
 import { AvatarImageGenerator } from "./AvatarImageGenerator";
 import type { AvatarPatch, useAvatarImage } from "./avatar-editing";
 
@@ -50,15 +51,22 @@ export function MausBotCustomize({ preview, name, nameRef, image, onName, onPatc
               key={color}
               type="button"
               role="radio"
-              aria-checked={!picture && preview.color === color}
+              aria-checked={!picture && !preview.mascotBodyColor && preview.color === color}
               aria-label={t(MAUS_COLOR_LABEL[color])}
               title={t(MAUS_COLOR_LABEL[color])}
               data-mausbot-welcome-color={color}
-              onClick={() => shape({ color })}
-              className={cn("size-6 rounded-full border-2 transition-transform hover:scale-110", !picture && preview.color === color ? "border-ink" : "border-transparent")}
+              onClick={() => shape({ color, ...(preview.mascotBodyColor ? { mascotBodyColor: null } : {}) })}
+              className={cn("size-6 rounded-full border-2 transition-transform hover:scale-110", !picture && !preview.mascotBodyColor && preview.color === color ? "border-ink" : "border-transparent")}
               style={{ background: colorSwatch(color) }}
             />
           ))}
+          <MascotGradientSwatches
+            radio
+            value={picture ? null : preview.mascotBodyColor}
+            onPatch={shape}
+            className="size-6 border-2 border-transparent transition-transform hover:scale-110"
+            selectedClassName="border-ink"
+          />
         </div>
       </div>
       <div>
@@ -75,7 +83,7 @@ export function MausBotCustomize({ preview, name, nameRef, image, onName, onPatc
               onClick={() => shape({ mascotBody: id })}
               className={cn("flex h-11 items-center justify-center rounded-xl", !picture && (preview.mascotBody ?? "cursor") === id ? "bg-ink/[0.08] ring-[1.5px] ring-inset ring-ink/25" : "hover:bg-ink/[0.05]")}
             >
-              <MausAvatar color={preview.color} bodyId={id} size={30} animated={false} trackPointer={false} />
+              <MausAvatar color={preview.color} bodyColor={preview.mascotBodyColor} bodyId={id} size={30} animated={false} trackPointer={false} />
             </button>
           ))}
         </div>

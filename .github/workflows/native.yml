@@ -85,9 +85,13 @@ jobs:
         run: |
           pnpm exec vitest run \
             server/{enterprise,legacy-migration,privacy,brand,data-dir,data-dir-entry-points,daily-checkin,devs-report-send,update-check,local-computer,service-unit,service-cli}.test.ts \
+            server/{bot-profile,mascot-gradient,mascot-face-color.e2e}.test.ts \
             server/server-release.test.ts server/fleet*.test.ts server/announcements/ server/model-manifest/manifest.test.ts \
             shared/{announcements,object-bodies,pairing-code,pairing-link}.test.ts \
             scripts/mascot-bodies/{builders,catalog,generated}.test.mjs scripts/linux-after-install.test.mjs scripts/after-pack.test.mjs electron/updater.test.mjs \
             src/components/{Avatar,BotProfileAvatarCard,BotSettingsDialog.simple}.test.ts \
-            src/lib/{brand,analytics,i18n,steel-body,thread-refs}.test.ts \
+            src/components/{avatar-gradients,MausBotWelcome,CursorAvatar.clock,CursorAvatar.glyph,CursorAvatar.motion,mascot-motion,mascot-clock,mascot-companion,mascot-beat.dom}.test.ts \
+            src/components/{language-switch.render,SimpleModePrompt,MacLocalControl,NotificationSettingsRows.status,RoutineScheduleNote,ApprovalCard.cloud-guest.dom}.test.ts \
+            src/components/settings/{SettingsWindow,StoragePage.dom}.test.ts src/hooks/use-presence.test.ts \
+            src/lib/{brand,analytics,i18n,steel-body,thread-refs,language-preference,presence-client}.test.ts \
             src/components/settings/settings-places.test.ts src/components/onboarding/WelcomeFlow.test.ts src/pair/PairPage.test.ts
