@@ -5,7 +5,7 @@
 | 阶段 | 可复核的验收证据 | 状态 |
 |---|---|---|
 | P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
-| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | 已分离应用身份，等候品牌版 CI 与逐屏验收 |
+| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | [原生检查通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337)，首启与主页补拍中 |
 | P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | 待验证 |
 | P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
 | P4 协作 | 授权、记忆隔离、定时与多 Bot 交接 | 待验证 |
@@ -32,6 +32,12 @@
 两轮对照预演分别定位到 [普通 Bot 写入内置欢迎状态被拒绝](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49535501256) 和 [模拟审批未出现](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371814)。这两次运行不计入逐屏通过。
 
 [82f58c7 的 Linux Electron 窗口检查](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49537583831/job/152517878348) 在 Xvfb 中实际启动 Electron 43.8.13 和原服务端，验证独立用户目录、预加载桥、页面隔离、配对和 Bot 选择。[下载窗口和浏览器截图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49537583831/artifacts/16878172334)。同次身份检查中，systemd 服务测试仍期望单词外的引号，已依照原 quoteSystemd 契约修正。此证据不包含安装包验收。
+
+### 首轮逐屏记录
+
+[293efc5 原生检查](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337) 完成类型检查、原生服务、浏览器、Linux Electron 实窗及身份测试。[下载原生窗口证据](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337/artifacts/16879837544)。[鲸鱼图标资源](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337/artifacts/16880007330) 经 SHA-256 核对后保存至 caa79d4。
+
+[首次对照工作流](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203332) 通过，覆盖三种尺寸、两种主题的 78 对截图及 DOM。见[逐项复核](SCREEN_REVIEW.md)和[完整对照及差异图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203332/artifacts/16879129719)，压缩档 SHA-256 为 `e1fc9ff8202d74fd422b86be51c0fcf62b0ff238dae707c7d82c9f711c844901`。五组首启与主页沿用了同一会话，已拆分数据目录并增加首启对话框与主页输入框断言。独立复验结果另记。
 
 ### 用户补充范围
 
