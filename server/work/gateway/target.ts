@@ -6,6 +6,7 @@ import { GatewayInputError, type GatewayAdapter, type Payload } from "./protocol
 import { responsesAdapter } from "./responses.ts";
 
 export type WireProtocol = "chat" | "responses" | "messages";
+export type EngineRequest = WireProtocol | "search" | "fetch";
 
 /** 由宿主根据当前会话取得，工作引擎无权更改渠道、凭据或模型。 */
 export interface WorkModelTarget {
@@ -16,6 +17,7 @@ export interface WorkModelTarget {
   protocol?: WireProtocol;
   headers?: Record<string, string>;
   thinking?: boolean;
+  search?: boolean;
   effort?: string;
   signal?: AbortSignal;
   active?: () => boolean;
@@ -43,7 +45,7 @@ function customHeaders(values: WorkModelTarget["headers"]) {
 }
 
 export function pinTarget(source: WorkModelTarget) {
-  const { instanceId, key, model, thinking, effort, active, signal } = source;
+  const { instanceId, key, model, thinking, search, effort, active, signal } = source;
   const official = instanceId === "deepseekOfficial";
   const base = official ? OFFICIAL : compatibleEndpoint(source.url ?? "");
   if (!instanceId || !base || base.length > 2048 ||
@@ -64,7 +66,7 @@ export function pinTarget(source: WorkModelTarget) {
   const alias = /^[a-z0-9][a-z0-9._:/+-]{0,255}$/i.test(model)
     ? model : "bot-" + createHash("sha256").update(model).digest("hex").slice(0, 16);
   const secrets = [key, ...Object.values(headers)].filter(value => value.length >= 8);
-  return { official, base, headers, protocol, key, model, alias, secrets, thinking, effort, active, signal };
+  return { official, base, headers, protocol, key, model, alias, secrets, thinking, search, effort, active, signal };
 }
 
 export type PinnedTarget = ReturnType<typeof pinTarget>;
@@ -107,7 +109,36 @@ function applyThinking(body: Payload, target: PinnedTarget, wire: WireProtocol) 
   }
 }
 
-export function routeRequest(target: PinnedTarget, incoming: WireProtocol, input: Payload) {
+/** DSH 的独立搜索工具没有 model 字段。仅向官方固定工具地址发送白名单字段。 */
+function webTool(target: PinnedTarget, tool: "search" | "fetch", input: Payload) {
+  if (!target.official || !target.search || (input.model !== undefined && input.model !== target.alias)) {
+    throw new GatewayInputError("当前工作会话未开启官方联网搜索。", 403);
+  }
+  if (input.stream) throw new GatewayInputError("联网工具不支持流式请求。");
+  const payload: Payload = {};
+  if (tool === "search") {
+    const { query, count = 10, ori_question } = input;
+    if (typeof query !== "string" || !query.trim() || query.length > 8192 ||
+        typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 50 ||
+        (ori_question != null && (typeof ori_question !== "string" || ori_question.length > 8192))) {
+      throw new GatewayInputError("搜索参数无效。");
+    }
+    Object.assign(payload, { query, count, need_content: false, ori_question });
+  } else {
+    const url = typeof input.url === "string" && input.url.length <= 8192 ? URL.parse(input.url) : null;
+    if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      throw new GatewayInputError("网页地址无效。");
+    }
+    payload.url = url.href;
+  }
+  return {
+    url: OFFICIAL + "/v1/tools/" + tool, wire: "chat" as const, adapter: undefined, body: JSON.stringify(payload),
+    headers: { authorization: "Bearer " + target.key, "content-type": "application/json", accept: "application/json" },
+  };
+}
+
+export function routeRequest(target: PinnedTarget, incoming: EngineRequest, input: Payload) {
+  if (incoming === "search" || incoming === "fetch") return webTool(target, incoming, input);
   if (input.model !== target.alias) throw new GatewayInputError("当前工作会话无权使用此模型。", 403);
   if (input.stream !== undefined && typeof input.stream !== "boolean") throw new GatewayInputError("流式参数无效。");
   const wire = target.protocol ?? incoming;

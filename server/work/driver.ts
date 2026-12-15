@@ -105,7 +105,8 @@ export function createWorkDriver(options: WorkDriverOptions) {
       throw new Error("当前授权无法打开这项工作。");
     }
     const key = homeKey(row);
-    const credential = workDigest([target.url, target.key, target.protocol, target.headers, target.thinking, target.effort]);
+    const credential = workDigest([target.url, target.key, target.protocol, target.headers,
+      target.thinking, target.effort, target.search === true]);
     const pending = opening.get(key);
     if (pending) {
       const opened = await pending;
@@ -236,6 +237,12 @@ export function createWorkDriver(options: WorkDriverOptions) {
         void release();
         emit(body ?? { type: "turn.completed", ok: phase === "completed", stopReason: phase === "cancelled" ? "interrupted" : null });
       };
+      const revoked = () => {
+        if (done()) return;
+        const profile = profiles.get(homeKey(row));
+        if (profile && profile.gate === gate) void drop(homeKey(row), profile);
+        finish("failed", { type: "runtime.error", terminal: true, message: "本轮模型授权已失效。" });
+      };
       const respond = async (id: string, decision: Decision): Promise<RequestOutcome> => {
         if (done() || stopped) return "unavailable";
         if (cli) return cli.adapter.respondToRequest(threadId, id, decision);
@@ -301,6 +308,9 @@ export function createWorkDriver(options: WorkDriverOptions) {
           emit({ type: "thread.token-usage.updated", ...usage });
         }
         switch (ev.kind) {
+          case "step/start":
+            emit({ type: "turn.progress", activity: "tool", tool: "调用模型", itemId, detail: text.slice(0, 200) });
+            break;
           case "assistant/message":
             if (text.trim()) {
               emit({ type: "item.completed", itemType: "assistant_text", itemId: "reply-" + ev.seq, text });
@@ -332,7 +342,16 @@ export function createWorkDriver(options: WorkDriverOptions) {
       function syncCards(state: DshStatus) {
         const requests = state.activeRequestId === row.requestId ? state.requests : [];
         for (const [id, card] of cards) {
-          if (card.answering || requests.some(r => r.id === card.id)) continue;
+          const live = requests.find(request => request.id === card.id && request.kind === card.kind);
+          if (live?.approvalId) card.approvalId = live.approvalId;
+          // Web 与 Bot 共享审批。只有本轮同一条审计记录能说明另一端实际作出的决定。
+          const audit = card.kind === "approval" && card.approvalId && state.events.find(event =>
+            event.kind === "approval/decided" && event.requestId === row.requestId && event.approvalId === card.approvalId);
+          if (audit && typeof audit.ok === "boolean" && !card.answering) {
+            resolveCard(id, audit.ok ? "allow" : "deny", "peer");
+            continue;
+          }
+          if (card.answering || live) continue;
           resolveCard(id, card.kind === "question" ? "answer" : "deny", card.kind === "question" ? "peer" : "unavailable");
         }
         for (const request of requests) {
@@ -350,7 +369,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
         if (!host || !row.sessionId || done()) return;
         try {
           if (gate?.signal.aborted || !activeTarget(target)) {
-            finish("failed", { type: "runtime.error", terminal: true, message: "本轮模型授权已失效。" });
+            revoked();
             return;
           }
           const state = await host.status(row.sessionId, row.seq);
@@ -466,6 +485,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
             });
             if (done() || stopped || gate.signal.aborted || !activeTarget(target)) throw new Error("任务已停止。");
             unsubscribe = cli.adapter.onEvent(cliEvent);
+            gate.signal.addEventListener("abort", revoked, { once: true });
             sessions.save(row, { workspaceId: workDigest([row.hostId, workspace]), phase: "submitted" });
             await cli.adapter.sendTurn({ ...input, cwd: workspace, model: gate.model, startupRecovery: false, engineAdmission: undefined,
               resumeCursor: row.sessionId ?? undefined, sessionReset: !row.sessionId });

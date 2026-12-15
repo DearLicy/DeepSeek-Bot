@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 import { readDeepSeekJson } from "../../../shared/deepseek/json.ts";
 import { readDeepSeekFrames } from "../../../shared/deepseek/stream.ts";
 import { GatewayInputError, type Payload } from "./protocol.ts";
-import { routeRequest, type PinnedTarget, type WireProtocol } from "./target.ts";
+import { routeRequest, type EngineRequest, type PinnedTarget, type WireProtocol } from "./target.ts";
 
 export const BODY_LIMIT = 32 * 1024 * 1024;
 const IDLE_MS = 180_000;
@@ -71,7 +71,7 @@ async function* directStream(chunks: AsyncIterable<Payload>, wire: WireProtocol)
 
 type Exchange = {
   target: PinnedTarget;
-  incoming: WireProtocol;
+  incoming: EngineRequest;
   input: Payload;
   fetcher: typeof fetch;
   res: ServerResponse;
@@ -124,7 +124,7 @@ export async function exchange({ target, incoming, input, fetcher, res, signal, 
   }
 }
 
-export function failRequest(res: ServerResponse, incoming: WireProtocol | undefined, cause: unknown) {
+export function failRequest(res: ServerResponse, incoming: EngineRequest | undefined, cause: unknown) {
   if (res.destroyed || res.writableEnded) return;
   const { status, message } = cause instanceof GatewayInputError
     ? cause : { status: 502, message: "模型渠道连接中断，请检查渠道状态。" };

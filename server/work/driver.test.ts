@@ -192,6 +192,29 @@ describe("同一工作会话", () => {
     log.stop();
   });
 
+  it("仅按当前请求的审计编号同步原生审批结果，无法确认时不推定允许", async () => {
+    const { adapter } = turn();
+    const log = recordEvents(adapter);
+    state.requests = [
+      { id: "操作一", approvalId: "审计一", kind: "approval", text: "确认写入" },
+      { id: "操作二", approvalId: "审计二", kind: "approval", text: "确认覆盖" },
+    ];
+    await adapter.sendTurn(input);
+    const first = await log.until(event => event.type === "request.opened" && event.summary === "确认写入");
+    const second = await log.until(event => event.type === "request.opened" && event.summary === "确认覆盖");
+    state.requests = [];
+    state.cursor = 2;
+    state.events = [
+      { seq: 1, kind: "approval/decided", requestId: current().requestId, approvalId: "审计一", ok: true, text: "" },
+      { seq: 2, kind: "approval/decided", requestId: "其他轮次", approvalId: "审计二", ok: true, text: "" },
+    ];
+    const settled = (id?: string) => log.until(event => event.type === "request.resolved" && event.requestId === id);
+    expect(await settled(first.requestId)).toMatchObject({ source: "peer", behavior: "allow" });
+    expect(await settled(second.requestId)).toMatchObject({ source: "unavailable", behavior: "deny" });
+    expect(host.respond).not.toHaveBeenCalled();
+    log.stop();
+  });
+
   it("只提交工作区内的普通文件，拒绝目录、越界路径和指向外部的符号链接", async () => {
     const file = join(input.cwd!, "结果 #1.txt");
     writeFileSync(file, "成果");
@@ -221,6 +244,47 @@ describe("同一工作会话", () => {
     expect(options.gateway).not.toHaveBeenCalled();
     expect(host.prompt).not.toHaveBeenCalled();
     expect(current()).toBeUndefined();
+  });
+
+  it("自定义模型只将短期授权交给 DSH，撤销授权后关闭现场", async () => {
+    let enabled = true;
+    const custom = { instanceId: "自定义渠道", key: "独立测试密钥", model: "自定义模型", active: () => enabled };
+    const { adapter } = work.forTurn({ ...instance, instanceId: custom.instanceId }, { engine: "dsh", turnId, target: custom });
+    const log = recordEvents(adapter);
+    await adapter.sendTurn({ ...input, model: custom.model });
+    expect(options.dsh).toHaveBeenCalledWith(expect.objectContaining({
+      protocol: "openai", modelBaseUrl: "http://127.0.0.1:1234/v1", model: "模型别名", modelToken: token,
+    }));
+    expect(JSON.stringify(vi.mocked(options.dsh!).mock.calls)).not.toContain(custom.key);
+    enabled = false;
+    await log.until(e => e.type === "runtime.error" && e.terminal === true);
+    expect(host.close).toHaveBeenCalledOnce();
+    await expect(work.loginUrl(botId, threadId)).rejects.toThrow();
+    log.stop();
+  });
+
+  it("官方动态模型原样交给宿主，搜索权限改变时更新授权并续用工作会话", async () => {
+    const model = "deepseek-v4-flash";
+    vi.mocked(options.gateway!).mockImplementation(async () => ({
+      url: "http://127.0.0.1:1234", baseUrl: "http://127.0.0.1:1234/v1", model, token, renew: () => true,
+      signal: new AbortController().signal, close: async () => {},
+    }));
+    const official = (id: string, search: boolean) => work.forTurn(instance, {
+      engine: "dsh", target: { ...target, model, search }, turnId: id,
+    }).adapter;
+    const first = official(turnId, true);
+    const log = recordEvents(first);
+    await first.sendTurn({ ...input, model });
+    state.outcome = "completed";
+    state.outcomeRequestId = current().requestId;
+    await log.until(e => e.type === "turn.completed");
+    await official("关闭搜索后追问", false).sendTurn({ ...input, model });
+    expect(host.close).toHaveBeenCalledOnce();
+    expect(options.gateway).toHaveBeenCalledTimes(2);
+    expect(options.dsh).toHaveBeenLastCalledWith(expect.objectContaining({ protocol: "deepseek", model }));
+    expect(host.create).toHaveBeenCalledOnce();
+    expect(host.prompt).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "工作游标", model }));
+    log.stop();
   });
 
   it.each(["codex", "claude"] as const)("%s 沿用原生适配器，恢复工作游标并统一回传外层轮次", async engine => {

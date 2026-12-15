@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDshHost } from "./host.ts";
-import { projectHistory } from "./projection.ts";
+import { pendingApprovals, projectHistory } from "./projection.ts";
 
 const workspace = resolve("fixture");
 const event = (seq: number, type: string, data: unknown = {}) => ({ type: "event", event: { type, seq, data } });
@@ -55,6 +55,20 @@ describe("DSH Session projection", () => {
       { kind: "turn/end", requestId: "s", ok: false },
     ]);
     expect(result.outcome).toBe("cancelled");
+  });
+
+  it("matches one pending audit id per tool call and never infers permission after a withdrawal", () => {
+    const records = [event(1, "approval/asked", { id: "a", callId: "call" })];
+    expect(pendingApprovals(records).get("call")).toBe("a");
+    records.push(event(2, "approval/asked", { id: "b", callId: "call" }));
+    expect(pendingApprovals(records).get("call")).toBeFalsy();
+    records.push(event(3, "approval/decided", { id: "a", outcome: "cancelled" }));
+    expect(pendingApprovals(records).get("call")).toBe("b");
+    records.push(event(4, "approval/decided", { id: "b", outcome: "allowed-once" }));
+    expect(pendingApprovals(records).get("call")).toBeUndefined();
+    expect(projectHistory(records, 2, workspace, redact).events).toMatchObject([
+      { approvalId: "a", ok: false }, { approvalId: "b", ok: true },
+    ]);
   });
 
   it("keeps long responses consistent with the terminal output and ignores repeated sequences", () => {

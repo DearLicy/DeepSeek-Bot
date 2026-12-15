@@ -104,10 +104,12 @@ export function projectHistory(
         event.text = event.ok ? "工具已完成" : "工具执行失败";
         break;
       case "approval/asked":
+        if (text(data.id)) event.approvalId = redact(text(data.id));
         event.tool = redact(text(data.toolName));
         event.text = "等待审批 · " + event.tool;
         break;
       case "approval/decided":
+        if (text(data.id)) event.approvalId = redact(text(data.id));
         event.ok = data.outcome === "allowed-once";
         event.text = event.ok ? "已允许一次" : "未授权";
         break;
@@ -144,4 +146,20 @@ export function projectHistory(
     ...(requestId ? { activeRequestId: requestId } : {}),
     ...(outcome ? { outcome, outcomeRequestId, output } : {}),
   };
+}
+
+
+// Gateway deliveries carry callId but no audit id. Match only one open ask.
+export function pendingApprovals(records: unknown[]): Map<string, string> {
+  const open = new Map<string, string>();
+  for (const record of records) {
+    const event = object(object(record).event);
+    const data = object(event.data);
+    if (event.type === "turn/start" || event.type === "turn/end") open.clear();
+    if (event.type === "approval/asked" && text(data.id) && text(data.callId)) open.set(text(data.id), text(data.callId));
+    if (event.type === "approval/decided") open.delete(text(data.id));
+  }
+  const matches = new Map<string, string>();
+  for (const [id, callId] of open) matches.set(callId, matches.has(callId) ? "" : id);
+  return matches;
 }

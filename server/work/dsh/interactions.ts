@@ -64,7 +64,7 @@ function present(event: unknown, request: unknown, sessionId: string): Pending |
     const display = record(request.displayReason) ? request.displayReason : {};
     const reason = [display.zh, request.reason, display.en].find(string);
     return {
-      sessionId, card: { id, kind: "approval", text: [request.toolName, reason].filter(string).join("\n") },
+      sessionId, card: { id, ...(string(request.callId) ? { callId: request.callId } : {}), kind: "approval", text: [request.toolName, reason].filter(string).join("\n") },
       encode: answer => decision(answer, "allowed-once", "rejected"),
     };
   }

@@ -138,6 +138,28 @@ describe("内置模型接管", () => {
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ model: original, messages });
   });
 
+  it("DSH 仅在官方渠道和开启搜索时能调用固定搜索与读取接口", async () => {
+    const search = "/v1/tools/search";
+    const read = "/v1/tools/fetch";
+    const query = { model: undefined, query: "今日天气", count: 5, need_content: false, ori_question: "天气如何" };
+    const disabled = await open("dsh", official);
+    const customGate = await open("dsh", { ...custom, search: true });
+    const codex = await open("codex", { ...official, search: true });
+    for (const { gate, calls } of [disabled, customGate, codex]) {
+      expect((await post(gate, search, query)).ok).toBe(false);
+      expect(calls).toHaveLength(0);
+    }
+    const { gate, calls } = await open("dsh", { ...official, search: true }, () => Response.json({ data: [] }));
+    expect((await post(gate, search, { ...query, count: 51 })).status).toBe(400);
+    expect((await post(gate, read, { url: "file:///tmp" })).status).toBe(400);
+    expect((await post(gate, search, { ...query, other: "unused" })).status).toBe(200);
+    expect((await post(gate, read, { url: "https://example.test/page" }, { "x-api-key": gate.token })).status).toBe(200);
+    expect(calls.map(call => call.url)).toEqual(["https://api.deepseek.com" + search, "https://api.deepseek.com" + read]);
+    expect(calls[0].init.headers).toMatchObject({ authorization: "Bearer " + official.key });
+    expect(JSON.parse(String(calls[0].init.body))).toEqual(query);
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({ url: "https://example.test/page" });
+  });
+
   it("厂商声明支持引擎原生协议时保留完整工具格式", async () => {
     const tools = [{ type: "function", name: "read", parameters: { type: "object" } }];
     const codex = await open("codex", { ...custom, protocol: "responses" }, () => Response.json({ output: [] }));

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ChatReply } from "./chat.ts";
 import { GatewayInputError, wireName, type GatewayAdapter, type Payload } from "./protocol.ts";
 
 function record(value: unknown): value is Payload {
@@ -173,78 +174,21 @@ function toChat(input: Payload): Payload {
   return body;
 }
 
-function value(source: unknown): string {
-  if (source == null) return "";
-  if (typeof source !== "string") upstream();
-  return source;
-}
-
-function tokens(raw: unknown, fallback = 0): number {
-  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : fallback;
-}
-
-type Tool = { id: string; name: string; fragments: string[] };
 type Part = { type: "text" | "thinking"; content: string };
 
-// 同一验证逻辑处理普通消息、流式分片以及 finish_reason 之后补发的累计用量。
-class Reply {
-  private calls = new Map<number, Tool>();
-  private finish = "";
-  private refused = false;
-  private prompt = 0;
-  private cached = 0;
-  private output = 0;
-  private bytes = 0;
-
+class Reply extends ChatReply {
   read(chunk: Payload, stream: boolean): Part[] {
-    if (chunk.error || !Array.isArray(chunk.choices)) upstream();
-    const usage = chunk.usage;
-    if (record(usage)) {
-      this.prompt = tokens(usage.prompt_tokens, this.prompt);
-      const details = usage.prompt_tokens_details;
-      const cached = record(details) ? details.cached_tokens : undefined;
-      this.cached = tokens(cached ?? usage.prompt_cache_hit_tokens, this.cached);
-      this.output = tokens(usage.completion_tokens, this.output);
-    }
-    if (!chunk.choices.length && stream) return [];
-    const choice = chunk.choices[0];
-    if (this.finish || !record(choice) || (choice.index != null && choice.index !== 0)) upstream();
-    this.finish = value(choice.finish_reason);
-    const message = stream ? choice.delta : choice.message;
-    if (stream && message == null && this.finish) return [];
-    if (!record(message) || (message.role && message.role !== "assistant") || message.function_call) upstream();
-    if (message.tool_calls != null) {
-      if (!Array.isArray(message.tool_calls)) upstream();
-      for (const [offset, call] of message.tool_calls.entries()) {
-        if (!record(call) || (call.type != null && call.type !== "function") || !record(call.function)) upstream();
-        const index = stream ? call.index ?? offset : offset;
-        if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= 128) upstream();
-        const tool: Tool = this.calls.get(index) ?? { id: "", name: "", fragments: [] };
-        const id = value(call.id);
-        if (id && tool.id && id !== tool.id) upstream();
-        if (id) tool.id = id;
-        const name = value(call.function.name);
-        if (name && name !== tool.name) tool.name += name;
-        const fragment = value(call.function.arguments);
-        this.bytes += Buffer.byteLength(fragment) + Buffer.byteLength(name) + Buffer.byteLength(id);
-        if (this.bytes > 8 * 1024 * 1024) upstream();
-        if (fragment) tool.fragments.push(fragment);
-        this.calls.set(index, tool);
-      }
-    }
-    const refusal = value(message.refusal);
-    if (refusal) this.refused = true;
     const parts: Part[] = [];
-    const reasoning = value(message.reasoning_content ?? message.reasoning);
-    const answer = value(message.content) || refusal;
-    if (reasoning) parts.push({ type: "thinking", content: reasoning });
-    if (answer) parts.push({ type: "text", content: answer });
+    const delta = this.delta(chunk, stream);
+    if (delta?.thinking) parts.push({ type: "thinking", content: delta.thinking });
+    if (delta?.answer) parts.push({ type: "text", content: delta.answer });
     return parts;
   }
 
   usage() {
-    const cached = Math.min(this.prompt, this.cached);
-    return { input_tokens: this.prompt - cached, cache_read_input_tokens: cached, output_tokens: this.output };
+    const prompt = this.counts?.input ?? 0;
+    const cached = Math.min(prompt, this.counts?.cached ?? 0);
+    return { input_tokens: prompt - cached, cache_read_input_tokens: cached, output_tokens: this.counts?.output ?? 0 };
   }
 
   complete(request: Payload) {

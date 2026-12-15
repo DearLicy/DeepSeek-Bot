@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { watchInteractions } from "./interactions.ts";
-import { object, projectHistory, recordSeq } from "./projection.ts";
+import { object, pendingApprovals, projectHistory, recordSeq } from "./projection.ts";
 import type { DshHost, DshHostOptions } from "./types.ts";
 
 export type { DshEvent, DshHost, DshHostOptions, DshStatus } from "./types.ts";
@@ -60,10 +60,11 @@ function validateLogin(value: string): URL {
   return url;
 }
 
-function waitForLogin(child: ChildProcess, signal: AbortSignal): Promise<URL> {
+function waitForLogin(child: ChildProcess, signal: AbortSignal, diagnostics: boolean): Promise<URL> {
   return new Promise((resolveLogin, reject) => {
     let buffer = "";
-    const stopped = () => reject(new Error("DSH stopped before Web startup"));
+    let diagnostic = "";
+    const stopped = () => reject(new Error("DSH stopped before Web startup" + (diagnostic ? " · " + diagnostic : "")));
     const startup = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     startup.addEventListener("abort", stopped, { once: true });
     const lines = (chunk: string) => {
@@ -75,7 +76,13 @@ function waitForLogin(child: ChildProcess, signal: AbortSignal): Promise<URL> {
       try { resolveLogin(validateLogin(match[1])); } catch (error) { reject(error); }
     };
     child.stdout?.setEncoding("utf8").on("data", lines);
-    child.stderr?.resume();
+    if (diagnostics) {
+      child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+        const hint = chunk.split("\n").find(line => /error|failed|unknown|invalid|cannot|missing/i.test(line));
+        if (!hint || diagnostic) return;
+        diagnostic = hint.replace(/[^A-Za-z0-9. _:-]/g, " ").replace(/[A-Za-z0-9_-]{18,}/g, "[id]").slice(0, 200);
+      });
+    } else child.stderr?.resume();
     if (startup.aborted) stopped();
   });
 }
@@ -145,19 +152,24 @@ export function createDshHost(input: DshHostOptions): DshHost {
     await mkdir(options.home, { mode: 0o700, recursive: true });
     options.home = await realpath(options.home);
     if (workspace === options.home) throw new Error("DSH requires an independent home");
-    const args = [options.dshBin, "--profile", "web", "--host", "127.0.0.1", "--port", "0", "--no-open"];
-    if (options.protocol === "openai") {
+    const args = [options.dshBin, "--profile", "web"];
+    const compatible = options.protocol === "openai";
+    if (compatible || (options.model && !["deepseek-flash", "deepseek-v4-pro"].includes(options.model))) {
       const model = required(options.model, "model");
       const patch = [
-        { insert: [{ id: "llm-pi-ai-deepseek-bot-bridge", name: "@deepseek-ai/dsh-llm-pi-ai/provider",
-          config: { provider, displayName: "DeepSeek Bot", api: "openai-completions", apiKeyEnv: "DSB_MODEL_TOKEN",
-            baseURL: options.modelBaseUrl, models: [{ id: model }] } }] },
-        { id: "agent-default-model", config: { provider, model } },
+        compatible
+          ? { id: "llm-pi-ai", config: { providers: { [provider]: {
+            displayName: "DeepSeek Bot", api: "openai-completions", apiKeyEnv: "DSB_MODEL_TOKEN",
+            baseURL: options.modelBaseUrl, models: [{ id: model, contextWindow: 128_000, maxTokens: 8_192 }],
+          } } } }
+          : { id: "llm-deepseek", config: { models: [{ id: model }] } },
+        { id: "agent-default-model", config: { provider: compatible ? provider : "deepseek-official", model } },
       ];
       patchPath = join(options.home, "bot-" + randomUUID() + ".patch.yml");
       await writeFile(patchPath, JSON.stringify(patch), { flag: "wx", mode: 0o600 });
       args.push("--patch", patchPath);
     }
+    args.push("--host", "127.0.0.1", "--port", "0", "--no-open");
     lifetime.signal.throwIfAborted();
     const processChild = spawn(options.nodeBin, args, {
       cwd: workspace, env: environment(options), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
@@ -168,7 +180,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
       processChild.once("error", stop);
       processChild.once("close", stop);
     });
-    login = await waitForLogin(processChild, lifetime.signal);
+    login = await waitForLogin(processChild, lifetime.signal, process.env.GITHUB_ACTIONS === "true");
     await authenticate();
     const result = await rpc("workspace/create", { path: workspace });
     const registered = object(result.workspace);
@@ -272,7 +284,11 @@ export function createDshHost(input: DshHostOptions): DshHost {
         hasMore = page.hasMore === true;
       }
       const state = await rpc("session/state", { sessionId });
-      const requests = stream.requests(sessionId).map(item => ({ ...item, text: redact(item.text) }));
+      const approvals = pendingApprovals(records);
+      const requests = stream.requests(sessionId).map(({ callId, ...item }) => {
+        const approvalId = callId && approvals.get(callId);
+        return { ...item, text: redact(item.text), ...(approvalId ? { approvalId: redact(approvalId) } : {}) };
+      });
       const pendingInput = [...new Set([
         ...(Array.isArray(state.pendingInput) ? state.pendingInput.filter(value => typeof value === "string") : []),
         ...requests.map(item => item.kind),

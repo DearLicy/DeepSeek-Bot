@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { BODY_LIMIT, exchange, failRequest, isRecord, sendJson } from "./exchange.ts";
 import { GatewayInputError, type Payload } from "./protocol.ts";
-import { pinTarget, type WireProtocol, type WorkModelTarget } from "./target.ts";
+import { pinTarget, type EngineRequest, type WorkModelTarget } from "./target.ts";
 
 export type { WorkModelTarget } from "./target.ts";
 
@@ -24,10 +24,12 @@ export interface ModelGateway {
   close(): Promise<void>;
 }
 
-function route(engine: ModelGatewayOptions["engine"], path?: string): WireProtocol | undefined {
+function route(engine: ModelGatewayOptions["engine"], path?: string): EngineRequest | undefined {
   if (engine === "codex" && path === "/v1/responses") return "responses";
   if (engine === "claude" && (path === "/v1/messages" || path === "/v1/messages?beta=true")) return "messages";
   if (engine === "dsh" || engine === "deepseek") {
+    if (path === "/v1/tools/search") return "search";
+    if (path === "/v1/tools/fetch") return "fetch";
     if (path === "/anthropic/v1/messages" || path === "/v1/messages") return "messages";
     if (path === "/v1/chat/completions" || path === "/chat/completions") return "chat";
   }

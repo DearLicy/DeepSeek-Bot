@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ChatReply } from "./chat.ts";
 import { GatewayInputError, type GatewayAdapter, type Payload, wireName } from "./protocol.ts";
 
 function object(value: unknown): Payload | undefined {
@@ -184,22 +185,6 @@ function id(prefix: string): string {
   return prefix + "_" + randomUUID().replaceAll("-", "");
 }
 
-function value(raw: unknown): string {
-  if (raw == null) return "";
-  if (typeof raw !== "string") invalidReply();
-  return raw;
-}
-
-function count(raw: unknown, previous = 0): number {
-  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : previous;
-}
-
-interface Call {
-  id: string;
-  name: string;
-  fragments: string[];
-}
-
 type Kind = "reasoning" | "message";
 
 function textPart(kind: Kind, text: string): Payload {
@@ -207,22 +192,18 @@ function textPart(kind: Kind, text: string): Payload {
 }
 
 // 本对象只属于一个请求。流式和非流式共用同一份完成状态，工具分片不会跨请求或跨编号拼接。
-class Reply {
+class Reply extends ChatReply {
   private readonly request: Payload;
   private readonly responseId = id("resp");
   private readonly created = Math.floor(Date.now() / 1000);
   private readonly streaming: boolean;
   private readonly output: Payload[] = [];
-  private readonly calls = new Map<number, Call>();
   private active?: { kind: Kind; item: Payload; text: string };
-  private finish = "";
-  private refused = false;
-  private usage: Payload | null = null;
-  private bytes = 0;
   private sequence = 0;
   private frames: string[] = [];
 
   constructor(request: Payload, streaming: boolean) {
+    super();
     this.request = request;
     this.streaming = streaming;
     const response = this.envelope("in_progress");
@@ -244,7 +225,12 @@ class Reply {
   private envelope(status: string): Payload {
     return {
       id: this.responseId, object: "response", created_at: this.created, model: this.request.model,
-      status, error: null, output: this.output, usage: this.usage, store: false,
+      status, error: null, output: this.output,
+      usage: this.counts ? {
+        input_tokens: this.counts.input, output_tokens: this.counts.output, total_tokens: this.counts.total,
+        input_tokens_details: { cached_tokens: this.counts.cached },
+        output_tokens_details: { reasoning_tokens: this.counts.reasoning },
+      } : null, store: false,
       incomplete_details: status !== "incomplete" ? null : {
         reason: this.finish === "length" ? "max_output_tokens" : "content_filter",
       },
@@ -293,60 +279,11 @@ class Reply {
     this.active = undefined;
   }
 
-  private collectCalls(raw: unknown) {
-    if (raw == null) return;
-    if (!Array.isArray(raw)) invalidReply();
-    for (const [offset, item] of raw.entries()) {
-      const call = object(item);
-      const fn = object(call?.function);
-      if (!call || !fn || (call.type != null && call.type !== "function")) invalidReply();
-      const index = this.streaming ? call.index ?? offset : offset;
-      if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= 128) invalidReply();
-      const parts: Call = this.calls.get(index) ?? { id: "", name: "", fragments: [] };
-      const callId = value(call.id);
-      if (parts.id && callId && parts.id !== callId) invalidReply();
-      if (callId) parts.id = callId;
-      const name = value(fn.name);
-      if (name && name !== parts.name) parts.name += name;
-      const fragment = value(fn.arguments);
-      if (fragment) parts.fragments.push(fragment);
-      this.bytes += Buffer.byteLength(fragment + name + callId);
-      this.calls.set(index, parts);
-    }
-  }
-
   read(chunk: Payload) {
-    if (chunk.error || !Array.isArray(chunk.choices)) invalidReply();
-    const usage = object(chunk.usage);
-    if (usage) {
-      const input = count(usage.prompt_tokens, count(this.usage?.input_tokens));
-      const output = count(usage.completion_tokens, count(this.usage?.output_tokens));
-      const cached = object(usage.prompt_tokens_details)?.cached_tokens ?? usage.prompt_cache_hit_tokens;
-      const reasoning = object(usage.completion_tokens_details)?.reasoning_tokens;
-      this.usage = {
-        input_tokens: input, output_tokens: output, total_tokens: count(usage.total_tokens, input + output),
-        input_tokens_details: { cached_tokens: count(cached, count(object(this.usage?.input_tokens_details)?.cached_tokens)) },
-        output_tokens_details: { reasoning_tokens: count(reasoning, count(object(this.usage?.output_tokens_details)?.reasoning_tokens)) },
-      };
-    }
-    // 部分兼容服务在结束原因后另发一个仅含累计用量的分片。
-    if (!chunk.choices.length && this.streaming) return;
-    const choice = object(chunk.choices[0]);
-    if (this.finish || !choice || (choice.index != null && choice.index !== 0)) invalidReply();
-    this.finish = value(choice.finish_reason);
-    const raw = this.streaming ? choice.delta : choice.message;
-    if (raw == null && this.streaming && this.finish) return;
-    const message = object(raw);
-    if (!message || (message.role != null && message.role !== "assistant") || message.function_call) invalidReply();
-    this.collectCalls(message.tool_calls);
-    const refusal = value(message.refusal);
-    if (refusal) this.refused = true;
-    const thinking = value(message.reasoning_content ?? message.reasoning);
-    const answer = value(message.content) || refusal;
-    this.bytes += Buffer.byteLength(thinking) + Buffer.byteLength(answer);
-    if (this.bytes > 8 * 1024 * 1024) invalidReply();
-    this.text("reasoning", thinking);
-    this.text("message", answer);
+    const delta = this.delta(chunk, this.streaming);
+    if (!delta) return;
+    this.text("reasoning", delta.thinking);
+    this.text("message", delta.answer);
   }
 
   private finishCalls() {

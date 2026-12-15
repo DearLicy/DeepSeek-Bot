@@ -16,6 +16,7 @@ export interface DshEvent {
   text: string;
   requestId?: string;
   callId?: string;
+  approvalId?: string;
   ok?: boolean;
   tool?: string;
   files?: string[];
@@ -28,7 +29,7 @@ export interface DshStatus {
   running: boolean;
   queued: number;
   pendingInput: string[];
-  requests: { id: string; kind: "approval" | "question"; text: string }[];
+  requests: { id: string; kind: "approval" | "question"; text: string; callId?: string; approvalId?: string }[];
   cursor: number;
   events: DshEvent[];
   outcome?: "completed" | "failed" | "cancelled";
