@@ -4,11 +4,11 @@ import { cliCommand, cliPrefix } from "./cli-invocation.ts";
 
 describe("cliPrefix", () => {
   it("prints commands the way the CLI was started", () => {
-    expect(cliPrefix({}, "/home/me/.npm/_npx/1a2b/node_modules/deepseek-bot/dist-server/openmausbot.js")).toBe("npx deepseek-bot");
+    expect(cliPrefix({}, "/home/me/.npm/_npx/1a2b/node_modules/deepseek-bot/dist-server/openmausbot.js")).toBe("deepseek-bot");
     expect(cliPrefix({ npm_command: "exec" }, "/repo/node_modules/vitest/vitest.mjs"), "another tool run by npx").toBe("deepseek-bot");
     expect(cliPrefix({ npm_lifecycle_event: "omb" }, "/repo/server/openmausbot.ts")).toBe("pnpm omb");
     expect(cliPrefix({ OMB_CLI_PREFIX: "docker compose exec omb deepseek-bot" }, "/app/dist-server/openmausbot.js")).toBe("docker compose exec omb deepseek-bot");
     expect(cliPrefix({}, "/usr/lib/node_modules/deepseek-bot/dist-server/openmausbot.js")).toBe("deepseek-bot");
-    expect(cliCommand("pair", {}, "C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\9\\node_modules\\deepseek-bot\\x.js")).toBe("npx deepseek-bot pair");
+    expect(cliCommand("pair", {}, "C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\9\\node_modules\\deepseek-bot\\x.js")).toBe("deepseek-bot pair");
   });
 });

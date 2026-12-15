@@ -134,7 +134,7 @@ describe("openmausbot command line", () => {
       const out = pairingBlock({ ...base, link: tailnetIp });
       expect(out).toContain(qrToString(tailnetIp));
       expect(out).toContain("Phone         scan with your camera to open it in the browser");
-      expect(out).toContain("The MausBot app can't connect to 100.101.102.103:8799.");
+      expect(out).toContain("The DeepSeek Bot app can't connect to 100.101.102.103:8799.");
       expect(out).toContain("npx openmausbot serve --lan");
       expect(pairingBlock(base)).not.toContain("can't connect");
       expect(pairingBlock({ ...base, link: "http://192.168.1.20:8799/pair#code=ABCD-EFGH-JKLM" })).not.toContain("can't connect");
@@ -473,7 +473,7 @@ describe.skipIf(process.platform === "win32")("serve --tunnel", () => {
     child.stderr?.on("data", (chunk) => (err += String(chunk)));
     try {
       expect(await exited(child)).toBe(1);
-      expect(err).toContain("run openmausbot account login first");
+      expect(err).toContain("run deepseek-bot account login first");
       let dead = false;
       try {
         await fetch(`http://127.0.0.1:${port}/api/health`);

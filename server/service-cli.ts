@@ -30,7 +30,7 @@ export interface ServiceInstallInput {
   hasSentinel?: (script: string) => boolean;
   script: string;
   node: string;
-  /** Under npx: installs `deepseek-bot@version` into `prefix` and resolves whether npm succeeded. */
+  /** Under npx, install the verified release beside this service's data. */
   installCopy?: (prefix: string, version: string) => boolean;
   platform?: NodeJS.Platform;
   home?: string;
@@ -85,7 +85,7 @@ export function runServiceCommand(input: ServiceInstallInput, io: ServiceIo): nu
     home,
     bindsLowPorts: Boolean(input.domain),
     ...(input.label ? { label: input.label } : {}),
-    ...(script !== input.script ? { cliPrefix: "npx deepseek-bot" } : {}),
+    ...(script !== input.script ? { cliPrefix: "deepseek-bot" } : {}),
   };
   const rendered = platform === "darwin" ? launchdPlist(spec) : systemdUnit(spec);
   mkdirSync(input.dataDir, { recursive: true, mode: 0o700 });
@@ -109,20 +109,20 @@ function pinnedCopy(input: ServiceInstallInput, io: ServiceIo): string | null {
   } catch {
     version = undefined;
   }
+  if (version !== undefined && (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version))) {
+    io.error("Invalid server release version");
+    return null;
+  }
   const prefix = join(input.dataDir, "app", version ?? "latest");
-  const command = `npm install --prefix ${prefix} deepseek-bot@${version ?? "latest"}`;
+  const command = `deepseek-bot install-release --prefix ${JSON.stringify(prefix)}${version ? " --version " + version : ""}`;
   io.log(`this run comes from npx's cache, which npm prunes: installing deepseek-bot ${version ?? ""} into ${prefix} for the service`.replace("  ", " "));
-  const installed = (input.installCopy ?? installWithNpm)(prefix, version ?? "latest");
+  const installed = input.installCopy
+    ? input.installCopy(prefix, version ?? "latest")
+    : spawnSync(input.node, [input.script, "install-release", "--prefix", prefix, ...(version ? ["--version", version] : [])], { stdio: "inherit" }).status === 0;
   const script = join(prefix, "node_modules", "deepseek-bot", "dist-server", "openmausbot.js");
   if (installed && (input.exists ?? existsSync)(script)) return script;
   io.error(`could not install that copy. Run this, then the same service install command again from it:\n  ${command}\n  node ${script} service install …`);
   return null;
-}
-
-function installWithNpm(prefix: string, version: string): boolean {
-  mkdirSync(prefix, { recursive: true, mode: 0o700 });
-  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  return spawnSync(npm, ["install", "--prefix", prefix, `deepseek-bot@${version}`, "--no-audit", "--no-fund"], { stdio: "inherit", windowsHide: true }).status === 0;
 }
 
 function bundleHasSentinel(script: string): boolean {

@@ -1,4 +1,4 @@
-// The servers `openmausbot login` signed in to, like kubectl's contexts: servers.json names each server and which one is
+// The servers `deepseek-bot login` signed in to, like kubectl's contexts: servers.json names each server and which one is
 // current; the session itself is in the macOS Keychain, or in a file only this user can read elsewhere. Nothing here is
 // ever printed. Paths come from the environment the command runs with, never from the process's own home.
 import { spawnSync } from "node:child_process";
@@ -72,7 +72,7 @@ export class SavedServers {
       const parsed = JSON.parse(readFileSync(file, "utf8")) as SavedFile;
       return { ...(typeof parsed.current === "string" ? { current: parsed.current } : {}), servers: parsed.servers && typeof parsed.servers === "object" ? parsed.servers : {} };
     } catch {
-      throw new HeadlessError(`${file} could not be read`, EXIT.failed, "fix or remove it, then run openmausbot login again");
+      throw new HeadlessError(`${file} could not be read`, EXIT.failed, "fix or remove it, then run deepseek-bot login again");
     }
   }
 
@@ -108,7 +108,7 @@ export class SavedServers {
 
   use(name: string): void {
     const saved = this.read();
-    if (!saved.servers[name]) throw new HeadlessError(`no saved server named "${name}"`, EXIT.notFound, "openmausbot servers lists them");
+    if (!saved.servers[name]) throw new HeadlessError(`no saved server named "${name}"`, EXIT.notFound, "deepseek-bot servers lists them");
     this.write({ ...saved, current: name });
   }
 

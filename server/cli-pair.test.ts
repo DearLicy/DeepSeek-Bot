@@ -81,7 +81,7 @@ afterEach(async () => {
 
 const printed = () => vi.mocked(console.log).mock.calls.map(([line]) => String(line)).join("\n");
 
-describe("openmausbot pair", () => {
+describe("deepseek-bot pair", () => {
   it("never asks anything: one code, the running server's own link, a QR, and the phone command", async () => {
     expect(await runPair(options)).toBe(0);
     expect(mocks.ui.choose).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe("openmausbot pair", () => {
     expect(printed()).toMatch(new RegExp(`Pairing code {3}${code} {3}works once, until .+ · everything`));
     expect(printed()).toContain(`Link           ${advertisedOrigin}/pair#code=${code}`);
     expect(printed()).toMatch(/[▀▄█]/);
-    expect(printed()).toContain("For a phone (chat and approvals only)   openmausbot pair --phone");
+    expect(printed()).toContain("For a phone (chat and approvals only)   deepseek-bot pair --phone");
     expect(printed()).not.toContain("doesn't reach");
   });
 
@@ -127,7 +127,7 @@ describe("openmausbot pair", () => {
     });
     expect(await runPair(options)).toBe(0);
     expect(printed()).toContain(`http://127.0.0.1:${options.port}/pair#code=${code}`);
-    expect(printed()).toContain("pick a way in first: openmausbot serve --help");
+    expect(printed()).toContain("pick a way in first: deepseek-bot serve --help");
     expect(printed()).not.toMatch(/[▀▄█]/);
   });
 
@@ -145,21 +145,21 @@ describe("openmausbot pair", () => {
     const failure = await runPair(options).then(() => null, (error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     const message = (failure as Error).message;
-    expect(message).toContain("The OpenMausBot desktop app runs this server");
+    expect(message).toContain("The DeepSeek Bot desktop app runs this server");
     expect(message).toContain("Settings → Devices");
     // A terminal `serve` would not get the keys the app keeps in its own credential store, so it is not offered.
-    expect(message).not.toContain("openmausbot serve");
+    expect(message).not.toContain("deepseek-bot serve");
     expect(message).not.toContain("server refused to mint a pairing code");
   });
 
   it("says how to start a server when none runs", async () => {
     fetchMock.mockImplementation(async () => { throw new Error("offline"); });
     expect(await runPair(options)).toBe(1);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("No MausBot server is running here. Start it: openmausbot serve"));
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("No DeepSeek Bot server is running here. Start it: deepseek-bot serve"));
   });
 });
 
-describe("the phone-app link `openmausbot pair --phone android` scans", () => {
+describe("the phone-app link `deepseek-bot pair --phone android` scans", () => {
   const credential = `omb_pair_${"b".repeat(43)}`;
   const serverName = "Miguel's computer";
   const pairingResponse = (fields: Record<string, unknown>) => {
@@ -178,7 +178,7 @@ describe("the phone-app link `openmausbot pair --phone android` scans", () => {
     expect(await runPair({ ...options, phone: "android", publicUrl: explicitOrigin })).toBe(0);
     expect(printed()).not.toContain("deepseek-bot://");
     expect(printed()).not.toContain(credential);
-    expect(printed()).toContain("scan this with the MausBot app");
+    expect(printed()).toContain("scan this with the DeepSeek Bot app");
   });
 
   it("keeps a proxy path in the web link", async () => {

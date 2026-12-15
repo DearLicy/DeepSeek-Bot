@@ -27,7 +27,7 @@ vi.mock("./PhoneSetupFlow", () => ({
 
 const { RichMessageRow, richRowKind } = await import("./RichMessageRow");
 
-const TEXT = "Let my other computers connect: this is turned on in MausBot on the computer itself, in Settings → Devices, with the switch on the Private network row.";
+const TEXT = "Let my other computers connect: this is turned on in DeepSeek Bot on the computer itself, in Settings → Devices, with the switch on the Private network row.";
 const message = { id: "m1", role: "bot", kind: "text", text: TEXT, settingsCard: { id: "other-computers" } } as unknown as Message;
 const off = { on: false, since: null };
 const state = (tailscale: object = off, extra: Partial<CompanionState> = {}) => ({ enabled: false, keepAwake: false, port: 8810, devices: [], pairing: null, notices: [], routes: { wifi: off, relay: off, https: off, tailscale }, ...extra });

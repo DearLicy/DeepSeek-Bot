@@ -11,7 +11,7 @@ import type { VerbContext, VerbOutcome } from "./context.ts";
 type Rec = Record<string, any>;
 
 /** The command that makes a pairing code on a server, whichever way that server was installed. */
-const PAIR_ON_SERVER = "npx deepseek-bot pair (Docker: docker compose exec omb deepseek-bot pair)";
+const PAIR_ON_SERVER = "deepseek-bot pair (Docker: docker compose exec omb deepseek-bot pair)";
 
 const isLoopback = (origin: string) => /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(origin);
 
@@ -77,7 +77,7 @@ export async function connectVerb(ctx: VerbContext): Promise<VerbOutcome> {
   let code = secret;
   if (!code && !isLoopback(origin)) throw usageError("a workspace elsewhere needs a pairing code", pairHint);
   if (described?.status !== 200 || typeof described.body.environmentId !== "string") {
-    throw new HeadlessError(`no DeepSeek Bot server answers at ${origin}`, EXIT.unreachable, "check the address, and that the server is running with a way in (see openmausbot serve --help on the server)");
+    throw new HeadlessError(`no DeepSeek Bot server answers at ${origin}`, EXIT.unreachable, "check the address, and that the server is running with a way in (see deepseek-bot serve --help on the server)");
   }
   const label = flag(ctx.flags, "label")?.trim() || "deepseek-bot CLI";
   if (!code) {

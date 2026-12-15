@@ -25,7 +25,7 @@ export function findBot(bots: readonly Rec[], wanted: string): Rec {
   if (named.length > 1) {
     throw usageError(`"${wanted}" names ${named.length} bots: ${named.map((bot) => `${bot.name} (id ${bot.id})`).join("; ")}`, "use the id");
   }
-  throw new HeadlessError(`no bot named "${wanted}"`, EXIT.notFound, "openmausbot status lists them");
+  throw new HeadlessError(`no bot named "${wanted}"`, EXIT.notFound, "deepseek-bot status lists them");
 }
 
 export type Selection = { kind: "names"; bots: Rec[] } | { kind: "team"; team: string; bots: Rec[] } | { kind: "all"; bots: Rec[] };
@@ -151,7 +151,7 @@ async function confirmPlan(ctx: VerbContext, client: HeadlessClient, plan: { doi
     return { result: { ok: true, dryRun: true, server: client.baseUrl, ...plan.result }, exitCode: EXIT.done, human: [`Would ${header.charAt(0).toLowerCase()}${header.slice(1)}`, ...plan.lines, "Nothing was changed (--dry-run)."] };
   }
   if (!client.explicit) {
-    throw usageError("this deletes or stops things, so name the server it is for", "sign in with openmausbot login, or pass --url or --port");
+    throw usageError("this deletes or stops things, so name the server it is for", "sign in with deepseek-bot login, or pass --url or --port");
   }
   if (ctx.flags.yes === true) return null;
   if (!ctx.interactive) throw usageError(`this would ${plan.doing.charAt(0).toLowerCase()}${plan.doing.slice(1)} on ${where}: add --yes to go ahead`, "or --dry-run to only see the list");
@@ -194,7 +194,7 @@ async function pauseBots(ctx: VerbContext, client: HeadlessClient, selection: Se
     result: { ok: true, action: verb, requests: bodies, stopped },
     exitCode: EXIT.done,
     human: paused
-      ? [`Paused ${what}${stopped ? `, and stopped ${plural(stopped, "conversation")} that ${stopped === 1 ? "was" : "were"} working` : ""}. A pause lasts across restarts: openmausbot bots resume ${selection.kind === "all" ? "--all" : selection.kind === "team" ? `--team "${selection.team}"` : "NAME"} undoes it.`]
+      ? [`Paused ${what}${stopped ? `, and stopped ${plural(stopped, "conversation")} that ${stopped === 1 ? "was" : "were"} working` : ""}. A pause lasts across restarts: deepseek-bot bots resume ${selection.kind === "all" ? "--all" : selection.kind === "team" ? `--team "${selection.team}"` : "NAME"} undoes it.`]
       : [`Resumed ${what}. A bot or team paused on its own stays paused.`],
   };
 }
@@ -224,7 +224,7 @@ export async function botsVerb(ctx: VerbContext): Promise<VerbOutcome> {
   const bots = await readBots(client);
   if (ctx.verb === "bots get") {
     const wanted = ctx.positionals[0]?.trim();
-    if (!wanted) throw usageError("name a bot", "openmausbot bots get NAME");
+    if (!wanted) throw usageError("name a bot", "deepseek-bot bots get NAME");
     const bot = findBot(bots, wanted);
     const held = await pausedBots(client);
     const tasks: Rec[] = bot.tasks ?? [];
@@ -275,7 +275,7 @@ async function deleteThreads(ctx: VerbContext, client: HeadlessClient, bot: Rec,
     exitCode: refused.length === 0 ? EXIT.done : busy ? EXIT.conflict : EXIT.notFound,
     human: [
       `Deleted ${plural(deleted.length, "conversation")} of ${bot.name}.`,
-      ...(refused.length ? [`Kept ${refused.length}: ${busy ? `${busy} working now (stop it first: openmausbot stop "${bot.name}")` : ""}${refused.length - busy ? `${busy ? "; " : ""}${refused.length - busy} not found` : ""}.`] : []),
+      ...(refused.length ? [`Kept ${refused.length}: ${busy ? `${busy} working now (stop it first: deepseek-bot stop "${bot.name}")` : ""}${refused.length - busy ? `${busy ? "; " : ""}${refused.length - busy} not found` : ""}.`] : []),
     ],
   };
 }
@@ -302,10 +302,10 @@ export async function threadsVerb(ctx: VerbContext): Promise<VerbOutcome> {
     return deleteThreads(ctx, client, bot, tasks, true);
   }
   const action = ctx.verb.slice("threads ".length);
-  if (!threadIds.length) throw usageError(`name the conversations to ${action}`, "openmausbot threads list BOT shows their ids");
+  if (!threadIds.length) throw usageError(`name the conversations to ${action}`, "deepseek-bot threads list BOT shows their ids");
   const picked = [...new Map(threadIds.map((id) => {
     const task = tasks.find((candidate) => candidate.threadId === id);
-    if (!task) throw new HeadlessError(`${bot.name} has no conversation ${id}`, EXIT.notFound, `openmausbot threads list "${bot.name}" shows them`);
+    if (!task) throw new HeadlessError(`${bot.name} has no conversation ${id}`, EXIT.notFound, `deepseek-bot threads list "${bot.name}" shows them`);
     return [id, task] as const;
   })).values()];
   if (ctx.verb === "threads delete") return deleteThreads(ctx, client, bot, picked, false);

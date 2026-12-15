@@ -278,7 +278,7 @@ describe("Move from Grok Bot", () => {
     await tick();
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Link for Grok Bot"]')!.value).toBe(link);
     expect(shown()).toContain("open Connect apps, choose Add a custom connector at the bottom, name it DeepSeek Bot, paste this as the Server URL, then choose Add plugin");
-    await act(async () => button("Add the MausBot bot in Grok Bot")!.click());
+    await act(async () => button("Add the DeepSeek Bot bot in Grok Bot")!.click());
     expect(openExternal).toHaveBeenCalledWith("https://x.ai/bot/3i4Tvjckmdk05UwntFeNo");
     expect(host.querySelector("[data-grok-move-arrived]")).toBeNull();
 

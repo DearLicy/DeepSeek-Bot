@@ -131,7 +131,7 @@ describe("Who responds", () => {
       ["member:bench", "Vendor Bench", "false"],
       ["member:paper", "Paperwork", "false"],
       ["member:match", "Matcher", "false"],
-      ["auto", "Let MausBot choose", "false"],
+      ["auto", "Let DeepSeek Bot choose", "false"],
       ["everyone", "Everyone", "false"],
       ["mentions", "Only who I @mention", "false"],
     ]);

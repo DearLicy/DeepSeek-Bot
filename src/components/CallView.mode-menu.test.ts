@@ -207,7 +207,7 @@ describe("the call mode menu", () => {
   it("shows Take turns disabled with its reason where this page can't take turns", () => {
     const turnsUnavailable = {
       label: "Calls where you take turns need the desktop app",
-      reason: "They listen from this computer, so they need MausBot on a Mac, Windows or Linux computer.",
+      reason: "They listen from this computer, so they need DeepSeek Bot on a Mac, Windows or Linux computer.",
     };
     const markup = renderToStaticMarkup(createElement(CallModeMenu, { id: "m", mode: "live", turnsUnavailable, onChoose: vi.fn(), onClose: vi.fn() }));
     const [turns, live] = markup.split('role="menuitemradio"').slice(1);

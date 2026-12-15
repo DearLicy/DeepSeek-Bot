@@ -37,7 +37,7 @@ describe("deepseek-bot service", () => {
     const npx = { action: "install" as const, dataDir: join(dir, "x"), port: 8799, publicUrl: "https://maus.example.com", script: "/home/maus/.npm/_npx/deadbeef/node_modules/deepseek-bot/dist-server/openmausbot.js", node: "/usr/bin/node", platform: "linux" as const, home: "/home/maus", user: "maus" };
     const installs: string[] = [];
     expect(runServiceCommand({ ...npx, installCopy: (prefix) => { installs.push(prefix); return false; } }, io)).toBe(1);
-    expect(err.join("\n")).toContain(`npm install --prefix ${join(dir, "x", "app", "latest")} deepseek-bot@latest`);
+    expect(err.join("\n")).toContain(`deepseek-bot install-release --prefix ${JSON.stringify(join(dir, "x", "app", "latest"))}`);
     expect(existsSync(join(dir, "x", "deepseek-bot.service"))).toBe(false);
     expect(runServiceCommand({ ...npx, installCopy: (prefix) => { installs.push(prefix); return true; }, exists: () => true }, io)).toBe(0);
     const pinned = readFileSync(join(dir, "x", "deepseek-bot.service"), "utf8");
@@ -45,7 +45,7 @@ describe("deepseek-bot service", () => {
     expect(pinned).toContain(`ExecStart=/usr/bin/node ${/[\s"\\]/.test(script) ? `"${script.replace(/[\\"]/g, "\\$&")}"` : script} serve`);
     expect(pinned).toContain("--public-url https://maus.example.com");
     expect(pinned).not.toContain("--no-pair");
-    expect(pinned).toContain('Environment="OMB_CLI_PREFIX=npx deepseek-bot"');
+    expect(pinned).toContain('Environment="OMB_CLI_PREFIX=deepseek-bot"');
     expect(installs).toEqual([join(dir, "x", "app", "latest"), join(dir, "x", "app", "latest")]);
   });
 

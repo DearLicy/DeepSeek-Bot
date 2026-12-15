@@ -88,7 +88,7 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
-  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
+  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" }, features: { promotions: true } } };
   stageIntro(null);
   setWelcomingBot(null);
   host = document.createElement("div");
@@ -308,6 +308,12 @@ describe("as a first run lands in the chat", () => {
 
 describe("in Advanced mode", () => {
   beforeEach(() => { f.advanced = true; });
+
+  it("keeps local setup steps without offering a plan when not opted in", async () => {
+    f.state = { ...f.state, config: { profile: { name: "" } } };
+    await show();
+    expect(chips()).toEqual(["bots", "apps", "phone"]);
+  });
 
   it("is the one bubble it always was: who it is, the setup still to do, and asks", async () => {
     await show();

@@ -1,4 +1,4 @@
-// Routine reconciliation and export for `openmausbot team apply` / `team export`.
+// Routine reconciliation and export for `deepseek-bot team apply` / `team export`.
 import { fitsOnOneLine } from "../../shared/bot-profile.ts";
 import { lineDiff } from "../../shared/line-diff.ts";
 import { EXIT, HeadlessError } from "./args.ts";

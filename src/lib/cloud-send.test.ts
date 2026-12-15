@@ -127,8 +127,8 @@ describe("the one-time move's line", () => {
   });
 
   it("names what did not move and why, on a failing line and on the done line, for My Cloud and a server of the person's own", () => {
-    const items = [{ label: "tidy", error: "OpenMausBot on this computer did not answer." }, { label: "Reply to email", error: "This app automation stays on the computer it came from." }];
-    const lines = ["tidy: OpenMausBot on this computer did not answer.", "Reply to email: This app automation stays on the computer it came from."];
+    const items = [{ label: "tidy", error: "DeepSeek Bot on this computer did not answer." }, { label: "Reply to email", error: "This app automation stays on the computer it came from." }];
+    const lines = ["tidy: DeepSeek Bot on this computer did not answer.", "Reply to email: This app automation stays on the computer it came from."];
     expect(moveLine({ phase: "copy", failing: { error: "Some of this computer's things did not reach My Cloud.", items } }, "local")).toMatchObject({ kind: "failed", retry: true, extra: lines });
     expect(moveLine({ phase: "copy", failing: { error: null, items }, place: "Garage server" }, "local")).toMatchObject({ kind: "failed", retry: true, extra: lines, place: "Garage server" });
     const left = items.slice(1);

@@ -53,7 +53,7 @@ describe("the remote access diagnosis", () => {
     expect(signedOut.next).toEqual(["Sign in under Anywhere, through DeepSeek Bot in Phone & devices. It is a separate sign-in from Your account."]);
     const refused = diagnoseRemoteAccess({ account: signedIn, companion: companion({ relayToken: { state: "waiting", code: "sign_in" }, e2e: { enabled: true, relay: "off", node: null, descriptor: null } }) });
     expect(refused.headline).toBe("This computer's sign-in was not accepted.");
-    expect(refused.next).toEqual(["MausBot asks again on its own within the hour, or as soon as you pair a phone."]);
+    expect(refused.next).toEqual(["DeepSeek Bot asks again on its own within the hour, or as soon as you pair a phone."]);
   });
 
   it("maps the account's control-plane codes to plain reasons", () => {

@@ -183,7 +183,7 @@ describe("each screen of the sheet says one thing and offers one next step", () 
 
   it("Sign in, email: create the account with a code, the profile's email filled in, and single sign-on in the browser", () => {
     const { html, tree, handlers } = panel({ kind: "sign-in", phase: { step: "email", intent: true, problem: null } });
-    inOrder(text(html), ["Plans", "Create your MausBot account", "We'll email you a code. No password to remember.", "Email", "Send code",
+    inOrder(text(html), ["Plans", "Create your DeepSeek Bot account", "We'll email you a code. No password to remember.", "Email", "Send code",
       "Uses the email from your profile. You can change it.", "Work account with single sign-on? Continue in browser"]);
     const field = tree.find(node => node.props.id === "cloud-add-email")!;
     expect([field.props.value, field.props.type, field.props.autoComplete]).toEqual([EMAIL, "email", "email"]);

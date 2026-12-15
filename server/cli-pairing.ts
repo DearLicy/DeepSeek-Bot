@@ -57,7 +57,7 @@ export function pairingBlock(input: {
   lines.push("");
   lines.push(qrToString(scanInvite ? input.inviteUrl! : input.link));
   if (appRefuses) {
-    lines.push(`The MausBot app can't connect to ${new URL(input.link).host}. It needs HTTPS, a home Wi-Fi address or a .ts.net name:`);
+    lines.push(`The DeepSeek Bot app can't connect to ${new URL(input.link).host}. It needs HTTPS, a home Wi-Fi address or a .ts.net name:`);
     lines.push(`give this server an https:// address, or use ${input.prefix} serve --lan or ${input.prefix} serve --tailscale in place of this one.`);
   }
   if (!input.chatOnly) lines.push(`For a phone (chat and approvals only)   ${input.prefix} pair --phone`);
@@ -117,7 +117,7 @@ export function relayPairingBlock(body: Record<string, unknown>, chatOnly: boole
   if (!chatOnly || !isStatus(body.relay) || !invite || typeof body.expiresAt !== "number") return null;
   const lines = [
     `Phone pairing   works once, until ${untilText(body.expiresAt, now)} · chat and approvals`,
-    "  Scan with the MausBot app. It connects through MausBot Relay, end-to-end encrypted: no address, open port or VPN needed.",
+    "  Scan with the DeepSeek Bot app. It connects through MausBot Relay, end-to-end encrypted: no address, open port or VPN needed.",
     "",
     qrToString(invite),
     ...relayProblemLines(body.relay, prefix),

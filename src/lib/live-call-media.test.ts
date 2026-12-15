@@ -466,7 +466,7 @@ describe("live call media", () => {
     await startLiveCall({ botId: "b1", threadId: "t1" });
     expect(liveMedia()).toMatchObject({
       phase: "failed",
-      notice: "Live calls need a microphone, and this window can't use one. Open MausBot at a secure https address to make the call.",
+      notice: "Live calls need a microphone, and this window can't use one. Open DeepSeek Bot at a secure https address to make the call.",
       action: null,
     });
     expect(currentCall()).toBeNull();

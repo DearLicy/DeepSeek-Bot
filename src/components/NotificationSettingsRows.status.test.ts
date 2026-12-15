@@ -93,7 +93,7 @@ it("in a browser, a test shows a banner and says where to look if it didn't appe
   permission = "granted";
   await mount();
   await click("Send a test");
-  expect(shown).toEqual([{ title: "MausBot can notify you", options: expect.objectContaining({ tag: "openmausbot:test", silent: false }) }]);
+  expect(shown).toEqual([{ title: "DeepSeek Bot can notify you", options: expect.objectContaining({ tag: "openmausbot:test", silent: false }) }]);
   expect(container.textContent).toContain("Test sent. Didn't see it?");
 });
 
@@ -133,7 +133,7 @@ it("in the desktop app, a test the system showed turns the row on, and one it re
   expect(container.textContent).toContain("Check that notifications reach you");
   expect(container.textContent).not.toContain("aren't on yet");
   await click("Send a test");
-  expect(bridge.test).toHaveBeenCalledWith({ title: "MausBot can notify you", body: expect.any(String), silent: false });
+  expect(bridge.test).toHaveBeenCalledWith({ title: "DeepSeek Bot can notify you", body: expect.any(String), silent: false });
   expect(prefs.setFinishedNotifications, "a test never turns a switch the person set").not.toHaveBeenCalled();
   expect(container.textContent).toContain("Notifications are on");
   expect(container.textContent).toContain("Test sent.");

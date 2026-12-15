@@ -91,7 +91,7 @@ describe("failed turn text", () => {
 });
 
 describe("a failed turn the server words as a notice", () => {
-  const restarted = { name: "error: turn interrupted — OpenMausBot restarted", ok: false as const, nameCode: "chat.notice.restartInterrupted" };
+  const restarted = { name: "error: turn interrupted — DeepSeek Bot restarted", ok: false as const, nameCode: "chat.notice.restartInterrupted" };
   it("previews in the person's language with its code, and in English without one", () => {
     setLocale("pt-br");
     try {

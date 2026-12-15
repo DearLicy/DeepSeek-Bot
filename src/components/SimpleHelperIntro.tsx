@@ -1,3 +1,4 @@
+import { promotionsEnabled } from "@/lib/feature-flags";
 import { productName } from "@/lib/brand";
 import { useEffect, useRef, useState } from "react";
 
@@ -176,7 +177,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
     phonePaired: look.phonePaired,
     importFound: look.importFound,
     notificationsOff: offersNotificationChip(notifications),
-  });
+  }).filter((chip) => chip !== "cloud" || promotionsEnabled(state.config));
   const typing = staged && ai !== "none" && shown === 4 && Boolean(bot);
   return (
     <div data-helper-intro={message.id} className="flex w-full flex-col items-start gap-1">

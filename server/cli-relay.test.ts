@@ -28,7 +28,7 @@ describe("openmausbot serve --relay", () => {
   it("prints the relay QR for a phone code, and the usual block for everything else", () => {
     const body = { inviteUrl: invite, expiresAt: Date.now() + 600_000, relay: status() };
     const block = relayPairingBlock(body, true, "openmausbot")!;
-    expect(block).toContain("Scan with the MausBot app. It connects through MausBot Relay, end-to-end encrypted");
+    expect(block).toContain("Scan with the DeepSeek Bot app. It connects through MausBot Relay, end-to-end encrypted");
     expect(block).toContain("Paired phones: 1 of 20. Remove one: openmausbot devices revoke ID");
     expect(relayPairingBlock(body, false, "openmausbot")).toBeNull();
     expect(relayPairingBlock({ ...body, relay: undefined }, true, "openmausbot")).toBeNull();

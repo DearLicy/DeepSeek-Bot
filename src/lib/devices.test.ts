@@ -131,9 +131,9 @@ describe("the device list", () => {
   it("shows a copy of MausBot's sessions as one device with one Remove", () => {
     const installation = "mbx_" + "A".repeat(22);
     const sessions = [
-      { id: "m1", label: "MausBot (Chrome)", scopes: ["admin", "client"], lastSeenAt: NOW - 86_400_000, installation },
+      { id: "m1", label: "DeepSeek Bot (Chrome)", scopes: ["admin", "client"], lastSeenAt: NOW - 86_400_000, installation },
       { id: "laptop", label: "Chrome on Mac", scopes: ["admin"], lastSeenAt: NOW },
-      { id: "m2", label: "MausBot (Chrome)", scopes: ["admin", "client"], lastSeenAt: NOW - 1_000, installation },
+      { id: "m2", label: "DeepSeek Bot (Chrome)", scopes: ["admin", "client"], lastSeenAt: NOW - 1_000, installation },
     ];
     const devices = build({ sessions: { current: null, sessions } });
     expect(devices.map((device) => device.id)).toEqual(["here", `mausbot:${installation}`, "session:laptop"]);

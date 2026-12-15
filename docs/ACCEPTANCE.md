@@ -27,6 +27,10 @@
 
 [第一次逐屏预演](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49534743657) 遇到 runner 容器目录清理权限错误。已采用原工程的 noHostContainerEnv，在临时目录清理前写入诊断。当前状态以工作流和后续复核记录为准。
 
+[品牌版 81c1eac](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371870) 的原生 CI 和桌面身份测试通过。已查看 [Chromium 实测证据](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371870/artifacts/16877084018)，原生欢迎页、主页、菜单交互正常，遥测默认未勾选。侧栏显示长名称被截断，默认助手短名改为 DeepSeek，应用名仍是 DeepSeek Bot。[Actions 生成的图标](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371870/artifacts/16878510007) 已校验并回存。
+
+两轮对照预演分别定位到 [普通 Bot 写入内置欢迎状态被拒绝](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49535501256) 和 [模拟审批未出现](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371814)。这两次运行不计入逐屏通过。
+
 ## 旧原型证据
 
 [旧 Pages 工作流](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49527268825) 通过了旧 Chat Demo 预览的构建和部署。[旧工作服务验证](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49527839090) 验证了镜像、真实 DSH 启动和调度读取。这些记录只用于迁移参考，不计入上表。

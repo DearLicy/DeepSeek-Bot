@@ -99,7 +99,7 @@ describe("the seat banner", () => {
     draw(createElement(SeatLimitBanner, { enabled: true }));
     await act(async () => {});
     expect(host.querySelector("[data-seat-banner]")?.textContent).toBe(
-      "This server counts 23 people, more than the 20 seats on its plan. New invites wait until seats are added from your MausBot account. Nobody is signed out.",
+      "This server counts 23 people, more than the 20 seats on its plan. New invites wait until seats are added from your DeepSeek Bot account. Nobody is signed out.",
     );
     answer = { ...STATE, seatsUsed: 23, seatDomains: ["@acme.example", "@lab.acme.example"] };
     draw(createElement(SeatLimitBanner, { enabled: false }));

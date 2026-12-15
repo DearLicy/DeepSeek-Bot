@@ -285,7 +285,7 @@ describe("the Google card", () => {
 
   it("goes back to MausBot's Google app with the services it offers", async () => {
     await mount({ ...statusOf(["gmail", "drive"], ["gmail", "drive"], { source: "own", clientId: "own.apps.googleusercontent.com" }), builtInOffers: ["calendar", "drive"] });
-    await act(async () => button("Use MausBot’s Google app")!.click());
+    await act(async () => button("Use DeepSeek Bot’s Google app")!.click());
     await finishSignIn();
     expect(calls).toContainEqual(["PUT", "/api/mcp/google", { services: ["drive"], app: null }]);
     expect(calls).toContainEqual(["POST", "/api/mcp/servers/google-drive/sign-in", undefined]);
@@ -293,7 +293,7 @@ describe("the Google card", () => {
 
   it("offers no way back without a built-in app, and tells built-in users a refusal is ours to fix", async () => {
     await mount(statusOf(["drive"], ["drive"], { source: "own", clientId: "own.apps.googleusercontent.com" }));
-    expect(button("Use MausBot’s Google app")).toBeUndefined();
+    expect(button("Use DeepSeek Bot’s Google app")).toBeUndefined();
     await act(async () => root.unmount());
     host.remove();
     await mount({ ...statusOf(["drive"], ["drive"], { source: "built-in" }), problem: "agent-app" });

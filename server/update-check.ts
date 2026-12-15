@@ -54,12 +54,16 @@ function npmInstallScope(serverRoot: string | undefined, platform: NodeJS.Platfo
  * is pinned to it, and a Docker install passes it to deploy/update.sh unless that is the stable one update.sh takes anyway.
  */
 export function updateCommand(install: InstallKind, target?: { version: string; stable: boolean }, env: NodeJS.ProcessEnv = process.env, source: { serverRoot?: string; platform?: NodeJS.Platform } = {}): { command: string; restart: boolean } | undefined {
+  if (target && !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(target.version)) return undefined;
   const version = target && !target.stable ? ` --version ${target.version}` : "";
   switch (install) {
     case "docker": return { command: `git pull && ./update.sh${version}`, restart: false };
     case "podman-service": return { command: `${podmanServiceDir(env)}/update.sh${version}`, restart: false };
     case "podman": return { command: "git pull && cd deploy/podman && PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --env-file .env -f compose.yaml up -d --build", restart: false };
-    case "npm": return { command: `npm install ${npmInstallScope(source.serverRoot, source.platform)} deepseek-bot@${target?.version ?? "latest"}`, restart: true };
+    case "npm": {
+      const scope = npmInstallScope(source.serverRoot, source.platform);
+      return { command: `deepseek-bot install-release ${scope === "-g" ? "--global" : scope}${target ? " --version " + target.version : ""}`, restart: true };
+    }
     case "git": return { command: "git pull && pnpm install", restart: true };
     default: return undefined;
   }

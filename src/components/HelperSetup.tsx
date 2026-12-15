@@ -1,3 +1,4 @@
+import { promotionsEnabled } from "@/lib/feature-flags";
 import { useState } from "react";
 import { AppWindow, Bell, Bot as BotIcon, Cloud, Download, Mail, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
 
@@ -34,10 +35,11 @@ export function setupAction(step: SetupStep): Action {
 
 /** What is left to set up, under MausBot's intro on a new install (Advanced mode). */
 export function HelperSetup() {
-  const { aiReady, ownBots, onCloud, team } = useStoreSelector((s) => ({
+  const { aiReady, ownBots, onCloud, team, promotions } = useStoreSelector((s) => ({
     aiReady: s.instances.some(engineReady),
     ownBots: s.bots.filter((bot) => !bot.hidden && !bot.defaultBot).length,
     onCloud: s.config?.cloudHome === true,
+    promotions: promotionsEnabled(s.config),
     team: Boolean(s.config?.team),
   }), sameFields);
   const dispatch = useStoreDispatch();
@@ -47,7 +49,7 @@ export function HelperSetup() {
     onCloud,
     team,
     remote: typeof window !== "undefined" && window.ogb?.remoteClient?.active === true,
-  });
+  }).filter((step) => step !== "cloud" || promotions);
   if (!steps.length) return null;
   return (
     <div role="group" aria-label={t("helperIntro.setup")} data-helper-setup="" className="flex max-w-full flex-col items-start gap-1.5">

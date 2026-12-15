@@ -56,7 +56,7 @@ describe("server update check", () => {
     const serverRoot = join(prefix, "node_modules", "deepseek-bot", "dist-server");
     mkdirSync(serverRoot, { recursive: true });
     const check = () => createUpdateChecker({ current: "0.1.199", install: "npm", serverRoot, fetch: github("v0.1.201", "0.1.200") })();
-    const expectedGlobal = { command: "npm install -g deepseek-bot@0.1.200", restart: true };
+    const expectedGlobal = { command: "deepseek-bot install-release --global --version 0.1.200", restart: true };
     try {
       expect(await check()).toMatchObject(expectedGlobal);
       mkdirSync(join(prefix, "package.json"));
@@ -68,7 +68,7 @@ describe("server update check", () => {
       }
       writeFileSync(join(prefix, "package.json"), JSON.stringify({ dependencies: { "deepseek-bot": "^0.1.199" } }));
       const quoted = `'${prefix.replaceAll("'", "'\"'\"'")}'`;
-      const local = { command: `npm install --prefix ${quoted} deepseek-bot@0.1.200`, restart: true };
+      const local = { command: `deepseek-bot install-release --prefix ${quoted} --version 0.1.200`, restart: true };
       const target = { version: "0.1.200", stable: true };
       expect(updateCommand("npm", target, {}, { serverRoot, platform: "win32" })).toEqual(expectedGlobal);
       expect(updateCommand("npm", target, {}, { serverRoot, platform: "linux" })).toEqual(local);
@@ -129,7 +129,7 @@ describe("server update check", () => {
     });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(STABLE_CHANNEL_URL, expect.anything());
-    expect(await createUpdateChecker({ current: "0.1.92", install: "npm", fetch })()).toMatchObject({ latest: "0.1.93", command: "npm install -g deepseek-bot@0.1.93", restart: true });
+    expect(await createUpdateChecker({ current: "0.1.92", install: "npm", fetch })()).toMatchObject({ latest: "0.1.93", command: "deepseek-bot install-release --global --version 0.1.93", restart: true });
   });
 
   it("offers nothing to a server that is already on the stable version or past it", async () => {
@@ -179,7 +179,7 @@ describe("server update check", () => {
     let now = 0;
     const fetch = github("v0.1.92", "0.1.92");
     const check = createUpdateChecker({ current: "0.1.92", install: "npm", fetch, now: () => now });
-    expect(await check()).toMatchObject({ available: false, latest: "0.1.92", command: "npm install -g deepseek-bot@0.1.92", restart: true });
+    expect(await check()).toMatchObject({ available: false, latest: "0.1.92", command: "deepseek-bot install-release --global --version 0.1.92", restart: true });
     now = 59 * 60_000;
     await check();
     expect(fetch).toHaveBeenCalledTimes(1);

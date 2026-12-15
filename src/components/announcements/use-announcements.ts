@@ -82,10 +82,11 @@ export function useAnnouncements(now: () => number = Date.now): Announcements {
   const team = Boolean(config?.team);
   const canSave = viewer?.canSave !== false;
   const cloudHome = Boolean(config?.cloudHome || viewer?.cloudHome);
-  const sponsors = promotionsEnabled(config) && (SPONSOR_CARDS_FOR_TEAM_MEMBERS || !team || viewer?.canSave === true);
+  const promotions = promotionsEnabled(config);
+  const sponsors = promotions && (SPONSOR_CARDS_FOR_TEAM_MEMBERS || !team || viewer?.canSave === true);
   const facts: HistoryFacts = {
     branded, organization, remote, team, canSave, sponsors,
-    cloudSale: Boolean(bridge && desktop), cloudCards: Boolean(bridge || (!remote && cloudHome && window.ogb?.cloudPlan)),
+    cloudSale: promotions && Boolean(bridge && desktop), cloudCards: promotions && Boolean(bridge || (!remote && cloudHome && window.ogb?.cloudPlan)),
     modelgo: sponsors && modelgoOfferable(config?.managedPolicy),
   };
   const surface = announcementSurface(local, cloudHome);

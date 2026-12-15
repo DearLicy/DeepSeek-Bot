@@ -5,7 +5,7 @@ import { formatServerText, type ServerErrorBody, type ServerTextParams } from ".
 /** The client translates by key and falls back to this English, which the server keeps sending for older clients. */
 export const USER_ERROR = {
   "serverError.auth.browserNotSignedIn":
-    "unauthorized: this browser is not signed in. Open the sign-in link that openmausbot serve or openmausbot pair prints on this computer, or pair it with a code from Settings → Devices",
+    "unauthorized: this browser is not signed in. Open the sign-in link that deepseek-bot serve or deepseek-bot pair prints on this computer, or pair it with a code from Settings → Devices",
   "serverError.auth.sessionExpired": "unauthorized: this session has expired or was revoked; pair this device again",
   "serverError.auth.sessionRevoked": "unauthorized: this session has expired or was revoked",
   "serverError.auth.roleChanged": "unauthorized: your role in this team changed; pair this device again",
@@ -186,7 +186,7 @@ export const USER_ERROR = {
   "serverError.browser.restartingUnresponsive": "The browser stopped responding, so it is being restarted. The live view reconnects by itself.",
   "serverError.browser.signedInSitesMyChrome": "This profile uses your own Chrome. Sign in and out of sites there.",
   "serverError.browser.signedInSitesNewBrowser": "The new browser does not list signed-in sites yet. Sign out in the browser itself, or turn off New browser in Settings.",
-  "serverError.computer.desktopOnly": "Only the OpenMausBot app on this computer can let a bot use it. Open the app here, or let the bot work in its own browser or on a cloud desktop instead.",
+  "serverError.computer.desktopOnly": "Only the DeepSeek Bot app on this computer can let a bot use it. Open the app here, or let the bot work in its own browser or on a cloud desktop instead.",
   "serverError.computer.permissionsThenRestart": "OpenMausBot can't use this computer yet — make sure OpenMausBot has the permissions it asks for, then restart it",
   "serverError.computer.notReadyDetail": "OpenMausBot can't use this computer yet — {reason}",
   "serverError.computer.notReadyMacPermission": "OpenMausBot can't use this computer yet — {reason}. Relaunch OpenMausBot after granting the missing macOS permission.",

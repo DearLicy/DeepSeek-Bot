@@ -1659,7 +1659,7 @@ describe("sharing this computer", () => {
 
   it("lists each computer, browser and open link with Remove, and leaves out phones", async () => {
     sessions = [
-      { id: "s-mac", label: "MausBot on Mac", scopes: ["admin", "client"], createdAt: NOW - 9e8, lastSeenAt: NOW - 60_000, expiresAt: NOW + 9e8, audience: "own", pairedAgainAt: NOW - 60_000 },
+      { id: "s-mac", label: "DeepSeek Bot on Mac", scopes: ["admin", "client"], createdAt: NOW - 9e8, lastSeenAt: NOW - 60_000, expiresAt: NOW + 9e8, audience: "own", pairedAgainAt: NOW - 60_000 },
       { id: "s-phone", label: "Ada’s iPhone", scopes: ["admin", "client"], createdAt: NOW - 9e8, lastSeenAt: NOW, expiresAt: NOW + 9e8, deviceKind: "phone" },
     ];
     const seen: Array<{ method: string; path: string; body: string }> = [];

@@ -39,7 +39,7 @@ export const HEADLESS_USAGE = `Drive a running workspace (scripts, CI, other age
   progress goes to stderr (--quiet drops it). Exit: 0 done, 1 failed, 2 usage, 4 needs login, 5 not allowed,
   6 busy, 7 not found. deepseek-bot help VERB for the details.`;
 
-/** The usage text, its commands written the way this CLI was started (`npx deepseek-bot …`). */
+/** The usage text, its commands written the way this CLI was started (`deepseek-bot …`). */
 export function usage(prefix = "deepseek-bot"): string {
   return USAGE.split("\n").map((line) => line.replace(/^(\s+)deepseek-bot(?= )/, `$1${prefix}`)).join("\n");
 }
@@ -53,6 +53,7 @@ export const USAGE = `deepseek-bot — your team of AI bots, ready in a few step
                     [--public-url https://host | --domain HOST | --tunnel | --tailscale] [--lan] [--relay]
   deepseek-bot pair  [--label NAME] [--phone [ios|android]] [--ttl 24h] [--public-url https://host]
   deepseek-bot devices [revoke ID]
+  deepseek-bot install-release (--global | --prefix DIR) [--version VERSION]
   deepseek-bot --version
   deepseek-bot account login [--email you@example.com] [--relay] | logout | status
   deepseek-bot access list | add EMAIL [--chat-only] | remove EMAIL
@@ -132,6 +133,6 @@ Ways in (pick one; --lan can join any):
 
 ${HEADLESS_USAGE}
 
-Install once with \`npm install -g deepseek-bot\`, then type \`deepseek-bot\`.
-Or run without a global install: \`npx deepseek-bot\`. Node 24+ is required.
+Use the verified server archive from https://github.com/DearLicy/DeepSeek-Bot/releases.
+Node 24+ is required.
 `;

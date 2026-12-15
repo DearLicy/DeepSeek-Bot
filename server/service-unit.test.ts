@@ -51,7 +51,7 @@ describe("service units", () => {
   });
 
   it("refuses to point a service at an npx cache, and knows where each platform's file goes", () => {
-    expect(unstableInstallWarning("/home/maus/.npm/_npx/abc123/node_modules/deepseek-bot/cli.js")).toMatch(/npm install -g deepseek-bot/);
+    expect(unstableInstallWarning("/home/maus/.npm/_npx/abc123/node_modules/deepseek-bot/cli.js")).toMatch(/deepseek-bot install-release --global/);
     expect(unstableInstallWarning("/usr/lib/node_modules/deepseek-bot/cli.js")).toBeNull();
     const linux = servicePlan("linux", "/home/maus/.deepseek-bot");
     expect(linux?.installed).toBe("/etc/systemd/system/deepseek-bot.service");
