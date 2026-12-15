@@ -1,0 +1,63 @@
+name: Work service
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - apps/server/**
+      - apps/desktop/harness*.mjs
+      - .github/workflows/server.yml
+  pull_request:
+    paths:
+      - apps/server/**
+      - apps/desktop/harness*.mjs
+      - .github/workflows/server.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.13.1
+      - run: node --test apps/desktop/*.test.mjs apps/server/*.test.mjs
+      - run: docker build -f apps/server/Dockerfile -t deepseek-bot-server .
+      - run: docker run --rm --network none deepseek-bot-server node apps/server/smoke.mjs
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save deepseek-bot-server | gzip > work-service.tar.gz
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: work-service-image
+          path: work-service.tar.gz
+          retention-days: 2
+  publish:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: work-service-image
+      - name: Publish verified image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load < work-service.tar.gz
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-server"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag deepseek-bot-server "$image:$GITHUB_REF_NAME"
+          docker push "$image:$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            docker tag deepseek-bot-server "$image:latest"
+            docker push "$image:latest"
+          fi

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -12,6 +11,7 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const pluginPath = fileURLToPath(new URL('./harness-plugin.mjs', import.meta.url))
 
 async function makeFixture(t) {
+  await mkdir(join(repoRoot, '.tmp'), { recursive: true })
   const root = await mkdtemp(join(repoRoot, '.tmp', 'harness-test-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const home = join(root, 'home')
@@ -108,12 +108,34 @@ test('plugin uses official workspace and session operations for task lifecycle',
   const calls = []
   const workspace = {
     id: 'workspace-fixture',
-    attachSession: async (id) => { calls.push(['attachSession', id]) },
+    sessionIds: ['session-fixture'],
   }
+  const hooks = new Map()
+  const ready = Promise.withResolvers()
+  const clock = []
   const ctx = {
+    on: (name, fn) => { hooks.set(name, fn); return () => hooks.delete(name) },
+    get: name => name === 'schedule' ? {
+      create: async input => {
+        const item = { ...input, id:'test-timer', kind:'every', everySeconds: input.timing.every_seconds, scheduledAt:'2030-01-01T00:00:00Z' }
+        clock.push(item)
+        return item
+      },
+      catalog: async () => clock,
+      edit: async input => ({ deleted: input.id === clock.pop().id && input.action === 'delete' }),
+    } : undefined,
+
     workspaceRegistry: { create: async path => { calls.push(['workspace.create', path]); return workspace } },
     sessionController: {
       create: async request => { calls.push(['session.create', request]); return { sessionId: 'session-fixture' } },
+      async *follow(request, signal) {
+        assert.equal(request.address.sessionId, 'session-fixture')
+        yield { type: 'snapshot', cursor: 41, records: [] }
+        await ready.promise
+        yield { type: 'event', event: { type: 'assistant/message', seq:42, data:{message:{content:[{ type:'text', text:'工作完成' },{type:'reasoning',text:'private'}]}} } }
+        yield { type: 'event', event: { type:'turn/end', seq:43, data:{reason:{kind:'completed'}} } }
+        await new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}))
+      },
       rename: async request => { calls.push(['session.rename', request]) },
       selectModel: async request => { calls.push(['session.selectModel', request]); return { selected: request } },
       prompt: async (request) => { calls.push(['session.prompt', request]); return { accepted: true } },
@@ -150,14 +172,43 @@ test('plugin uses official workspace and session operations for task lifecycle',
   })
 
   assert.deepEqual((await call('ipc-state', 'status', { sessionId: 'session-fixture' })).result, {
-    running: true, active: false, pendingInput: ['question'], queued: 2, cursor: 41,
+    running: true, active: false, pendingInput: ['question'], queued: 2, cursor: 41, events: [], requests: [],
   })
   assert.deepEqual((await call('ipc-stop', 'stop', { sessionId: 'session-fixture' })).result, { accepted: true })
   assert.deepEqual(calls.find(([name]) => name === 'session.cancel')[1], { sessionId: 'session-fixture' })
 
   const reused = await call('ipc-reuse', 'run', { sessionId: 'session-fixture', text: 'Continue' })
   assert.equal(reused.result.sessionId, 'session-fixture')
-  assert.ok(calls.some(([name, id]) => name === 'attachSession' && id === 'session-fixture'))
+  const sessionId = 'session-fixture'
+  const request = {agent: {session:{id:sessionId}}, toolName:'edit', reason:'修改测试文件'}
+  const approval = hooks.get('approval/request')(request)
+  const card = (await call('status', 'status', {sessionId})).result.requests[0]
+  assert.equal(card.kind, 'approval')
+  assert.match(card.text, /修改测试文件/)
+  assert.ok((await call('bad', 'respond', {sessionId, id:card.id, answer:'yes'})).error)
+  assert.ok((await call('good', 'respond', {sessionId, id:card.id, answer:'allow'})).result.accepted)
+  assert.equal(await approval, 'allowed-once')
+  assert.ok((await call('again', 'respond', {sessionId, id:card.id, answer:'allow'})).error)
+  const question = hooks.get('user-questions/request')({agent:request.agent,questions:[{id:'choice',question:'分支？'}]})
+  const q = (await call('status', 'status', {sessionId})).result.requests[0]
+  await call('question', 'respond', {sessionId, id:q.id, answer:'main'})
+  assert.deepEqual(await question, {answers:[{id:'choice',selected:[],custom:'main'}]})
+  for (const method of ['status', 'stop', 'run', 'addSchedule']) {
+    assert.match((await call('bad', method, {sessionId:'foreign', text:'bad'})).error.message, /outside/)
+  }
+  const schedule = (await call('s', 'addSchedule', {sessionId, everyMinutes:5, text:'refresh'})).result
+  assert.deepEqual((await call('s', 'schedules', {})).result, [schedule])
+  assert.equal(schedule.everyMinutes, 5)
+  assert.ok((await call('s', 'removeSchedule', {id:schedule.id})).result.accepted)
+  assert.deepEqual(clock, [])
+  ctx.sessionController.state = async () => ({active:true, running:false, pendingInput:[], queue:[], cursor:43})
+  ready.resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  const completed = (await call('status', 'status', {sessionId})).result
+  assert.equal(completed.output, '工作完成')
+  assert.equal(completed.outcome, 'completed')
+  assert.equal(completed.cursor, 43)
+
   dispose()
   const sentCount = sent.length
   ipc.emit('message', { channel: 'deepseek-bot-harness', id: 'after-dispose', method: 'stop', args: {} })

@@ -1,0 +1,12 @@
+**
+!apps/
+!apps/server/
+!apps/server/package.json
+!apps/server/index.mjs
+!apps/server/service.mjs
+!apps/server/smoke.mjs
+!apps/desktop/
+!apps/desktop/harness.mjs
+!apps/desktop/harness-plugin.mjs
+!LICENSE
+!NOTICE

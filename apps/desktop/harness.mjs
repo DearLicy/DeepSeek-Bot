@@ -121,7 +121,8 @@ export function createHarnessHost({ home, cwd, apiKey, nodeBin, dshBin, pluginPa
     pending.delete(message.id)
     clearTimeout(request.timer)
     if (message.error !== undefined) request.reject(new Error(sanitized(message.error.message ?? 'dsh operation failed')))
-    else request.resolve(message.result)
+    else request.resolve(message.result === undefined ? undefined :
+      JSON.parse(JSON.stringify(message.result), (_key, value) => typeof value === 'string' ? sanitized(value) : value))
   }
 
   const preparePatch = async () => {
@@ -293,6 +294,26 @@ export function createHarnessHost({ home, cwd, apiKey, nodeBin, dshBin, pluginPa
       await host.start()
       if (typeof sessionId !== 'string' || sessionId.trim() === '') throw new TypeError('sessionId must be a non-empty string')
       return request('stop', { sessionId })
+    },
+
+    async respond(sessionId, id, answer) {
+      await host.start()
+      return request('respond', { sessionId, id, answer })
+    },
+
+    async schedules() {
+      await host.start()
+      return request('schedules', {})
+    },
+
+    async addSchedule(schedule) {
+      await host.start()
+      return request('addSchedule', schedule)
+    },
+
+    async removeSchedule(id) {
+      await host.start()
+      return request('removeSchedule', { id })
     },
 
     close() {

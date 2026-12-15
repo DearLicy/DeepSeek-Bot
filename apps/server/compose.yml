@@ -1,0 +1,29 @@
+services:
+  work:
+    image: ${DSB_IMAGE:-ghcr.io/dearlicy/deepseek-bot-server:latest}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:8443:8443"
+    environment:
+      DSB_ADDRESS: 0.0.0.0
+      DSB_ORIGIN: ${DSB_ORIGIN:-https://dearlicy.github.io}
+      DSB_KEY: /run/secrets/tls_key
+      DSB_CERT: /run/secrets/tls_cert
+      DEEPSEEK_API_KEY_FILE: /run/secrets/deepseek
+    secrets: [deepseek, tls_cert, tls_key]
+    volumes:
+      - work-data:/data
+      - ${DSB_WORKSPACE:?Set DSB_WORKSPACE}:/workspace
+secrets:
+  deepseek:
+    file: ${DSB_API_KEY_FILE:?Set DSB_API_KEY_FILE}
+  tls_cert:
+    file: ${DSB_CERT:?Set DSB_CERT}
+  tls_key:
+    file: ${DSB_KEY:?Set DSB_KEY}
+volumes:
+  work-data: {}
