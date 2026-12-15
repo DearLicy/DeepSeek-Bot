@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { stoppedAtBotLimit } from "@/lib/bot-limit";
 import { MausAvatar } from "./Avatar";
 import { NewBotDialog } from "./lazy-screens";
 import { READY_BOT_CATEGORIES, READY_BOTS, matchesReadyBot, readyBot, readyBotCopy, type ReadyBotCategory } from "@/lib/ready-bots";
+import { existingDeepSeekRole, isDeepSeekRole } from "@/lib/deepseek-roles";
+import { useShowThreads } from "@/lib/thread-preferences";
+import { openBot } from "@/state/thread-navigation";
+import { useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -29,9 +33,24 @@ export function ReadyBotGallery({ search, onDialog, onAdded }: {
 }) {
   const [category, setCategory] = useState<ReadyBotCategory | null>(null);
   const store = useStoreRef();
+  const bots = useStoreSelector(state => state.bots);
+  const showThreads = useShowThreads();
   const [adding, setAdding] = useState<string | null>(null);
   const open = (id: string | null) => {
-    if (id !== null && stoppedAtBotLimit(store.state())) return;
+    if (id !== null) {
+      const existing = existingDeepSeekRole(id, store.state().bots);
+      if (existing) {
+        openBot(store.dispatch, existing, showThreads);
+        onAdded(existing);
+        return;
+      }
+      if (stoppedAtBotLimit(store.state())) return;
+      // 从属设备无法读取宿主模板。避免把用户选定的角色悄悄替换为空白 Bot。
+      if (isDeepSeekRole(id) && window.ogb?.remoteClient?.active) {
+        store.dispatch({ type: "error", message: "请在已配对的主设备上添加此角色。" });
+        return;
+      }
+    }
     // A paired device may not read the host's New bot defaults that the review is filled from.
     if (id !== null && window.ogb?.remoteClient?.active) { store.dispatch({ type: "newBot", onCreated: onAdded }); return; }
     setAdding(id); onDialog(id !== null);
@@ -52,16 +71,19 @@ export function ReadyBotGallery({ search, onDialog, onAdded }: {
       </button>)}
     </div>
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-      {visible.map((bot) => { const copy = readyBotCopy(bot), partner = bot.partner ? readyBot(bot.partner) : undefined; return <article key={bot.id} data-ready-bot={bot.id} className="flex flex-col rounded-2xl border border-hairline/40 bg-card p-4">
+      {visible.map((bot) => {
+        const copy = readyBotCopy(bot), partner = bot.partner ? readyBot(bot.partner) : undefined;
+        const existing = existingDeepSeekRole(bot.id, bots);
+        return <article key={bot.id} data-ready-bot={bot.id} className="flex flex-col rounded-2xl border border-hairline/40 bg-card p-4">
         <div className="flex items-center gap-3">
-          <MausAvatar color={bot.look.color} bodyId={bot.look.mascotBody} size={40} animated={false} label={bot.name} />
+          <MausAvatar color={bot.look.color} bodyId={bot.look.mascotBody} bodyColor={bot.look.mascotBodyColor} size={40} animated={false} label={bot.name} />
           <div className="min-w-0 flex-1">
             <h4 className="truncate text-[14px] font-medium text-ink">{bot.name}</h4>
             <p className="truncate text-[12px] text-ink-secondary">{copy.title} · {t(CATEGORY_KEYS[bot.category])}</p>
           </div>
-          <button type="button" onClick={() => open(bot.id)} aria-label={t("readyBots.addAria", { name: bot.name, title: copy.title })}
+          <button type="button" onClick={() => open(bot.id)} aria-label={existing ? "打开" + existing.name : t("readyBots.addAria", { name: bot.name, title: copy.title })}
             className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-raised px-3 text-[13px] font-medium text-ink hover:bg-raised-hover focus-visible:outline-2 focus-visible:outline-accent">
-            <Plus size={14} aria-hidden="true" />{t("readyBots.add")}
+            {existing ? <><ArrowUpRight size={14} aria-hidden="true" />打开</> : <><Plus size={14} aria-hidden="true" />{t("readyBots.add")}</>}
           </button>
         </div>
         <p className="mt-3 text-[13px] leading-[1.45] text-ink-secondary">{copy.description}</p>

@@ -16,8 +16,8 @@ describe("bot roles", () => {
 
   it("turns a role into the profile patch a blank bot needs", () => {
     const patch = roleProfilePatch(botRole("research")!);
-    expect(patch).toMatchObject({ name: "Scout", title: "Researcher" });
-    expect(patch.soul).toContain("brief");
+    expect(patch).toMatchObject({ name: "研究员", title: "调研与核实" });
+    expect(patch.soul).toContain("一手来源");
     for (const role of BOT_ROLES) {
       expect(Object.keys(roleProfilePatch(role)).sort()).toEqual(["description", "name", "soul", "title"]);
     }

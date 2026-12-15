@@ -4,8 +4,9 @@ import { api, BotEditorStore, useStore, type Bot, type InstanceInfo, type ModelS
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { BotCreationDraft, EMPTY_BOT_DEFAULTS } from "@/lib/bot-creation-draft";
 import { createConfiguredBot, preparedBotTemplate } from "@/lib/create-configured-bot";
+import { existingDeepSeekRole, isDeepSeekRole, roleModel } from "@/lib/deepseek-roles";
 import { BOT_ROLES, roleProfilePatch } from "@/lib/bot-roles";
-import { checkerTemplate, readyBot, readyBotTemplate } from "@/lib/ready-bots";
+import { checkerTemplate, readyBot, readyBotCopy, readyBotTemplate } from "@/lib/ready-bots";
 import { modelName } from "@/lib/simple-model-menu";
 import { chosenPreset, presetDraftPatch, presetGroups, presetPictureFile, presetSummaryLines, type BotPreset } from "@/lib/bot-presets";
 import { cn } from "@/lib/cn";
@@ -57,6 +58,9 @@ interface NewBotDialogProps {
 function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: NewBotDialogProps) {
   const isTop = useIsTopLayer();
   const parent = useStore();
+  const initialModel = useRef(isDeepSeekRole(readyBotId)
+    ? roleModel(parent.state.bots.find(bot => bot.id === parent.state.selectedId), parent.state.instances)
+    : undefined);
   const [, render] = useState(0);
   const [draft, setDraft] = useState(() => new BotCreationDraft(EMPTY_BOT_DEFAULTS, () => render(value => value + 1)));
   const [active, setActive] = useState<Section>("Identity");
@@ -67,7 +71,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   const alive = useRef(true);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState<"local" | null>(null);
-  const [audience, setAudience] = useState<VisibilityMode>("everyone");
+  const [audience, setAudience] = useState<VisibilityMode>(isDeepSeekRole(readyBotId) ? "admins" : "everyone");
   const [people, setPeople] = useState("");
   const team = useTeamPeople();
   const teamName = parent.state.config?.team?.name;
@@ -89,6 +93,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         if (cancelled) return;
         const defaults = startingTemplate(result, !defaultsMode);
         const template = ready ? readyBotTemplate(defaults, ready) : defaults;
+        if (ready && isDeepSeekRole(ready.id) && initialModel.current) template.profile.modelSelection = initialModel.current;
         const start = ready?.checker ? checkerTemplate(template, result.checkerModelSelection) : template;
         const next = new BotCreationDraft(start, () => render(value => value + 1));
         if (ready) next.role = ready.id;
@@ -125,6 +130,11 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   }, [isTop]);
   const save = async () => {
     if (!ready || savingRef.current || parent.state.botCreationPending) return;
+    const prior = !defaultsMode && !draft.preset && existingDeepSeekRole(draft.role, parent.state.bots);
+    if (prior && prior.name.trim().toLowerCase() === draft.bot.name.trim().toLowerCase()) {
+      setError("名册里已有“" + prior.name + "”。请直接打开已有角色，或为新助手选择另一个名字。");
+      return;
+    }
     if (!defaultsMode && draft.bot.approvalMode === "auto" && draft.bot.computer === "local" && !draft.consent.acknowledgeLocalAuto) { setWarning("local"); return; }
     const visibility = choosesVisibility ? visibilityFromForm(audience, people) : team && everyone ? { ok: true as const, visibility: "everyone" as const } : null;
     if (visibility && !visibility.ok) { setError(t("botSettings.visibility.needPeople")); return; }
@@ -356,10 +366,12 @@ function StartingRole({ draft, defaultsMode }: { draft: BotCreationDraft; defaul
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
-  const roles = BOT_ROLES.map(role => <option key={role.id} value={role.id}>{role.title}</option>);
+  const roles = BOT_ROLES.map(role => <option key={role.id} value={role.id}>
+    {isDeepSeekRole(role.id) ? role.name + " · " + role.title : readyBotCopy(readyBot(role.id)!).title}
+  </option>);
   return <div>
     <label className="block text-[13px] text-ink-secondary">{t("newBot.startingRole")}
-      <Select size="lg" className="mt-1.5 w-full" value={draft.preset ? `preset:${draft.preset.id}` : ""} onChange={event => void choose(event.target.value)}>
+      <Select size="lg" className="mt-1.5 w-full" value={draft.preset ? `preset:${draft.preset.id}` : BOT_ROLES.find(role => role.id === draft.role)?.id ?? ""} onChange={event => void choose(event.target.value)}>
         <option value="">{t("newBot.customSettings")}</option>
         {presetGroups(presets).map(group => <optgroup key={group.label} label={group.label}>
           {group.presets.map(preset => <option key={preset.id} value={`preset:${preset.id}`}>{preset.name}</option>)}

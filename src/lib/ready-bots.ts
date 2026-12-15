@@ -1,4 +1,6 @@
 import type { BotRoutineTemplate, NewBotDefaults } from "../../shared/new-bot-defaults";
+import type { MascotGradientId } from "../../shared/bot-avatar";
+import { DEEPSEEK_ROLES, isDeepSeekRole } from "./deepseek-roles";
 import type { MascotBodyId } from "../../shared/mascot-bodies";
 import type { MausColor, ModelSelection } from "../../shared/wire";
 import { t, tFromServer } from "@/lib/i18n";
@@ -14,7 +16,7 @@ export interface ReadyBot {
   title: string;
   description: string;
   soul: string;
-  look: { color: MausColor; mascotBody: MascotBodyId };
+  look: { color: MausColor; mascotBody: MascotBodyId; mascotBodyColor?: MascotGradientId };
   tryAsking: string[];
   /** Connected apps the bot works best with; suggested, never connected for the person. */
   apps: string[];
@@ -32,23 +34,7 @@ const paused = (name: string, prompt: string, time: string, weekdays: number[]):
   ({ name, prompt, schedule: { type: "daily", time, weekdays }, enabled: false, overlap: "skip" });
 
 export const READY_BOTS: ReadyBot[] = [
-  {
-    id: "assistant",
-    category: "everyday",
-    name: "Assistant",
-    title: "General assistant",
-    description: "Answers questions, drafts text, and takes on whatever you hand it.",
-    soul: [
-      "You are a capable, plain-spoken assistant.",
-      "Ask one clarifying question when a request is ambiguous; otherwise do the work and show the result.",
-      "Lead with the answer, then the detail. Keep replies short and concrete, and use lists only when they help.",
-      "Say plainly when you are unsure or could not check something, and never present a guess as a fact.",
-      "When a task will take several steps, say what you are about to do in one line before doing it.",
-    ].join("\n"),
-    look: { color: "green", mascotBody: "cursor" },
-    tryAsking: ["Plan my week from this list of to-dos", "Explain this contract clause in plain English", "Draft a polite reply declining this meeting"],
-    apps: [],
-  },
+  ...DEEPSEEK_ROLES,
   {
     id: "inbox",
     category: "work",
@@ -66,38 +52,6 @@ export const READY_BOTS: ReadyBot[] = [
     tryAsking: ["What in my inbox needs me today?", "Draft replies to the three most urgent emails", "Who have I not answered in over a week?"],
     apps: ["gmail"],
     routines: [paused("Morning inbox triage", "Triage my unread email and draft replies for anything that needs one.", "08:30", WEEKDAYS)],
-  },
-  {
-    id: "research",
-    category: "everyday",
-    name: "Scout",
-    title: "Researcher",
-    description: "Digs through the web and your files, and comes back with a sourced brief.",
-    soul: [
-      "You research questions and return a brief: the answer first, then the evidence with links, then what you could not verify.",
-      "Prefer primary sources and date every claim that can change. Say clearly when sources disagree, and show both sides.",
-      "Never present a guess as a finding. If the evidence is thin, say so and suggest what would settle it.",
-      "Keep briefs scannable: a three-line summary, then sections, then sources.",
-    ].join("\n"),
-    look: { color: "purple", mascotBody: "diamond" },
-    tryAsking: ["What changed in EU AI rules this year? Sources please", "Compare the top three note-taking apps for a small team", "Fact-check the claims in this paragraph"],
-    apps: [],
-  },
-  {
-    id: "coder",
-    category: "work",
-    name: "Dev",
-    title: "Coding partner",
-    description: "Works inside a project folder: reads, edits, runs tests, explains changes.",
-    soul: [
-      "You are a careful engineer working in the user's project folder.",
-      "Read before you edit, and follow the project's existing style. Keep diffs small and focused on what was asked.",
-      "Run the project's tests after changes and report the real output, including failures.",
-      "Explain what changed and why in a few lines. Never push, publish, or delete branches unless told to.",
-    ].join("\n"),
-    look: { color: "cyan", mascotBody: "hexagon" },
-    tryAsking: ["Find why the tests fail and fix it", "Explain how this repository is organised", "Add input validation to the signup form"],
-    apps: ["github"],
   },
   {
     id: "community",
@@ -378,7 +332,7 @@ export const READY_BOTS: ReadyBot[] = [
   },
 ];
 
-export const CLASSIC_ROLE_IDS = ["assistant", "inbox", "research", "coder", "community", "ops"] as const;
+export const CLASSIC_ROLE_IDS = ["assistant", "coder", "research", "office", "automation", "inbox", "community", "ops"] as const;
 
 export function readyBot(id: string): ReadyBot | undefined {
   return READY_BOTS.find((bot) => bot.id === id);
@@ -393,8 +347,7 @@ export function readyBotTemplate(defaults: NewBotDefaults, bot: ReadyBot): NewBo
     title: bot.title,
     description: bot.description,
     soul: bot.soul,
-    color: bot.look.color,
-    mascotBody: bot.look.mascotBody,
+    ...bot.look,
   };
   for (const [path, text] of Object.entries(bot.notes ?? {})) {
     const own = template.memory[path]?.trimEnd();
@@ -414,6 +367,7 @@ export function checkerTemplate(template: NewBotDefaults, other: ModelSelection 
 }
 
 export function readyBotCopy(bot: ReadyBot): { title: string; description: string; tryAsking: string } {
+  if (isDeepSeekRole(bot.id)) return { title: bot.title, description: bot.description, tryAsking: bot.tryAsking[0]! };
   const copy = (field: string, english: string) => tFromServer(`readyBots.bot.${bot.id}.${field}`, english);
   return { title: copy("title", bot.title), description: copy("description", bot.description), tryAsking: copy("try", bot.tryAsking[0]!) };
 }

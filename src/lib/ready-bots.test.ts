@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MAUS_COLORS } from "./mascot";
 import { CLASSIC_ROLE_IDS, READY_BOT_CATEGORIES, READY_BOTS, checkerTemplate, matchesReadyBot, readyBot, readyBotCopy, readyBotTemplate } from "./ready-bots";
+import { isDeepSeekRole } from "./deepseek-roles";
 import { setLocale } from "./i18n";
 import en from "@/locales/en.json";
 import { MASCOT_BODY_IDS } from "../../shared/mascot-bodies";
@@ -89,7 +90,7 @@ describe("matchesReadyBot", () => {
 
 describe("readyBotCopy", () => {
   it("reads each bot's words from the catalog, and keeps a bot's own English when the catalog has none", () => {
-    for (const bot of READY_BOTS) for (const field of ["title", "description", "try"]) expect(Object.hasOwn(en, `readyBots.bot.${bot.id}.${field}`), `${bot.id}.${field}`).toBe(true);
+    for (const bot of READY_BOTS.filter(bot => !isDeepSeekRole(bot.id))) for (const field of ["title", "description", "try"]) expect(Object.hasOwn(en, `readyBots.bot.${bot.id}.${field}`), `${bot.id}.${field}`).toBe(true);
     const unlisted = { ...readyBot("humanizer")!, id: "not-in-the-catalog", title: "Its title", description: "Its words", tryAsking: ["Its ask"] };
     try {
       setLocale("pt-br");
