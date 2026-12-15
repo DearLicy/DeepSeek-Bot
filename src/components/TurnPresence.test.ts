@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { phraseAt, phraseHoldMs } from "@/lib/live-activity";
+import { forgetLiveReplies, liveReplies, noteLiveReplyEvent, resetLiveReplies, stopLiveReply } from "@/state/live-reply";
+import type { RuntimeEvent } from "../../shared/runtime-events";
 import { PRESENCE_OUT_MS, TurnPresence } from "./TurnPresence";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,8 +34,98 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  resetLiveReplies();
   host.remove();
   vi.useRealTimers();
+});
+
+describe("DeepSeek 官方实时思考", () => {
+  let serial = 0;
+  const send = (event: Partial<RuntimeEvent>) => {
+    const frame = {
+      provider: "deepseekOfficial", providerInstanceId: "deepseekOfficial", eventId: "event-" + ++serial,
+      threadId: "chat", turnId: "first", createdAt: "", ...event,
+    } as RuntimeEvent;
+    act(() => noteLiveReplyEvent(frame));
+    return frame;
+  };
+  const reason = (delta: string, extra: Partial<Pick<RuntimeEvent, "threadId" | "turnId" | "provider">> = {}) =>
+    send({ type: "content.delta", streamKind: "reasoning_text", delta, ...extra });
+  const toggle = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  const panel = () => host.querySelector<HTMLElement>("[data-live-reasoning]");
+  const show = (threadId = "chat") => render({ threadId, simple: true, phrases: ["思考中"] });
+  const start = () => {
+    show();
+    send({ type: "turn.started" });
+    reason("先确认");
+  };
+
+  it("沿用进度卡片，展开才显示内容，不会产生思考气泡", () => {
+    start();
+    expect(toggle()?.getAttribute("aria-label")).toBe("查看思考过程");
+    expect(panel()).toBeNull();
+    act(() => toggle()!.click());
+    expect(panel()?.textContent).toBe("先确认");
+    const more = reason("时间。");
+    act(() => noteLiveReplyEvent(more));
+    expect(panel()?.textContent).toBe("先确认时间。");
+    expect(liveReplies("chat")).toEqual([]);
+    send({ type: "content.delta", streamKind: "assistant_text", delta: "最终回复" });
+    expect(panel()?.textContent).toBe("先确认时间。");
+    expect(liveReplies("chat").map((row) => row.text)).toEqual(["最终回复"]);
+    send({ type: "item.completed", itemType: "assistant_text", text: "最终回复" });
+    send({ type: "turn.completed", ok: true });
+    expect(panel()).toBeNull();
+    expect(toggle()).toBeNull();
+  });
+
+  it("按当前线程和轮次显示，旧分片与其他引擎的推理不进入卡片", () => {
+    start();
+    act(() => toggle()!.click());
+    send({ type: "turn.started", threadId: "second" });
+    reason("另一个线程", { threadId: "second" });
+    reason("旧回复", { turnId: "old" });
+    reason("其他引擎", { provider: "codex" });
+    expect(panel()?.textContent).toBe("先确认");
+    show("second");
+    expect(panel()).toBeNull();
+    act(() => toggle()!.click());
+    expect(panel()?.textContent).toBe("另一个线程");
+    send({ type: "turn.started", threadId: "second", turnId: "new" });
+    reason("新请求", { threadId: "second", turnId: "new" });
+    send({ type: "turn.completed", threadId: "second", ok: false });
+    expect(panel()).toBeNull();
+    act(() => toggle()!.click());
+    expect(panel()?.textContent).toBe("新请求");
+  });
+
+  it.each(["拒绝", "中断", "断线", "停止"])("%s 后清除暂存的思考和正文，迟到的消息无法重新打开", (reasonType) => {
+    start();
+    act(() => toggle()!.click());
+    send({ type: "content.delta", streamKind: "assistant_text", delta: "尚未确认" });
+    if (reasonType === "拒绝") send({ type: "runtime.error", terminal: true, message: "拒绝" });
+    if (reasonType === "中断") send({ type: "turn.completed", ok: false, stopReason: "interrupted" });
+    if (reasonType === "断线") act(() => forgetLiveReplies());
+    if (reasonType === "停止") act(() => stopLiveReply("chat"));
+    reason("迟到的思考");
+    send({ type: "content.delta", streamKind: "assistant_text", delta: "迟到的回答" });
+    expect(panel()).toBeNull();
+    expect(toggle()).toBeNull();
+    expect(liveReplies("chat")).toEqual([]);
+  });
+
+  it("屏蔽敏感分片与系统提示，以纯文本展示思考而不创建外部资源", () => {
+    start();
+    act(() => toggle()!.click());
+    reason("密钥：sk-any-");
+    expect(panel()?.textContent).toBe("先确认密钥：");
+    reason("abcdefghijklmnopqrstuvwxyz。");
+    expect(panel()?.textContent).not.toContain("abcdefghijklmnopqrstuvwxyz");
+    reason("<SYSTEM_MESSAGE>内部通知</SYSTEM_MESSAGE><img src='example'> 内容");
+    expect(panel()?.textContent).not.toContain("内部通知");
+    expect(panel()?.textContent).toContain("<img");
+    expect(panel()?.querySelector("img")).toBeNull();
+  });
 });
 
 describe("TurnPresence phrases", () => {

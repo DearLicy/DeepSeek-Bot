@@ -209,6 +209,8 @@ export class EventBus {
   }
 
   private enqueue(event: RuntimeEvent) {
+    // 官方接口可能在最后才返回拒绝。只有确认完成的回答进入日志，思考和临时正文只实时转发。
+    if (event.type === "content.delta" && event.provider === "deepseekOfficial") return;
     // People paste this log into bug reports: scrub credential-shaped content as the native tee does.
     const line = JSON.stringify(redactSecrets(event));
     const bytes = Buffer.byteLength(line);

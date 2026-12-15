@@ -6,7 +6,7 @@ import { createContext, useCallback, useEffect, useMemo, useSyncExternalStore } 
 
 import type { RuntimeEvent } from "../../shared/runtime-events";
 import { isClientCancellation } from "../../shared/client-cancel";
-import { redactSecretsInText } from "../../shared/redact";
+import { redactSecretsInPrefix, redactSecretsInText } from "../../shared/redact";
 import { isPureLeakedSystemHarnessMessage } from "../../shared/system-message-guard";
 import { nextPacedLength, PACE_BURST_CHARS, PACE_STALE_FRAME_MS, wordBoundary } from "@/lib/stream-pacer";
 import { reducedMotion } from "@/components/MenuMotion";
@@ -31,6 +31,8 @@ interface ThreadReplies {
   items: readonly LiveReplyItem[];
   /** Deltas were missed (a stream gap or a Stop): later ones of the same item would draw a reply without its start. */
   skipping: boolean;
+  /** 跟随正在执行的官方轮次。思考只供状态卡片订阅，不生成聊天消息或历史记录。 */
+  deepseek?: { turnId: string; reasoning: string; complete: boolean; clipped?: boolean };
 }
 
 /** True around a reply still streaming in: its actions wait for it to finish. */
@@ -42,6 +44,7 @@ const MAX_SEEN_EVENTS = 4096;
 const MAX_STREAMED = 500;
 /** A backstop: a thread nobody has on screen settles nothing, and a turn's start already drops the turns before it. */
 const MAX_ITEMS = 32;
+const MAX_REASONING_CHARS = 256 * 1024;
 const EMPTY: readonly LiveReplyItem[] = [];
 const threads = new Map<string, ThreadReplies>();
 const listeners = new Map<string, Set<() => void>>();
@@ -55,13 +58,13 @@ const shapes = new Map<string, { items: readonly LiveReplyItem[]; shapes: readon
 
 function put(threadId: string, next: ThreadReplies): void {
   const current = threads.get(threadId);
-  if (current && current.items === next.items && current.skipping === next.skipping) return;
+  if (current && current.items === next.items && current.skipping === next.skipping && current.deepseek === next.deepseek) return;
   if (next.items.length > MAX_ITEMS) next = { ...next, items: next.items.slice(-MAX_ITEMS) };
   threads.delete(threadId);
-  if (next.items.length || next.skipping) threads.set(threadId, next);
+  if (next.items.length || next.skipping || next.deepseek) threads.set(threadId, next);
   if (threads.size > MAX_THREADS) threads.delete(threads.keys().next().value!);
-  if ((current?.items ?? EMPTY) === next.items) return;
-  pace(threadId, current?.items ?? EMPTY, next.items);
+  if ((current?.items ?? EMPTY) !== next.items) pace(threadId, current?.items ?? EMPTY, next.items);
+  else if (current?.deepseek === next.deepseek) return;
   notify(threadId);
 }
 
@@ -177,33 +180,53 @@ const isTurnEnd = (event: RuntimeEvent) =>
 /** One live runtime frame. A frame seen before (a resumed stream replaying it) changes nothing. */
 export function noteLiveReplyEvent(event: RuntimeEvent): void {
   const { threadId } = event;
-  const current = threads.get(threadId) ?? { items: EMPTY, skipping: false };
+  const current: ThreadReplies = threads.get(threadId) ?? { items: EMPTY, skipping: false };
   const { items } = current;
+  const official = event.provider === "deepseekOfficial";
+  const active = current.deepseek;
+  // 同一线程的前一轮可能在拒绝、停止后又收到终态。它不能清除下一轮或补回旧内容。
+  if (official && event.type !== "turn.started" && event.turnId && event.turnId !== active?.turnId) return;
   if (event.type === "content.delta") {
-    if (event.streamKind !== "assistant_text" || !event.delta || !firstSeen(event.eventId) || current.skipping) return;
+    if (event.streamKind !== "assistant_text" && !official) return;
+    if (!event.delta || !firstSeen(event.eventId) || current.skipping) return;
     if (gapped && !boundarySinceGap.has(threadId)) return;
+    if (official && (!active || !event.turnId)) return;
+    if (event.streamKind === "reasoning_text") {
+      if (!active || active.clipped) return;
+      const remaining = MAX_REASONING_CHARS - active.reasoning.length;
+      const clipped = event.delta.length > remaining;
+      const reasoning = active.reasoning + (clipped ? event.delta.slice(0, remaining) : event.delta);
+      put(threadId, { ...current, deepseek: { turnId: active.turnId, reasoning, complete: false, clipped } });
+      return;
+    }
+    const next = active && !active.complete ? { ...current, deepseek: { ...active, complete: true } } : current;
     const at = event.itemId ? items.findIndex((item) => item.itemId === event.itemId) : legacyOpen(items, event.turnId);
     const growing = items[at];
     if (growing) {
-      if (!growing.done) put(threadId, { ...current, items: items.map((item, index) => index === at ? { ...item, text: item.text + event.delta, ...(event.botId ? { botId: event.botId } : {}) } : item) });
+      if (!growing.done) put(threadId, { ...next, items: items.map((item, index) => index === at ? { ...item, text: item.text + event.delta, ...(event.botId ? { botId: event.botId } : {}) } : item) });
       return;
     }
     // The server opens a message only once the one before it is over: an earlier one still open never completes.
     const fresh: LiveReplyItem = { key: event.itemId ?? event.eventId, ...(event.itemId ? { itemId: event.itemId } : {}),
       ...(event.turnId ? { turnId: event.turnId } : {}), ...(event.botId ? { botId: event.botId } : {}), text: event.delta, at: Date.now(), done: false };
-    put(threadId, { ...current, items: [...kept(items, (item) => item.done), fresh] });
+    put(threadId, { ...next, items: [...kept(items, (item) => item.done), fresh] });
   } else if (event.type === "item.completed" && event.itemType === "assistant_text") {
     if (!firstSeen(event.eventId)) return;
     if (gapped) boundarySinceGap.add(threadId);
     const at = event.itemId ? items.findIndex((item) => item.itemId === event.itemId) : legacyOpen(items, event.turnId);
     const next = at >= 0 && !items[at]!.done ? items.map((item, index) => index === at ? { ...item, text: event.text, done: true } : item) : items;
-    put(threadId, { items: next, skipping: false });
+    put(threadId, { ...current, items: next, skipping: false });
   } else if (event.type === "item.started" && event.itemType === "tool") {
     if (gapped) boundarySinceGap.add(threadId);
   } else if (event.type === "turn.started") {
+    if (official && !firstSeen(event.eventId)) return;
     if (gapped) boundarySinceGap.add(threadId);
     // The turns before this one are over: their saved messages are in the thread's transcript by now, drawn or not.
-    put(threadId, { items: kept(items, (item) => isSaved(item) && event.turnId !== undefined && item.turnId === event.turnId), skipping: false });
+    put(threadId, {
+      items: kept(items, (item) => isSaved(item) && event.turnId !== undefined && item.turnId === event.turnId),
+      skipping: false,
+      ...(official && event.turnId ? { deepseek: { turnId: event.turnId, reasoning: "", complete: false } } : {}),
+    });
   } else if (isTurnEnd(event)) {
     if (gapped) boundarySinceGap.add(threadId);
     put(threadId, { items: kept(items, isSaved), skipping: false });
@@ -236,7 +259,9 @@ export function noteLiveReplyMessage(threadId: string, message: (Pick<Message, "
 /** The person pressed Stop: what streamed so far stays as it is and grows no more. An engine that keeps the words a
  * Stop cut short completes the item and its saved message takes its place; otherwise the turn's end removes it. */
 export function stopLiveReply(threadId: string): void {
-  put(threadId, { items: threads.get(threadId)?.items ?? EMPTY, skipping: true });
+  const current = threads.get(threadId);
+  // 官方接口中断后不保存半条消息，立即撤下临时正文和思考。
+  put(threadId, { items: current?.deepseek ? kept(current.items, isSaved) : current?.items ?? EMPTY, skipping: true });
   if (pacing.delete(threadId)) {
     paceVersion += 1;
     notify(threadId);
@@ -248,7 +273,7 @@ export function forgetLiveReplies(): void {
   gapped = true;
   boundarySinceGap.clear();
   for (const [threadId, current] of Array.from(threads)) {
-    put(threadId, { ...current, items: kept(current.items, isSaved) });
+    put(threadId, { skipping: current.skipping, items: kept(current.items, isSaved) });
   }
 }
 
@@ -280,7 +305,7 @@ export function isLiveReply(message: Pick<Message, "id">): boolean {
 /** What a streaming item shows. The last word waits for the space after it, so a secret is masked whole or not shown. */
 export function liveReplyText(item: Pick<LiveReplyItem, "text" | "done">): string {
   const text = item.text.slice(0, wordBoundary(item.text, item.done));
-  return isClientCancellation(text) ? "" : redactSecretsInText(text);
+  return isClientCancellation(text) ? "" : item.done ? redactSecretsInText(text) : redactSecretsInPrefix(text);
 }
 
 const shownTexts = new WeakMap<LiveReplyItem, string>();
@@ -302,6 +327,29 @@ function subscribe(threadId: string | null | undefined, listener: () => void): (
 }
 
 const noSubscription = () => () => {};
+
+/** 折叠时只订阅思考入口。只有展开卡片后才按片段重新渲染思考文字。 */
+export function useLiveReasoningTurn(threadId: string | undefined): string | undefined {
+  return useSyncExternalStore(
+    (listener) => subscribe(threadId, listener),
+    () => {
+      const active = threadId ? threads.get(threadId)?.deepseek : undefined;
+      return active?.reasoning ? active.turnId : undefined;
+    },
+    () => undefined,
+  );
+}
+
+export function useLiveReasoning(threadId: string): string {
+  const active = useSyncExternalStore(
+    (listener) => subscribe(threadId, listener),
+    () => threads.get(threadId)?.deepseek,
+    () => undefined,
+  );
+  if (!active) return "";
+  const text = liveReplyText({ text: active.reasoning, done: active.complete && !active.clipped });
+  return active.clipped ? text + "\n（思考内容较长，仅显示开头部分）" : text;
+}
 
 /** `row` as drawn now: a live row's words so far, from its thread's stream, said by the speaker its stand-in names; any
  * other row as it is, subscribing to nothing. */

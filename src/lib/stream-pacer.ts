@@ -7,25 +7,35 @@ const MIN_CHARS_PER_SEC = 140;
 /** A frame this long after the last one means the page was in the background: what is waiting shows at once. */
 export const PACE_STALE_FRAME_MS = 250;
 
-const SPACE = /[ \n]/;
+// 汉字和中文标点后可以显示下一段。英文单词和凭据仍要等完整边界。
+const BREAK_AFTER = /[ \n\p{Unified_Ideograph}，。！？、；：“”《》【】（）]/u;
 /** Characters that belong to the one before them, so a cut must never fall just before one. */
 const JOINS_PREVIOUS = /^(?:\p{M}|\u200d)/u;
 
-/** Where the words that streamed so far may be cut: just after their last space or line break (all of it once done). */
-export function wordBoundary(text: string, done: boolean): number {
-  return done ? text.length : Math.max(text.lastIndexOf(" "), text.lastIndexOf("\n")) + 1;
+function canCut(text: string, at: number): boolean {
+  const code = text.charCodeAt(at - 1);
+  const letter = code >= 0xdc00 && code <= 0xdfff ? text.slice(at - 2, at) : text[at - 1]!;
+  return BREAK_AFTER.test(letter) && !JOINS_PREVIOUS.test(text.slice(at, at + 2));
 }
 
-/** The first cut at or after `from` that falls just after a space and before a new character, else `goal`. */
+/** 中英文流式回复共用同一组安全切分点。 */
+export function wordBoundary(text: string, done: boolean): number {
+  if (done) return text.length;
+  for (let at = text.length; at > 0; at--) {
+    if (canCut(text, at)) return at;
+  }
+  return 0;
+}
+
+/** 从指定位置向后找下一个安全边界。 */
 function cutFrom(text: string, from: number, goal: number): number {
   for (let at = Math.max(1, from); at < goal; at++) {
-    if (SPACE.test(text[at - 1]!) && !JOINS_PREVIOUS.test(text.slice(at, at + 1))) return at;
+    if (canCut(text, at)) return at;
   }
   return goal;
 }
 
-/** How much of `text` to show after a frame of `dtMs`, moving from `shown` toward `goal` (a cut `wordBoundary` gave).
- * It only ever stops just after a space, so a word, a link or an emoji is never split; with no space ahead it shows all. */
+/** 在一帧内从已显示的位置向目标边界推进，避免拆开英文单词或表情。 */
 export function nextPacedLength(shown: number, text: string, goal: number, dtMs: number): number {
   if (shown >= goal) return goal;
   const dt = Math.min(Math.max(dtMs, 4), 64);

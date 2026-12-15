@@ -39,6 +39,16 @@ describe("nextPacedLength", () => {
 });
 
 describe("wordBoundary", () => {
+  it("不等空格就能逐段显示中文，不拆分相邻的字母、凭据和组合表情", () => {
+    expect(wordBoundary("开始思考", false)).toBe(4);
+    expect(wordBoundary("结果是：api-", false)).toBe(4);
+    expect(wordBoundary("检索中👨‍👩‍👧‍👦", false)).toBe(3);
+    expect(wordBoundary("吉𠮷", false)).toBe(3);
+    const text = "原生会话持续显示思考过程。".repeat(60);
+    const cuts = drain(text);
+    expect(cuts.length).toBeGreaterThan(1);
+    expect(cuts.at(-1)).toBe(text.length);
+  });
   it("cuts just after the last space or line break while streaming, and nowhere once done", () => {
     expect(wordBoundary("one two thr", false)).toBe(8);
     expect(wordBoundary("one\ntwo", false)).toBe(4);

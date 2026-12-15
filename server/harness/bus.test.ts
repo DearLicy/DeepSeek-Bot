@@ -89,6 +89,31 @@ describe("EventBus", () => {
     expect(logged[0].type).toBe("turn.started");
   });
 
+  it("官方渠道的思考和临时正文可实时显示，日志只记录已确认的最终回答", async () => {
+    const writes: string[] = [];
+    const bus = new EventBus((_path, data) => { writes.push(data); });
+    const seen: RuntimeEvent[] = [];
+    bus.subscribe((event) => seen.push(event));
+    const official = { provider: "deepseekOfficial", providerInstanceId: "deepseekOfficial", turnId: "current" };
+    bus.publish(testEvent({ ...official, type: "content.delta", streamKind: "reasoning_text", delta: "思考一" }));
+    bus.publish(testEvent({ ...official, type: "content.delta", streamKind: "reasoning_text", delta: "思考二" }));
+    bus.publish(testEvent({ ...official, type: "content.delta", streamKind: "assistant_text", delta: "尚未确认" }));
+    bus.publish(testEvent({ ...official, type: "item.completed", itemType: "assistant_text", text: "已确认的回答" }));
+    bus.publish(testEvent({ ...official, type: "turn.completed", ok: true }));
+    await bus.flush();
+    expect(seen).toMatchObject([
+      { type: "content.delta", streamKind: "reasoning_text", delta: "思考一思考二" },
+      { type: "content.delta", streamKind: "assistant_text", delta: "尚未确认" },
+      { type: "item.completed" }, { type: "turn.completed" },
+    ]);
+    const logged = writes.join("");
+    expect(logged).not.toContain("思考");
+    expect(logged).not.toContain("尚未确认");
+    expect(logged).not.toContain("content.delta");
+    expect(logged).toContain("已确认的回答");
+    expect(bus.dropStats()).toEqual({ events: 0, bytes: 0 });
+  });
+
   it("redacts credential-shaped content before writing the NDJSON log", async () => {
     const key = `sk-ant-api03-${"abcdefghijklmnopqrstuvwxyz0123456789"}`;
     const bus = new EventBus();

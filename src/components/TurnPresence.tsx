@@ -1,11 +1,13 @@
 import { useSharedClock } from "@/lib/shared-clock";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { WorkingTimer } from "@/components/WorkingIndicator";
 import { phraseAt, phraseHoldMs } from "@/lib/live-activity";
 import { quietText, silenceText } from "@/lib/now-steps";
 import { silentSince } from "@/state/turn-status";
+import { useLiveReasoning, useLiveReasoningTurn } from "@/state/live-reply";
+import { stripLeakedSystemHarnessMessages } from "../../shared/system-message-guard";
 import { t } from "@/lib/i18n";
 import { formatElapsed } from "@/lib/working-time";
 import type { StepQuiet } from "../../shared/turn-progress";
@@ -76,6 +78,26 @@ function SilencePart({ threadId }: { threadId: string }) {
   return text ? <><Dot /><span data-turn-silent="" className="text-[12px] text-ink-tertiary">{text}</span></> : null;
 }
 
+/** 思考以纯文字展示，只在读者没有向上翻阅时自动跟随。 */
+function LiveReasoning({ threadId }: { threadId: string }) {
+  const text = stripLeakedSystemHarnessMessages(useLiveReasoning(threadId));
+  const panel = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  useLayoutEffect(() => {
+    if (panel.current && follow.current) panel.current.scrollTop = panel.current.scrollHeight;
+  }, [text]);
+  return (
+    <div className="flex flex-col gap-1 text-[13px] leading-5">
+      <span className="font-medium text-ink">思考过程</span>
+      <div ref={panel} data-live-reasoning="" dir="auto" tabIndex={0}
+        className="max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap text-ink-secondary [overflow-wrap:anywhere]"
+        onScroll={({ currentTarget: node }) => { follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24; }}>
+        {text || t("chat.activity.thinking")}
+      </div>
+    </div>
+  );
+}
+
 /** The turn's live status line: "Working · 1m 12s · Running scrape.py · busy, no output yet". The lead word and the
  * timer stay for the whole turn; `phrases` say what is happening now and rotate through their alternates; `size` is how
  * much of the file is written; `quiet` is how a long step is doing. With nothing to say the line is the lead and the timer
@@ -130,7 +152,9 @@ export function TurnPresence({
 }) {
   const [mounted, setMounted] = useState(visible);
   const [presencePhase, setPhase] = useState<"think" | "answer" | "out">(answering ? "answer" : "think");
-  const [open, setOpen] = useState(false);
+  const reasoningTurn = useLiveReasoningTurn(visible ? threadId : undefined);
+  const [expandedFor, setExpandedFor] = useState<{ threadId?: string; reasoningTurn?: string } | null>(null);
+  const open = Boolean(expandedFor && expandedFor.threadId === threadId && expandedFor.reasoningTurn === reasoningTurn);
   const wasAnswering = useRef(answering);
   const root = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -159,10 +183,11 @@ export function TurnPresence({
   // Until the effect below has run, a presence becoming visible enters as a fresh one would, whatever it last left.
   const phaseNow = !mounted && visible ? (answering ? "answer" : "think") : presencePhase;
   const showWorking = phaseNow === "think";
-  const expandable = Boolean(card) && showWorking;
+  const expandable = Boolean(card || reasoningTurn) && showWorking;
+  const accessibleLabel = reasoningTurn ? "查看思考过程" : cardLabel;
   useEffect(() => {
-    if (!expandable) setOpen(false);
-  }, [expandable]);
+    if (!expandable || !open) setExpandedFor(null);
+  }, [expandable, open]);
   useEffect(() => {
     if (!open) return;
     const fold = (event: KeyboardEvent) => {
@@ -170,7 +195,7 @@ export function TurnPresence({
       const inside = Boolean(root.current?.contains(document.activeElement));
       if (!inside && document.activeElement && document.activeElement !== document.body) return;
       event.preventDefault();
-      setOpen(false);
+      setExpandedFor(null);
       if (inside) toggle.current?.focus();
     };
     document.addEventListener("keydown", fold);
@@ -251,9 +276,9 @@ export function TurnPresence({
             type="button"
             aria-expanded={open}
             aria-controls={cardId}
-            aria-label={cardLabel}
+            aria-label={accessibleLabel}
             aria-describedby={statusId}
-            onClick={() => setOpen((shown) => !shown)}
+            onClick={() => setExpandedFor(open ? null : { threadId, reasoningTurn })}
             className="turn-now-toggle"
           >
             {status}
@@ -262,7 +287,9 @@ export function TurnPresence({
         ) : status}
       </div>
       {expandable && open && (
-        <div id={cardId} role="region" aria-label={cardLabel} className="turn-now-card">
+        <div id={cardId} role="region" aria-label={accessibleLabel} className="turn-now-card">
+          {reasoningTurn && threadId && <LiveReasoning key={reasoningTurn} threadId={threadId} />}
+          {reasoningTurn && card && <div className="my-2 border-t border-hairline/40" />}
           {card}
         </div>
       )}
