@@ -38,7 +38,7 @@ export type DeepSeekEvent =
   | Citation
   | { type: "search"; name: string; input: unknown; id?: string }
   | { type: "search_result"; id: string; ok: boolean }
-  | ({ type: "done"; stop: string; inputTokens: number } & Usage);
+  | ({ type: "done"; stop: string; inputTokens: number; contextTokens?: number } & Usage);
 
 const MESSAGES = "https://api.deepseek.com/anthropic/v1/messages";
 const IDLE_MS = 120_000;
@@ -294,7 +294,11 @@ export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<Deep
       if (event.type !== "done") { yield event; continue; }
       for (const field of Object.keys(total) as (keyof typeof total)[]) total[field] += event[field];
       const { content, calls } = replay.finish(event.stop, input.key.trim(), seen);
-      if (!calls.length) { yield { ...event, ...total }; return; }
+      if (!calls.length) {
+        // 上下文占用按最后一次实际输入输出计算，费用统计则累计各次请求。
+        yield { ...event, ...total, contextTokens: event.inputTokens + event.outputTokens };
+        return;
+      }
       if (round === 21) throw new DeepSeekMessageError("protocol");
       const results = [];
       for (const call of calls) {

@@ -459,7 +459,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     const userTurn = note ? { ...turn, text: withContextNote(note, turn.text) } : turn;
     const content = options.computerUse && seesImages(turn) ? chatUserContent(userTurn) : textOnly(userTurn.text);
     const kept = turn.recalled ? turn.text.replace(`${turn.recalled}\n\n`, "") : turn.text;
-    const record = replay.record({ text: kept, sent: textOnly(userTurn.text), ...(note ? { volatile } : {}) });
+    // 自动召回的内容只在这一轮获得授权，不随用户消息永久回放。
+    const replayText = note ? withContextNote(note, kept) : kept;
+    const record = replay.record({ text: kept, sent: textOnly(replayText), ...(note ? { volatile } : {}) });
     const system = halves.stable ?? turn.system;
     return { messages: [...(system ? [{ role: "system" as const, content: system }] : []), ...replay.history, { role: "user", content }], record, trim: replay.trim };
   };

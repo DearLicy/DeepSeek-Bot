@@ -51,7 +51,7 @@ export class TeamReplay {
         }
         this.pending.delete(index);
       } else if (delta.type === "input_json_delta") {
-        requireValid(current.type === "tool_use" && typeof delta.partial_json === "string");
+        requireValid((current.type === "tool_use" || current.type === "server_tool_use") && typeof delta.partial_json === "string");
         requireValid(partial.length + delta.partial_json.length <= 16_384);
         if (!partial && current.input != null) requireValid(Object.keys(current.input).length === 0);
         this.pending.set(index, partial + delta.partial_json);

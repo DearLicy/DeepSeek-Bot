@@ -246,7 +246,7 @@ export const DeepSeekOfficialDriver: ProviderDriver<Config> = {
                 noteKeyAccepted(ORIGIN, key);
                 usage = { input: event.inputTokens, output: event.outputTokens, cachedInput: event.cacheReadTokens };
                 emit({ ...base(), type: "thread.token-usage.updated", ...usage,
-                  contextTokens: usage.input + usage.output, contextWindow: selected?.contextWindow });
+                  contextTokens: event.contextTokens ?? usage.input + usage.output, contextWindow: selected?.contextWindow });
                 deltas.feed("", "reasoning_text", true);
                 deltas.feed("", "assistant_text", true);
                 signal.throwIfAborted();

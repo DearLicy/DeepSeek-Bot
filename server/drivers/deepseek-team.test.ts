@@ -38,11 +38,41 @@ it("访客、跨地点、未授权、工具范围被收窄、当前任务与授�
   const pending = send(payload);
   const request = events[0]!;
   expect(request).toMatchObject({ type: "request.opened", requiresExplicitApproval: true, summary: expect.stringContaining(payload.message) });
+  expect((await send(payload)).is_error).toBe(true);
+  expect(events).toHaveLength(1);
   expect(await team.respondToRequest("private", request.requestId!, { behavior: "allow" })).toBe("unavailable");
   abort.abort();
   expect((await pending).is_error).toBe(true);
   expect(events.at(-1)).toMatchObject({ type: "request.resolved", behavior: "deny", source: "unavailable" });
   expect(await team.respondToRequest("public", request.requestId!, { behavior: "allow" })).toBe("unavailable");
+});
+
+it("审批过程中撤销了队友的访问权，旧卡片即便获批也不再转交", async () => {
+  const calls: string[] = [];
+  const port = await freePortBlock([0]);
+  const internal = createServer((req, res) => {
+    calls.push(req.url!);
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ bots: [] }));
+  });
+  await new Promise<void>(resolve => internal.listen(port, "127.0.0.1", resolve));
+  try {
+    const env = { OMB_BOT_ID: "office", OMB_THREAD_ID: "direct", OMB_COMMS_TOKEN: randomUUID(), OMB_HARNESS_URL: "http://127.0.0.1:" + port };
+    const events: RuntimeEvent[] = [];
+    const team = createDeepSeekTeam(event => { events.push(event); });
+    const run = team.grant({
+      threadId: "direct", botId: "office", text: "@工程师 请核查",
+      deepseekTeam: { env, peers: [{ id: "coder", name: "工程师" }], messageId: randomUUID() },
+    }, () => ({ provider: "deepseekOfficial", threadId: "direct", eventId: randomUUID(), createdAt: new Date().toISOString() }),
+    new AbortController().signal, "fixture-only")!;
+    const pending = run({ id: "action", name: "coordinate_bots", input: { bot_ids: ["coder"], message: "请核查" } });
+    expect(calls).toHaveLength(0);
+    expect(await team.respondToRequest("direct", events[0]!.requestId!, { behavior: "allow" })).toBe("allowed-once");
+    expect(await pending).toMatchObject({ is_error: true, content: expect.stringContaining("权限已变更") });
+    expect(calls).toEqual(["/api/internal/agents?self=office"]);
+  } finally {
+    internal.closeAllConnections();
+    await new Promise<void>(resolve => internal.close(() => resolve()));
+  }
 });
 
 const frame = (data: object) => "data: " + JSON.stringify(data) + "\n\n";
@@ -61,8 +91,8 @@ it("官方渠道仅按点选名单和逐次批准交接，依次接收工程师�
   const key = "sk-" + randomUUID().replaceAll("-", "");
   const privateNote = "独立会话-" + randomUUID();
   const publicNote = "公开编号-" + randomUUID();
-  const observations: { roster: unknown[]; tools: string[][]; children: string[]; leaks: number; errors: string[] } = {
-    roster: [], tools: [], children: [], leaks: 0, errors: [],
+  const observations: { roster: unknown[]; tools: string[][]; children: string[]; errors: string[] } = {
+    roster: [], tools: [], children: [], errors: [],
   };
   let phase = "私聊";
   const upstream = createServer(async (req, res) => {
@@ -76,8 +106,13 @@ it("官方渠道仅按点选名单和逐次批准交接，依次接收工程师�
     for await (const part of req) chunks.push(part);
     const raw = Buffer.concat(chunks).toString("utf8");
     if (req.headers["x-api-key"] !== key) observations.errors.push("官方渠道凭据未沿用");
-    if (raw.includes(key) || raw.includes("OMB_COMMS_TOKEN") || (phase !== "私聊" && raw.includes(privateNote))) observations.leaks++;
     const input = JSON.parse(raw);
+    if (raw.includes(key)) observations.errors.push("请求正文出现官方密钥");
+    if (raw.includes("OMB_COMMS_TOKEN")) observations.errors.push("请求正文出现宿主授权环境");
+    if (phase !== "私聊" && raw.includes(privateNote)) {
+      const where = JSON.stringify(input.system ?? "").includes(privateNote) ? "系统提示" : "消息正文";
+      observations.errors.push(phase + "的" + where + "包含其他会话隐私");
+    }
     const names: string[] = input.tools.map((item: { name: string }) => item.name);
     const last = input.messages.at(-1)?.content;
     const result = Array.isArray(last) && last[0]?.type === "tool_result" ? last[0] : undefined;
@@ -146,6 +181,8 @@ it("官方渠道仅按点选名单和逐次批准交接，依次接收工程师�
     const assignments = () => readHandoffs(home).filter(row => row.parentId);
     for (const [index, peer] of [coder, coder, research].entries()) {
       phase = index === 0 ? "拒绝转交" : peer.name;
+      // 即使用户为这个测试任务开启完全访问，向队友发送的内容仍须逐次审批。
+      if (index === 2) await api("/api/bots/" + office.id + "/tasks/" + threadId, { approvalMode: "full" }, "PATCH");
       const input = { text: "@" + peer.name + " 请核验 " + publicNote, threadId, sendId: randomUUID(), mentions: [peer.id] };
       const first = await api(send, input);
       const frame = await stream.until(event => event.kind === "message" && event.threadId === threadId &&
@@ -168,7 +205,6 @@ it("官方渠道仅按点选名单和逐次批准交接，依次接收工程师�
     for (const names of observations.tools) {
       expect(names.filter(name => !name.startsWith("deepseek_"))).toEqual(["list_bots", "coordinate_bots"]);
     }
-    expect(observations.leaks).toBe(0);
     expect(observations.errors).toEqual([]);
   } finally {
     stream?.close();

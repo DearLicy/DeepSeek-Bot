@@ -86,7 +86,7 @@ describe("DeepSeek Messages streams", () => {
     const events = await collect(fetcher, { team, thinking: true, readUrls: false });
     const sent = { id: "tool_1", name: "coordinate_bots", input: { bot_ids: ["abc"], message: "请核查" } };
     expect(team).toHaveBeenCalledExactlyOnceWith(sent);
-    expect(events.at(-1)).toMatchObject({ type: "done", stop: "end_turn", inputTokens: 4, outputTokens: 8 });
+    expect(events.at(-1)).toMatchObject({ type: "done", stop: "end_turn", inputTokens: 4, outputTokens: 8, contextTokens: 10 });
     expect(JSON.stringify(events)).not.toContain("仅限协议");
     const body = JSON.parse(String(fetcher.mock.calls[1]![1]?.body));
     expect(body.tools.map((x: { name: string }) => x.name)).toEqual(["list_bots", "coordinate_bots"]);

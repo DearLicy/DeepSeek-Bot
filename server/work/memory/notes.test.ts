@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MemoryScope, ScopeChange } from "../../../shared/memory-scopes.ts";
 import { hashMemoryText } from "../../memory-store.ts";
 import { PASS } from "../../routes/pass.ts";
+import { pinTarget, routeRequest } from "../gateway/target.ts";
+import { WorkSettings } from "../preferences.ts";
 import { attachWorkNotes } from "./attach.ts";
 import { ScopedMemory, type MemorySource } from "./notes.ts";
 import { createMemoryScopes } from "./routes.ts";
@@ -91,6 +93,35 @@ it("同名项目重建后不复用旧项目笔记，拒绝来自旧授权的修�
   expect(note("project").doc.text).toBe("");
   expect(() => notes.change(at, { scope: "project", action: "save", revision, text: "旧草稿" })).toThrow("改变");
   expect(note("project").doc.text).toBe("");
+});
+
+it("使用真实工作区授权，三个引擎可接续同一项目，撤销目录后不再给频道提供片段", () => {
+  const settings = new WorkSettings(source.dataDir);
+  source.context = (bot, thread) => {
+    const choice = settings.read(bot, thread, "");
+    return { enabled: true, workspace: choice.confirmed ? choice.workspace : undefined };
+  };
+  const confirm = (engine: "dsh" | "codex" | "claude") => settings.save("A", "T1", {
+    mode: "work", engine, workspace: space, confirmed: true,
+  });
+  try {
+    expect(notes.snapshot(at).project).toBeUndefined();
+    confirm("dsh");
+    change("project", { action: "save", text: "项目约定" });
+    share("project", "约定");
+    for (const engine of ["dsh", "codex", "claude"] as const) {
+      confirm(engine);
+      expect(notes.direct("A", "T1", true, true).work).toContain("项目约定");
+      expect(notes.direct("A", "T2", true, true).work).not.toContain("项目约定");
+    }
+    expect(notes.channel("A", "design")).toContain("约定");
+    settings.save("A", "T1", { mode: "chat", engine: "dsh", workspace: "", confirmed: false });
+    expect(notes.channel("A", "design")).toBe("");
+    expect(notes.direct("A", "T1", true, true).work).not.toContain("项目约定");
+    confirm("dsh");
+    expect(note("project").doc.text).toBe("项目约定");
+    expect(note("project").shares).toEqual([]);
+  } finally { settings.close(); }
 });
 
 it("共享仅限选中原文、授权 Bot 和频道，成员变化令原授权失效", () => {
@@ -221,4 +252,22 @@ it("各协议仅在系统上下文拼入记忆，保持原生用户消息和缓�
   attachWorkNotes("responses", responses, "\n新资料");
   expect(responses.instructions).toBe("原始\n新资料");
   expect(user.content).toBe("正文");
+});
+
+it.each(["chat", "responses", "messages"] as const)("%s 在同一工作网关逐次读取授权，原生会话不保存记忆副本", wire => {
+  const target = pinTarget({
+    instanceId: "work-fixture", model: "fixture-model", url: "http://127.0.0.1:3001/v1",
+    key: "memory-test-placeholder", protocol: wire,
+    currentNotes: () => notes.direct("A", "T1", true, true).work,
+  });
+  const input = wire === "responses"
+    ? { model: target.alias, input: "会话正文" }
+    : { model: target.alias, messages: [{ role: "user", content: "会话正文" }] };
+  const deliver = () => routeRequest(target, wire, input).body;
+  change("thread", { action: "save", text: "会话资料" });
+  expect(deliver()).toContain("会话资料");
+  expect(JSON.stringify(input)).not.toContain("会话资料");
+  change("thread", { action: "disable" });
+  expect(deliver()).not.toContain("会话资料");
+  expect(deliver()).toContain("会话正文");
 });
