@@ -10,7 +10,7 @@ import { createWorkCli } from "./cli.ts";
 import { createDshHost } from "./dsh/host.ts";
 import type { DshEvent, DshHost, DshStatus } from "./dsh/types.ts";
 import { startModelGateway, type ModelGateway, type WorkModelTarget } from "./gateway/index.ts";
-import type { DelegationPlan } from "./delegation/ledger.ts";
+import { readDelegationProgress, type DelegationPlan } from "./delegation/ledger.ts";
 import type { ManagedEngine } from "./installer.ts";
 import {
   workDigest, workDirectory, workFinished, WorkSessions, type WorkEngine, type WorkSession,
@@ -539,7 +539,10 @@ export function createWorkDriver(options: WorkDriverOptions) {
 
   function progress(row: WorkSession) {
     if (row.engine !== "dsh" || !row.sessionId) return;
-    const state = profiles.get(homeKey(row))?.host.delegationStatus?.(row.sessionId, row.requestId);
+    const profile = profiles.get(homeKey(row));
+    const state = profile
+      ? profile.host.delegationStatus?.(row.sessionId, row.requestId)
+      : readDelegationProgress(home(row), row.sessionId, row.requestId);
     if (!state || state.requestId !== row.requestId || state.sessionId !== row.sessionId) return;
     return { phase: state.phase, concurrency: state.concurrency, tasks: state.tasks };
   }

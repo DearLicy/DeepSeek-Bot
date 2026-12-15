@@ -261,7 +261,7 @@ export function installPermissionBridge(ctx: PermissionContext, platform: Platfo
 
 export const computerPluginSource = (platform: Platform) => [
   'export const name = "deepseek-bot-computer";',
-  'export const inject = ["tools", "settings"];',
+  'export const inject = ["sessionController", "workspaceRegistry"];',
   'export function apply(ctx) {',
   '  (' + installPermissionBridge.toString() + ')(ctx, ' + JSON.stringify(platform) + ', process);',
   '}',

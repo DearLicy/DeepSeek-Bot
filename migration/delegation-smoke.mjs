@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,6 +17,7 @@ const tasks = Array.from({ length: plan.count }, (_, i) => ({
 }));
 const seen = [];
 let peak = 0, running = 0, offered = false, leaked = false, reports = 0, rejected = 0;
+const clues = new Set();
 
 function reply(text, run = false) {
   const block = run ? { type: "tool_use", id: "delegate-call", name: "bot_delegate", input: { tasks } } : { type: "text", text };
@@ -53,6 +54,10 @@ const server = createServer(async (req, res) => {
       offered = tool;
       return res.end(reply("", true));
     }
+    for (const word of ["TOOL_NOT_FOUND", "unsupported", "not found", "unknown", "invalid", "forbidden",
+      "denied", "expired", "授权已失效", "子任务", "分工失败", "未获", "不可用"]) {
+      if (history.includes(word)) clues.add(word);
+    }
     const complete = tasks.every((_, i) => history.includes("DSB_CHILD_OK_" + (i + 1)));
     return res.end(reply(complete ? "DSB_SUMMARY_OK" : "DSB_SUMMARY_MISSING"));
   }
@@ -73,6 +78,9 @@ const options = {
   dshBin: resolve(process.env.DSH_BIN ?? ".tmp/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"),
   modelBaseUrl: "http://127.0.0.1:" + server.address().port,
 };
+await mkdir(options.home, { recursive: true });
+const probe = join(options.home, ".bot-delegation-check");
+await writeFile(probe, "", { mode: 0o600 });
 let host = createDshHost(options);
 
 async function result(sessionId, requestId, expected) {
@@ -94,9 +102,11 @@ async function result(sessionId, requestId, expected) {
     }
     await delay(250);
   } while (Date.now() < deadline);
+  const known = ["plugin", "granted", "parent", "invoked", "mounted-late", "mounted", "consumed", "started"];
+  const stages = (await readFile(probe, "utf8")).split("\n").filter(line => known.includes(line)).slice(0, 12);
   const phases = host.delegationStatus(sessionId, requestId)?.tasks.map(row => row.phase).join(",");
   throw new Error("分工验收失败 " + JSON.stringify({
-    offered, reports, children: seen.length, peak, rejected, phases, state: status?.outcome,
+    stages, offered, reports, children: seen.length, peak, rejected, phases, clues: [...clues], state: status?.outcome,
     recent: status?.events.slice(-8).map(event => event.kind),
   }));
 }

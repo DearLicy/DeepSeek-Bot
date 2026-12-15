@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { computerPluginSource } from "../server/work/computer/plugin.ts";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -18,15 +20,28 @@ const sessionId = randomUUID();
 let child;
 try {
   await mkdir(home);
-  await writeFile(source, computerPluginSource("other"), { mode: 0o600 });
-  await writeFile(patch, JSON.stringify([{ insert: [{ id: "bot-computer-permission", name: source }] }]), { mode: 0o600 });
+  const evidence = new Set();
+  const marker = name => 'process.send?.({ probe: "' + name + '" });';
+  const code = marker("loaded") + "\n" + computerPluginSource("other")
+    .replace("export function apply(ctx) {", "export function apply(ctx) { " + marker("applying"))
+    .replace(/\}\s*$/, marker("attached") + "}");
+  await writeFile(source, code, { mode: 0o600 });
+  await writeFile(patch, JSON.stringify([{ insert: [{ id: "bot-computer-permission", name: pathToFileURL(source).href }] }]), { mode: 0o600 });
   child = spawn(process.execPath, [bin, "--profile", "web", "--patch", patch, "--host", "127.0.0.1", "--port", "0", "--no-open"], {
-    cwd: dir, stdio: ["ignore", "pipe", "ignore", "ipc"],
+    cwd: dir, stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: {
       PATH: process.env.PATH, HOME: dir, TMPDIR: dir, DSH_HOME: home, DSH_AGENTS_HOME: join(home, ".agents"),
       NO_COLOR: "1", DSH_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1",
     },
   });
+  child.on("message", data => {
+    if (["loaded", "applying", "attached"].includes(data?.probe)) evidence.add(data.probe);
+  });
+  child.stderr.setEncoding("utf8").on("data", chunk => {
+    if (/disabling profile plugin/.test(chunk)) evidence.add("disabled");
+    if (/SyntaxError|TypeError|ReferenceError/.test(chunk)) evidence.add("invalid");
+  });
+  const stages = () => [...evidence].join(", ") || "无";
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("DSH 启动超时")), 90_000);
     const fail = () => { clearTimeout(timer); reject(new Error("DSH 加载授权插件时退出")); };
@@ -45,14 +60,24 @@ try {
       resolve();
     });
   });
+  for (let i = 0; !evidence.has("attached") && i < 120; i++) await delay(100);
+  if (!evidence.has("attached")) throw new Error("DSH 未挂载授权插件，已确认阶段 " + stages());
   async function run(action) {
     const request = randomUUID();
-    const message = once(child, "message", { signal: AbortSignal.timeout(10_000) });
-    child.send({ topic, request, input: { action, sessionId } });
-    const [reply] = await message;
-    assert.equal(reply.request, request);
-    assert.equal(reply.topic, topic);
-    return reply.state;
+    return new Promise((resolve, reject) => {
+      const receive = reply => {
+        if (reply?.topic !== topic || reply.request !== request) return;
+        clearTimeout(timer);
+        child.off("message", receive);
+        resolve(reply.state);
+      };
+      const timer = setTimeout(() => {
+        child.off("message", receive);
+        reject(new Error("授权插件未回应 " + action + "，已确认阶段 " + stages()));
+      }, 12_000);
+      child.on("message", receive);
+      child.send({ topic, request, input: { action, sessionId } });
+    });
   }
   const status = { enabled: false, ready: false, phase: "idle", applications: [] };
   assert.deepEqual(await run("status"), status);

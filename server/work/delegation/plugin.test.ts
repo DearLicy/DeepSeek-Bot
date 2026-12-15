@@ -46,8 +46,18 @@ function fixture(home: string) {
     effect: setup => { cleanup.push(setup()); },
   };
   apply(ctx, bridge.patch[0].insert[0].config);
-  function message(agent = root, rpcId = requestId, kind = "user", seq = 10) {
+  // DSH 在 user/message 前捕获本轮工具。入队时可以展示，实际消费后才能执行。
+  function queue(agent = root, rpcId = requestId, kind = "user", seq = 10) {
+    events.emit("session/event", agent.session, {
+      type: "agent/inbox/spliced", seq, data: { inserted: [{ source: { kind, rpcId } }] },
+    });
+  }
+  function consume(agent = root, rpcId = requestId, kind = "user", seq = 11) {
     events.emit("session/event", agent.session, { type: "user/message", seq, data: { source: { kind, rpcId } } });
+  }
+  function message(agent = root, rpcId = requestId, kind = "user", seq = 10) {
+    queue(agent, rpcId, kind, seq);
+    consume(agent, rpcId, kind, seq + 1);
   }
   function invoke(tool: Tool, actor = root, work = tasks) {
     return tool.execute({ tasks: work }, { agent: actor, signal: new AbortController().signal });
@@ -56,7 +66,7 @@ function fixture(home: string) {
     try { for (const release of cleanup.splice(0)) await release(); }
     finally { bridge.close(); }
   }
-  return { bridge, root, child, events, register, capacityOf, startActivation, message, invoke, tool: () => mounted, close };
+  return { bridge, root, child, events, register, capacityOf, startActivation, queue, consume, message, invoke, tool: () => mounted, close };
 }
 
 let home: string;
@@ -84,7 +94,7 @@ describe("当前工作会话的分工授权", () => {
       bridge.grant(child.session.id, requestId, plan);
       message(root, "other");
       message(root, requestId, "agent");
-      message(root, requestId, "user", 9);
+      message(root, requestId, "user", 8);
       message(child);
       message({ ...root, session: { ...root.session } });
       expect(register).not.toHaveBeenCalled();
@@ -93,6 +103,41 @@ describe("当前工作会话的分工授权", () => {
       expect(register).toHaveBeenCalledOnce();
       expect(host.tool()?.name).toBe("bot_delegate");
     } finally { other.close(); }
+  });
+
+  it("入队时准备原生工具，实际消费前不准执行，后续排队不抢占当前请求", async () => {
+    const { root, bridge, queue, consume, invoke, startActivation } = host;
+    bridge.grant(root.session.id, requestId, plan);
+    bridge.grant(root.session.id, "next", plan);
+    queue();
+    const prepared = host.tool()!;
+    expect(prepared.name).toBe("bot_delegate");
+    await expect(invoke(prepared)).rejects.toThrow();
+    expect(startActivation).not.toHaveBeenCalled();
+    consume();
+    queue(root, "next", "user", 12);
+    expect(host.tool()).toBe(prepared);
+    const summary = await invoke(prepared);
+    expect(summary).toContain("完成核对0");
+    expect(bridge.status(root.session.id, requestId)?.phase).toBe("completed");
+    expect(bridge.status(root.session.id, "next")).toBeUndefined();
+    expect(startActivation).toHaveBeenCalledTimes(4);
+  });
+
+  it("当前轮执行期间新排队的授权，留给下一轮从收件箱读取", async () => {
+    const { bridge, root, events, queue, consume, invoke } = host;
+    bridge.grant(root.session.id, requestId, plan);
+    events.emit("session/event", root.session, { type: "turn/start", seq: 10, data: {} });
+    queue(root, requestId, "user", 11);
+    expect(host.tool()).toBeUndefined();
+    events.emit("session/event", root.session, { type: "turn/end", seq: 12, data: {} });
+    root.inbox = { nextTurn: [{ source: { kind: "user", rpcId: requestId } }] };
+    events.emit("session/event", root.session, { type: "turn/start", seq: 13, data: {} });
+    const prepared = host.tool()!;
+    expect(prepared.name).toBe("bot_delegate");
+    await expect(invoke(prepared)).rejects.toThrow();
+    consume(root, requestId, "user", 14);
+    expect(await invoke(prepared)).toContain("完成核对0");
   });
 
   it("工具执行时重新校验调用者、授权与总数，重复调用只接受原任务清单", async () => {
@@ -113,7 +158,7 @@ describe("当前工作会话的分工授权", () => {
     const state = bridge.status(root.session.id, requestId);
     expect(state?.phase).toBe("completed");
     expect(state?.tasks.map(task => task.runId)).toEqual(tasks.map(task => "run-" + task.label));
-    host.events.emit("session/event", root.session, { type: "turn/end", seq: 11, data: {} });
+    host.events.emit("session/event", root.session, { type: "turn/end", seq: 12, data: {} });
     expect(host.tool()).toBeUndefined();
     host.message();
     expect(host.tool()).toBeUndefined();

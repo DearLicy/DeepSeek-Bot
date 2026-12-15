@@ -4,6 +4,7 @@ import { constants } from "node:fs";
 import { access, lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { MANAGED_PACKAGES } from "../../engine-versions.ts";
 import { computerPluginSource, type Command, type NativeStatus, type Platform } from "./plugin.ts";
@@ -83,7 +84,7 @@ export function createWorkComputer(options: { home: string; dshBin: string }, pr
     if (capability.platform === "other") return [];
     file = join(options.home, "bot-computer-" + randomUUID() + ".mjs");
     await writeFile(file, computerPluginSource(capability.platform), { flag: "wx", mode: 0o600 });
-    return [{ insert: [{ id: "bot-computer-permission", name: file }] }];
+    return [{ insert: [{ id: "bot-computer-permission", name: pathToFileURL(file).href }] }];
   }
 
   function send(input: Command) {

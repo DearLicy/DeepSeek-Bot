@@ -1,7 +1,8 @@
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readDelegationProgress } from "./ledger.ts";
 import { DelegationScheduler, type SubagentRuntime as Runtime } from "./scheduler.ts";
 
 type Start = Parameters<Runtime["startActivation"]>[0];
@@ -317,6 +318,39 @@ describe("同一 DSH 会话的子智能体分工", () => {
     host.slots.external = 0;
     expect((await scheduler.run(input)).phase).toBe("failed");
     expect(host.runtime.startActivation).not.toHaveBeenCalled();
+  });
+
+  it("未启动 DSH 时可只读查看已完成任务，旧目录缺失时不创建目录和数据库", async () => {
+    const missing = join(home, "old-profile");
+    expect(readDelegationProgress(missing, sessionId, requestId)).toBeUndefined();
+    expect(existsSync(missing)).toBe(false);
+    const done = scheduler.run(request());
+    await check(() => expect(host.started).toHaveLength(4));
+    for (const run of host.started) run.finish();
+    await done;
+    const completed = scheduler.query(sessionId, requestId);
+    await scheduler.close();
+    const path = join(home, "delegations.sqlite");
+    const before = readFileSync(path);
+    expect(readDelegationProgress(home, sessionId, requestId)).toEqual(completed);
+    expect(readDelegationProgress(home, "other", requestId)).toBeUndefined();
+    expect(readDelegationProgress(home, sessionId, "other")).toBeUndefined();
+    expect(readFileSync(path).equals(before)).toBe(true);
+  });
+
+  it("离线查看将运行中任务呈现为中断，原调度器记录保持原状", async () => {
+    const done = scheduler.run(request(4, 2));
+    await check(() => expect(host.started).toHaveLength(2));
+    host.started[0].finish();
+    await check(() => expect(host.started).toHaveLength(3));
+    const original = scheduler.query(sessionId, requestId);
+    expect(original?.phase).toBe("running");
+    const view = readDelegationProgress(home, sessionId, requestId);
+    expect(view?.phase).toBe("interrupted");
+    expect(view?.tasks.map(task => task.phase)).toEqual(["completed", "interrupted", "interrupted", "interrupted"]);
+    expect(scheduler.query(sessionId, requestId)).toEqual(original);
+    scheduler.cancel(sessionId, requestId);
+    expect((await done).phase).toBe("cancelled");
   });
 
   it("不同父会话可独立使用相同请求编号", async () => {

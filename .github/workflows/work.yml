@@ -79,6 +79,12 @@ jobs:
       - name: 验证真实 Codex、Claude Code 的模型接管、回复和续接
         if: matrix.mode == 'install'
         run: node migration/cli-smoke.mjs
+      - name: 为前端和 Playwright 切换回项目的 Node 版本
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: matrix.mode == 'install'
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: 为真实工作验收构建原版客户端
         id: web
         if: matrix.mode == 'install'
@@ -88,6 +94,7 @@ jobs:
           pnpm build
       - name: 准备浏览器和简体中文字体
         id: browser
+        timeout-minutes: 5
         if: matrix.mode == 'install'
         run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -22,6 +22,51 @@ export function checkIdentity(value: string): string {
     throw new Error("无法识别分工所属的工作请求。");
   }
   return value;
+}
+
+function progress(db: DatabaseSync, sessionId: string, requestId: string, digest?: string): DelegationSnapshot | undefined {
+  const row = db.prepare("SELECT digest,phase,concurrency,tasks FROM batches WHERE session=? AND request=?")
+    .get(sessionId, requestId);
+  if (!row) return;
+  if (digest && row.digest !== digest) throw new Error("该请求已绑定原任务清单，不能再次分配。");
+  const original = JSON.parse(row.tasks as string) as TaskProgress[];
+  if (!Array.isArray(original)) throw new Error("分工记录损坏。");
+  const concurrency = row.concurrency as number;
+  checkPlan({ count: original.length, concurrency });
+  const phases = ["running", "completed", "failed", "cancelled", "interrupted"];
+  const phase = row.phase as BatchPhase;
+  if (!phases.includes(phase)) throw new Error("分工状态无效。");
+  const tasks = original.map((item, index) => {
+    if (item.index !== index || ![...phases, "waiting", "starting"].includes(item.phase)) throw new Error("子任务状态无效。");
+    return {
+      index, phase: item.phase,
+      ...(item.childId ? { childId: checkIdentity(item.childId) } : {}),
+      ...(item.runId ? { runId: checkIdentity(item.runId) } : {}),
+    };
+  });
+  return { sessionId, requestId, phase, concurrency, tasks };
+}
+
+function afterInterruption(state: DelegationSnapshot) {
+  if (state.phase !== "running") return state;
+  for (const task of state.tasks) {
+    if (["waiting", "starting", "running"].includes(task.phase)) task.phase = "interrupted";
+  }
+  state.phase = "interrupted";
+  return state;
+}
+
+/** 未启动引擎时只读查询，不创建配置目录、不改变原始状态，也不补发中断任务。 */
+export function readDelegationProgress(home: string, sessionId: string, requestId: string) {
+  const path = join(home, "delegations.sqlite");
+  if (!existsSync(path)) return;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    const state = progress(db, sessionId, requestId);
+    return state && afterInterruption(state);
+  } catch { return undefined; }
+  finally { db?.close(); }
 }
 
 /** 与 DSH 共享本地状态。只保存授权数量、请求摘要和子任务身份，正文由原生会话保管。 */
@@ -70,12 +115,7 @@ export class DelegationLedger {
   }
 
   query(sessionId: string, requestId: string, digest?: string): DelegationSnapshot | undefined {
-    const row = this.db.prepare("SELECT digest,phase,concurrency,tasks FROM batches WHERE session=? AND request=?")
-      .get(sessionId, requestId);
-    if (!row) return;
-    if (digest && row.digest !== digest) throw new Error("该请求已绑定原任务清单，不能再次分配。");
-    const tasks = JSON.parse(row.tasks as string) as TaskProgress[];
-    return { sessionId, requestId, phase: row.phase as BatchPhase, concurrency: row.concurrency as number, tasks };
+    return progress(this.db, sessionId, requestId, digest);
   }
 
   save(snapshot: DelegationSnapshot) {
@@ -91,11 +131,7 @@ export class DelegationLedger {
     for (const row of this.db.prepare("SELECT session,request FROM batches WHERE phase='running'").all()) {
       const state = this.query(row.session as string, row.request as string);
       if (!state || state.phase !== "running") continue;
-      for (const task of state.tasks) {
-        if (["waiting", "starting", "running"].includes(task.phase)) task.phase = "interrupted";
-      }
-      state.phase = "interrupted";
-      this.save(state);
+      this.save(afterInterruption(state));
     }
   }
 

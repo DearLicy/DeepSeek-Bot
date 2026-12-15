@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { checkPlan, DelegationLedger, type DelegationPlan } from "./ledger.ts";
 
 export function delegationPrompt(text: string, plan: DelegationPlan) {
@@ -11,7 +10,7 @@ export function delegationPrompt(text: string, plan: DelegationPlan) {
 
 export function prepareDelegation(home: string) {
   // 源码由受管 Node 直接读取。发行时主服务与该插件分别打包，主服务入口和公共模块都在根目录。
-  const entry = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./plugin.ts" : "./work/delegation/plugin.js", import.meta.url));
+  const entry = new URL(import.meta.url.endsWith(".ts") ? "./plugin.ts" : "./work/delegation/plugin.js", import.meta.url).href;
   const owner = randomUUID();
   const ledger = new DelegationLedger(home);
   let closed = false;
