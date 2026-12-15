@@ -1,5 +1,7 @@
 import { t } from "@/lib/i18n";
+import { relayLink } from "@/lib/relay-server";
 import { AdminOnly } from "../../AdminOnly";
+import { ChatTransferSettings } from "../../ChatTransferSettings";
 import { CloudKeepHere } from "../../CloudKeepHere";
 import { CompanyBackupSettings } from "../../CompanyBackupSettings";
 import { GrokConnectorPart } from "../../GrokConnector";
@@ -15,8 +17,10 @@ function MoveSection() {
 }
 
 export function ImportExportPage() {
+  if (relayLink()?.localPages) return <AdminOnly><ChatTransferSettings /></AdminOnly>;
   return <AdminOnly>
     <WorkspaceBackupSettings layout={({ importRow, exportRow }) => <>
+      <ChatTransferSettings />
       <GrokConnectorPart />
       <SettingsGroup label={t("settings.data.bringIn")} block="bring-in">
         <ImportSettings>{importRow}</ImportSettings>
