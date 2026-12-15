@@ -65,13 +65,17 @@ async function run(width, height, skin) {
   const dir = join(out,id);
   await mkdir(dir, {recursive:true});
   const page = await browser.newPage({
-    locale:"en-US", timezoneId:"UTC", viewport:{ width, height }, serviceWorkers: "block",
+    locale:"zh-CN", timezoneId:"UTC", viewport:{ width, height }, serviceWorkers: "block",
     isMobile:mobile, hasTouch:mobile, colorScheme: skin === "midnight" ? "dark" : "light",
   });
   page.setDefaultTimeout(12000);
   await page.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort("blockedbyclient"));
   await page.routeWebSocket((url) => url.host !== new URL(origin).host, (socket) => socket.close());
-  await page.addInitScript((choice) => localStorage.setItem("omb-skin",choice), skin);
+  await page.addInitScript((choice) => {
+    localStorage.removeItem("omb-language");
+    localStorage.setItem("omb-advanced-mode","0");
+    localStorage.setItem("omb-skin",choice);
+  }, skin);
   const errors = [];
   page.on("pageerror", error => errors.push(error.name));
   const capture = async (name) => {
@@ -94,7 +98,7 @@ async function run(width, height, skin) {
     const selectors = ['input[type="password"]', '[autocomplete="one-time-code"]', 'time',
       '[data-chathead-avatar]', '[data-avatar]', '[data-mascot]', '[data-bot-avatar]', '[data-clock]'];
     const mask = selectors.map((s) => page.locator(s+":visible"));
-    await page.screenshot({path:join(dir,name+".png"),animations:"disabled",caret:"hide",mask,maskColor:"#979da7"});
+    const png=await page.screenshot({path:join(dir,name+".png"),animations:"disabled",caret:"hide",mask,maskColor:"#979da7"});
     const layout = await page.evaluate(() => ({
       width:document.documentElement.clientWidth,
       scroll:document.documentElement.scrollWidth,
@@ -104,6 +108,7 @@ async function run(width, height, skin) {
     report.screens.push({id,name,...layout});
     assert.ok(layout.scroll<=layout.width+1,"Horizontal document overflow");
     console.log(phase);
+    return png;
   };
   try {
     phase=id+"/pair";
@@ -117,15 +122,18 @@ async function run(width, height, skin) {
     await page.locator("form button[type=submit]").click();
     assert.ok((await connected).ok());
     await page.locator("#pair-code").waitFor({state:"detached"});
-    const main = page.locator('[data-sidebar-root], [data-sidebar-bot-row], [role="dialog"], [data-look="chat"], button[aria-label="Open bot list"]').first();
+    const main = page.locator('[data-sidebar-root], [data-sidebar-bot-row], [role="dialog"], [data-look="chat"], button[aria-label="打开机器人列表"]').first();
     await main.waitFor({state:"attached"});
     await page.clock.setFixedTime(new Date(fixed));
     await capture("first-run");
     for(let i=0;i<3;i++){
-      const entry=mobile ? page.getByRole("button",{name:"Open bot list",exact:true}).first() : page.locator("[data-sidebar-bot-row]:visible").first();
+      const entry=mobile ? page.getByRole("button",{name:"打开机器人列表",exact:true}).first() : page.locator("[data-sidebar-bot-row]:visible").first();
       if(await entry.click({trial:true,timeout:1000}).then(()=>true,()=>false))break;
       await page.keyboard.press("Escape");
     }
+    await page.waitForTimeout(600);
+    const dismiss = page.locator("[data-grok-move-popup]").getByRole("button",{name:/暂时不用|暂不|以后再说|稍后|下次再说|Not now/}).first();
+    if (await dismiss.isVisible()) await dismiss.click();
     await capture("home");
     const args={ page, origin, capture, api, mobile };
     for (const action of [scenes,transcript]) {

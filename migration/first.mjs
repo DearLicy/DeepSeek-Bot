@@ -122,6 +122,9 @@ try {
   await capture("first-run");
   report.checks.push("first-run");
 
+  if (process.env.GITHUB_REPOSITORY === "DearLicy/DeepSeek-Bot" && (await page.title()).includes("DeepSeek Bot")) {
+    report.language=await page.evaluate(() => document.documentElement.lang);
+  }
   stage = "dismiss onboarding and focus sidebar";
   // Some layouts display only pinned tiles and the New button before a regular bot exists.
   const row = page.locator("[data-sidebar-root] [data-sidebar-bot-row]:visible").first();
