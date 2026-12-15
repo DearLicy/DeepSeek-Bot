@@ -20,6 +20,7 @@ export type ViewOptions = {
 
 export class PreviewError extends Error {
   readonly stage?: keyof typeof waiting;
+  counts?: string;
   constructor(message: string, stage?: keyof typeof waiting) {
     super(message);
     this.stage = stage;
@@ -124,10 +125,13 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
     const rect = body.getBoundingClientRect();
     const x = Math.ceil(Math.max(0,rect.x)), y = Math.ceil(Math.max(0,rect.y));
     const width = Math.floor(Math.min(innerWidth,rect.right))-x, height = Math.floor(Math.min(innerHeight,rect.bottom))-y;
-    const readable = [...body.children].some(node =>
-      !node.matches("[data-composer-seat]") && node.checkVisibility({ opacityProperty: true }) &&
-      node.innerText?.trim());
-    if (!readable) return "empty";
+    const views = [...body.children].filter(node => !node.matches("[data-composer-seat]"));
+    if (document.hidden) return "hidden";
+    if (!views.length) return "absent";
+    // display: contents 本身不生成布局框。此时只检验其中实际可见的内容。
+    const readable = views.some(node => [node, ...node.querySelectorAll("*")].some(child =>
+      child.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && child.innerText?.trim()));
+    if (!readable) return body.querySelector("[data-chat-flow]") ? "empty" : "blank";
     const text = body.innerText.trim();
     if (!text || text.length > 250000 || width < 220 || height < 120 || width > 900 || height > 1200) return "bounds";
     return { text, clip: { x, y, width, height, scale: 1 } };
@@ -138,6 +142,7 @@ type Snapshot = { text: string; clip: { x: number; y: number; width: number; hei
 const waiting = {
   location: "页面地址", selection: "会话选择", container: "会话容器", conversation: "聊天内容",
   loading: "组件载入", session: "会话编号", variant: "主会话区域", phase: "就绪状态",
+  hidden: "前台状态", absent: "内容视图", blank: "内容载入",
   isolation: "独立范围", prepare: "隐藏侧栏", style: "隔离样式", visibility: "区域可见性",
   empty: "对话文字", bounds: "区域尺寸", execution: "页面读取", stable: "画面稳定性",
 };
@@ -214,7 +219,22 @@ export async function openReadonlyView(options: ViewOptions): Promise<ReadonlyVi
     const page = connection.session(attached.sessionId);
     if (!page || page.kind !== "page") throw invalid();
     await page.send("Page.enable");
+    await page.send("Page.bringToFront");
+    await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await page.send("Emulation.setDeviceMetricsOverride", { width: 500, height: 800, deviceScaleFactor: 1, mobile: false });
+    const counters = { socket: 0, handshake: 0, messages: 0, closed: 0, rejected: 0, failed: 0 };
+    if (process.env.GITHUB_ACTIONS === "true") {
+      // 仅统计事件数量。禁止保留或输出请求地址、原文、凭据、会话及浏览器异常。
+      page.on("Network.webSocketCreated", () => counters.socket++);
+      page.on("Network.webSocketHandshakeResponseReceived", () => counters.handshake++);
+      page.on("Network.webSocketFrameReceived", () => counters.messages++);
+      page.on("Network.webSocketClosed", () => counters.closed++);
+      page.on("Network.responseReceived", ({ response }) => {
+        if (Number((response as { status?: number })?.status) >= 400) counters.rejected++;
+      });
+      page.on("Network.loadingFailed", () => counters.failed++);
+      await page.send("Network.enable");
+    }
     const worldName = "deepseek-session-preview";
     const source = `if (window === top && location.href === ${JSON.stringify(endpoint.origin + "/")}) {
       localStorage.setItem("dsh.locale", "zh");
@@ -229,7 +249,14 @@ export async function openReadonlyView(options: ViewOptions): Promise<ReadonlyVi
     const { executionContextId } = await page.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId, worldName });
     const expression = snapshotExpression(endpoint, sessionId);
     const check = (text: string) => text.includes(cookie.value) || text.includes(endpoint.searchParams.get("token")!) || options.secret(text);
-    return { close, frame: () => capture(page, executionContextId, expression, check, signal) };
+    return { close, frame: async () => {
+      try {
+        return await capture(page, executionContextId, expression, check, signal);
+      } catch (error) {
+        if (error instanceof PreviewError && process.env.GITHUB_ACTIONS === "true") error.counts = JSON.stringify(counters);
+        throw error;
+      }
+    } };
   } catch (error) {
     await close();
     throw error instanceof PreviewError ? error : invalid();

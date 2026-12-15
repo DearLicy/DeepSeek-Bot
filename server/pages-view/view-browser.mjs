@@ -25,6 +25,7 @@ export async function verifyPreview({ page, workPath, sessionId, capture }) {
       action("open"), action("frame"), panel.locator("[data-work-preview-confirm]").click(),
     ]);
     console.log("查看请求状态", opened.status(), "画面响应状态", frame.status(), frame.headers()["x-dsb-view-check"] ?? "");
+    if (frame.headers()["x-dsb-view-counts"]) console.log("查看网络事件数", frame.headers()["x-dsb-view-counts"]);
     assert.equal(opened.status(), 200);
     const info = await opened.json();
     assert.deepEqual(Object.keys(info).sort(), ["lifetimeMs", "previewId"]);

@@ -167,6 +167,7 @@ export function createPagesWorkPreview(deps: PreviewDeps) {
       stop(view);
       if (!res.destroyed && !res.headersSent && error instanceof PreviewError) {
         if (process.env.GITHUB_ACTIONS === "true" && error.stage) res.setHeader("x-dsb-view-check", error.stage);
+        if (process.env.GITHUB_ACTIONS === "true" && error.counts) res.setHeader("x-dsb-view-counts", error.counts);
         return json(res, 409, { error: error.message + "请在原聊天中查看进度。" });
       }
       if (!res.destroyed && !res.headersSent) return unavailable();
