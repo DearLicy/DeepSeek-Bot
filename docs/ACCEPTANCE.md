@@ -5,7 +5,7 @@
 | 阶段 | 可复核的验收证据 | 状态 |
 |---|---|---|
 | P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
-| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | [原生检查通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337)，首启与主页补拍中 |
+| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | [原生检查通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936314) · [78 组对照通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936278) |
 | P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | 待验证 |
 | P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
 | P4 协作 | 授权、记忆隔离、定时与多 Bot 交接 | 待验证 |
@@ -38,6 +38,12 @@
 [293efc5 原生检查](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337) 完成类型检查、原生服务、浏览器、Linux Electron 实窗及身份测试。[下载原生窗口证据](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337/artifacts/16879837544)。[鲸鱼图标资源](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203337/artifacts/16880007330) 经 SHA-256 核对后保存至 caa79d4。
 
 [首次对照工作流](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203332) 通过，覆盖三种尺寸、两种主题的 78 对截图及 DOM。见[逐项复核](SCREEN_REVIEW.md)和[完整对照及差异图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49540203332/artifacts/16879129719)，压缩档 SHA-256 为 `e1fc9ff8202d74fd422b86be51c0fcf62b0ff238dae707c7d82c9f711c844901`。五组首启与主页沿用了同一会话，已拆分数据目录并增加首启对话框与主页输入框断言。独立复验结果另记。
+
+### 中文与动画复验
+
+- [d82ae29 的浏览器与 Linux Electron](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49542876724/job/152536420765) 在英文操作系统环境中均使用 `zh-CN`。已查看[未遮盖头像的原生截图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49542876724/artifacts/16880692918)。浏览器收到 86 次成功接口响应，切换极光渐变后刷新可见三色预设。验证了头部在移动鼠标时有动画，未逐一验证每个动作。同轮两处旧断言未更新，导致整次工作流失败。
+- [8685da0 重新采集的 78 对实测截图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543085623/artifacts/16882020741) 已校验，SHA-256 为 `9ef762469b6b031860a8cec014c316020b3f3c4963458225a14df8d06a5aa243`。三种尺寸、两种主题的首次连接与空闲主页都不再重复。两版 78 组页面宽度、滚动宽度、焦点元素类型、弹窗数和动态遮盖数全部对应。最大变化 2.4128% 在设置页，另有中文补齐、角色和色板变化。手机审批现为中文。上游首启推荐入口和未连接提示将在 P2 接入默认渠道时替换。
+- 修正助手短名与桌面语言断言后，[662a594 原生回归](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936314) 与[完整逐屏对照](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936278) 均通过。桌面单元测试 167 项通过，身份和控件套件 939 项通过、7 项跳过，另有原生类型检查、构建、配对、浏览器、Electron 实窗和词典校验。此阶段使用模拟模型，未连接计费账户，也未替换 Pages。
 
 ### 用户补充范围
 
