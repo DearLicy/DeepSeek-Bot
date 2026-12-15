@@ -174,10 +174,12 @@ async function run() {
         return {
           id: selection.sessionId,
           allowed: rect ? { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) } : null,
+          duplicated: /Current time when this message was sent|Now reply to the user's latest message|did in an earlier turn/.test(
+            document.querySelector("[data-conversation-scroll]")?.innerText ?? ""),
           hasReply: document.querySelector("[data-conversation-scroll]")?.innerText?.includes("海棠七号"),
         };
       }).toString() + ")()");
-      if (state.id !== sessionId) return false;
+      if (state.id !== sessionId || state.duplicated) return false;
       if (action === "reopen") return Boolean(state.hasReply);
       if (!state.allowed) return false;
       if (action === "approve") {
