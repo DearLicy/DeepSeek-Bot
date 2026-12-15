@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "studio-handover",
+  "name": "交接清单",
+  "version": "1.0.0",
+  "description": "按接收对象和交接范围整理待办与风险，保留未知项供确认。",
+  "author": "DeepSeek Bot",
+  "license": "Apache-2.0",
+  "category": "办公",
+  "platforms": ["desktop", "server", "pages"],
+  "permissions": ["draft", "workflow", "card", "trigger"],
+  "settings": [
+    { "key": "audience", "label": "接收对象", "initial": "项目成员" }
+  ],
+  "commands": [
+    {
+      "label": "准备交接",
+      "target": "draft",
+      "slash": "handover",
+      "form": [
+        { "key": "area", "label": "交接范围", "initial": "本周工作", "choices": ["本周工作", "本次上线"] }
+      ],
+      "template": "请只根据我接下来提供的材料，为{{audience}}整理{{area}}的交接清单。",
+      "steps": [
+        "列出已完成的事项和可核实的依据。",
+        "列出下一步、责任人和截止时间，不足的信息标为待确认。",
+        "按优先级列出风险和需要协调的事项。"
+      ]
+    }
+  ],
+  "presets": [
+    { "label": "上线交接", "command": 0, "values": { "area": "本次上线" } }
+  ],
+  "cards": [
+    { "title": "先确认范围", "body": "提交前删去不应共享的私有材料。", "command": 0 }
+  ],
+  "triggers": [
+    { "label": "收工前整理", "type": "daily", "command": 0, "time": "17:30" }
+  ]
+}

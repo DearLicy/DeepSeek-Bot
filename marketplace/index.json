@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "generatedBy": "deepseek-bot-plugin-cli",
+  "plugins": [
+    {
+      "id": "studio-fact-sheet",
+      "name": "研究简报",
+      "version": "1.0.0",
+      "description": "根据指定读者组织检索、核实和摘录步骤。",
+      "author": "Studio",
+      "file": "releases/studio-fact-sheet-1.0.0.json",
+      "sha256": "1e74f284f24618475c1aed168aa2c8d7a2639cedb51d5a062478df8899548f3d",
+      "bytes": 789
+    },
+    {
+      "id": "studio-weekly-review",
+      "name": "每周复盘",
+      "version": "1.0.0",
+      "description": "把零散工作记录整理成发给团队的周报。",
+      "author": "Studio",
+      "file": "releases/studio-weekly-review-1.0.0.json",
+      "sha256": "b93ef87fb7db13d14ed979a8fbaa082c0196a699fa04d4f270416324b7b2dbe9",
+      "bytes": 521
+    },
+    {
+      "id": "studio-weekly-review",
+      "name": "每周复盘",
+      "version": "1.1.0",
+      "description": "从工作记录起草周报，也可以让 Harness 只读整理仓库变更。",
+      "author": "Studio",
+      "file": "releases/studio-weekly-review-1.1.0.json",
+      "sha256": "c1d6ed7beecae8aa384170aa572c624cbae3e231ac38f13f8f550772b0103795",
+      "bytes": 862
+    }
+  ]
+}

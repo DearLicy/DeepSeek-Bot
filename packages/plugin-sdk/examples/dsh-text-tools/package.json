@@ -1,0 +1,11 @@
+{
+  "name": "dsb-text-tools",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./index.mjs",
+  "files": ["index.mjs", "metrics.mjs", "cordis.patch.yml"],
+  "engines": { "dsh": "0.3.0-rc.2" },
+  "peerDependencies": { "@deepseek-ai/dsh-tools": "0.3.0-rc.2" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

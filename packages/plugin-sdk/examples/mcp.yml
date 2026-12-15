@@ -1,0 +1,8 @@
+- insert:
+    - id: dsb-mcp-text
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: stdio
+        serverName: dsb_text
+        command: node
+        args: ["/absolute/path/to/packages/plugin-sdk/examples/mcp-text.mjs"]

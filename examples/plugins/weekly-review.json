@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "studio-weekly-review",
+  "name": "每周复盘",
+  "author": "Studio",
+  "version": "1.0.0",
+  "description": "把零散工作记录整理成发给团队的周报。",
+  "settings": [
+    { "key": "reader", "label": "周报读者", "initial": "项目团队" }
+  ],
+  "commands": [
+    {
+      "label": "起草周报",
+      "target": "draft",
+      "template": "请根据以下记录，为{{reader}}整理本周成果、风险和下周安排。缺失的信息列为待确认。\n\n"
+    }
+  ]
+}

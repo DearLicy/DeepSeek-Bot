@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "studio-fact-sheet",
+  "name": "研究简报",
+  "author": "Studio",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "category": "研究",
+  "description": "根据指定读者组织检索、核实和摘录步骤。",
+  "settings": [
+    { "key": "reader", "label": "简报读者", "initial": "研发人员", "choices": ["研发人员", "产品经理", "一般读者"] }
+  ],
+  "commands": [
+    {
+      "label": "起草研究简报",
+      "target": "draft",
+      "template": "请为{{reader}}编写主题简报。",
+      "steps": [
+        "明确问题范围，注明资料的时间范围。",
+        "列出证据和对应原始出处，对冲突信息分别标注。",
+        "提炼三项结论和下一步值得调查的问题。"
+      ]
+    }
+  ]
+}
