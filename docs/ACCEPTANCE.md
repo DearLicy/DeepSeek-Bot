@@ -31,6 +31,12 @@
 
 两轮对照预演分别定位到 [普通 Bot 写入内置欢迎状态被拒绝](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49535501256) 和 [模拟审批未出现](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49536371814)。这两次运行不计入逐屏通过。
 
+[82f58c7 的 Linux Electron 窗口检查](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49537583831/job/152517878348) 在 Xvfb 中实际启动 Electron 43.8.13 和原服务端，验证独立用户目录、预加载桥、页面隔离、配对和 Bot 选择。[下载窗口和浏览器截图](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49537583831/artifacts/16878172334)。同次身份检查中，systemd 服务测试仍期望单词外的引号，已依照原 quoteSystemd 契约修正。此证据不包含安装包验收。
+
+### 用户补充范围
+
+使用 DeepSeek 鲸鱼应用图标，默认助手改成原创 SVG 动画角色，保留原头像设置并提供更多颜色与渐变。界面固定简体中文。工作引擎仅保留 Codex、Claude Code、DSH，宿主负责安装和模型连接。聊天渠道默认 DeepSeek 官方，保留用户选定的自定义模型。分工规模支持 4 至 128 个子任务，并发受宿主当前可用容量约束。
+
 ## 旧原型证据
 
 [旧 Pages 工作流](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49527268825) 通过了旧 Chat Demo 预览的构建和部署。[旧工作服务验证](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49527839090) 验证了镜像、真实 DSH 启动和调度读取。这些记录只用于迁移参考，不计入上表。

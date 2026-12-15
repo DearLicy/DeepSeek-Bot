@@ -5,6 +5,8 @@ This independent community project modifies the OpenMausBot open-source
 edition at v0.1.206. Changes include application identity, data locations,
 service defaults, privacy controls and release configuration. The upstream
 enterprise directory and upstream publishing automation are excluded.
+DeepSeek 鲸鱼矢量路径沿用上游 ProviderIcons.tsx 引用的 Simple Icons（CC0 1.0）。
+标识仅用于说明本项目默认支持的模型服务，商标归各自权利人所有。
 Original copyright and third-party notices follow.
 
 OpenMausBot

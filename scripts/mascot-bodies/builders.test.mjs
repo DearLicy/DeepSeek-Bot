@@ -37,11 +37,14 @@ describe("body builders", () => {
     }
   });
 
-  it("uses the product bubble for existing cursor profiles and the desktop and Web icons", () => {
+  it("旧头像使用气泡轮廓，应用入口使用同一份 DeepSeek 鲸鱼图标", () => {
     const bubble = BODY_DEFS.find(s => s.id === "cursor");
     expect(bubble.name).toBe("Bubble");
     const icon = readFileSync(new URL("../../public/app-icon.svg", import.meta.url), "utf8");
-    expect(icon).toContain(`d="${bubble.d}"`);
+    const providers = readFileSync(new URL("../../src/components/ProviderIcons.tsx", import.meta.url), "utf8");
+    const whale = /export function DeepSeekMark[\s\S]*?<path fill="[^"]+" d="([^"]+)"/.exec(providers);
+    expect(whale?.[1].length).toBeGreaterThan(1000);
+    expect(icon).toContain(`d="${whale[1]}"`);
     expect(readFileSync(new URL("../../build/icon.svg", import.meta.url), "utf8")).toBe(icon);
   });
 });
