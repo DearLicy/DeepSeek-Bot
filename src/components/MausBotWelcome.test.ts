@@ -45,9 +45,9 @@ describe("MausBot's first-launch welcome", () => {
     expect(welcomePatch(maus, { ...draftOf(maus), mascotBody: "star" }, false)).toEqual({ mascotBody: "star", welcomed: true, sidebarHidden: true });
   });
 
-  it("saves an empty name as DeepSeek Bot and caps a long one at the bot-name limit", () => {
+  it("留空时使用助手短名，长名称截断到上限", () => {
     const jarvis = { ...maus, name: "Jarvis" };
-    expect(welcomePatch(jarvis, { ...draftOf(jarvis), name: "   " }, true).name).toBe("DeepSeek Bot");
+    expect(welcomePatch(jarvis, { ...draftOf(jarvis), name: "   " }, true).name).toBe("DeepSeek");
     expect(welcomeName("x".repeat(300))).toHaveLength(100);
     expect(welcomeName("  Ada ")).toBe("Ada");
   });
