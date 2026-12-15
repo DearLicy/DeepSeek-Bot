@@ -100,7 +100,7 @@ export function ReviewPlugin({ snapshot, bots, bot, busy, onBack, submit, previe
 function Fields({ fields, initial, action, onSubmit }: {
   fields: Field[]; initial?: Record<string, string>; action: string; onSubmit: (values: Record<string, string>) => void;
 }) {
-  const [values, setValues] = useState(() => Object.fromEntries(fields.map(field => [field.key, initial?.[field.key] ?? field.initial])));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(field => [field.key, initial?.[field.key] ?? field.initial])));
   return <form className="grid min-w-0 grid-cols-1 gap-2 @xl:grid-cols-2" autoComplete="off"
     onSubmit={event => { event.preventDefault(); onSubmit(values); }}>
     {fields.map(({ key, label, choices }) => <label key={key} className="flex min-w-0 flex-col gap-1">
@@ -132,7 +132,7 @@ function Commands({ plugin, submit, selected, onSelect }: {
           <span>{cmd.label} <span className="text-ink-secondary">{cmd.slash && "/" + cmd.slash} · {cmd.target === "work" ? "工作" : "聊天"}</span></span>
           {form?.length ? <button type="button" className={compact} data-extension-command={command} aria-expanded={show}
             onClick={() => onSelect(show ? undefined : command)}>{show ? "收起表单" : "填写表单"}</button>
-            : <button type="button" className={compact} data-extension-command={command}
+            : <button type="button" className={show ? primary : compact} data-extension-command={command}
               onClick={() => submit({ type: "run", id, command })}>预览</button>}
         </div>
         {show && !!form?.length && <Fields fields={form} action="预览操作" onSubmit={values => submit({ type: "run", id, command, values })} />}

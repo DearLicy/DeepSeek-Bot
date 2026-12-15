@@ -1,4 +1,5 @@
 import { blankCode, offersSkillCommand } from "../../shared/skill-command";
+import type { PluginSlashCommand } from "./plugin-commands";
 
 /** A command that acts on the conversation itself instead of sending a message. */
 export type ComposerThreadCommand = "archive" | "delete" | "compact" | "context" | "new";
@@ -6,6 +7,7 @@ export type ComposerThreadCommand = "archive" | "delete" | "compact" | "context"
 export type ComposerSlashCommandId = "work" | "dsh" | "goal" | "schedule" | "setup" | "burst" | "fork" | "btw" | "refine" | ComposerThreadCommand;
 
 export type ComposerSlashCommand =
+  | PluginSlashCommand
   | { kind: "command"; id: ComposerSlashCommandId; label: `/${ComposerSlashCommandId}`; description: string; aliases?: readonly string[] }
   | { kind: "skill"; id: string; label: `/${string}`; description: string };
 

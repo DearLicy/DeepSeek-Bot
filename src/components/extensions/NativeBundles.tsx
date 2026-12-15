@@ -14,6 +14,16 @@ type Change = Extract<DshBundleAction, { name: string }>["action"];
 const verbs = { enable: "启用", disable: "停用", remove: "卸载", rollback: "回滚" };
 const origins = { builtin: "DSH 内置", native: "原生配置", npm: "npm 公共仓库" };
 const warning = "原生包可在工作设备上运行代码、访问工作区、进程和网络。请仅启用可信的包。";
+function SubagentNote({ name }: { name: string }) {
+  if (!name.startsWith("@deepseek-ai/dsh-subagent-")) return null;
+  return <p className="rounded-lg bg-control/50 px-3 py-2">
+    这是可选的 DSH 原生子智能体，使用独立的原生模型设置。要沿用程序当前的模型，请在会话的工作模式中直接选择 Codex、Claude 或 DSH。
+  </p>;
+}
+function officialOffer(bundle: DshBundle) {
+  return !bundle.installed && !bundle.enabled && !bundle.problem && bundle.official && bundle.installSpec?.startsWith(bundle.name + "@")
+    ? bundle.installSpec : undefined;
+}
 function valid(data: DshBundles) {
   return data.profile === "web" && typeof data.ready === "boolean" && Array.isArray(data.bundles)
     && (!data.ready || !!data.sessionId);
@@ -39,7 +49,7 @@ function InspectForm({ disabled, name, inspect }: {
 
 function BundleFacts({ bundle }: { bundle: DshBundle }) {
   return <dl>
-    <Fact name="版本">{bundle.version ?? "未标注"}</Fact>
+    <Fact name="版本">{bundle.version ?? officialOffer(bundle)?.slice(bundle.name.length + 1) ?? "未标注"}</Fact>
     <Fact name="来源">{origins[bundle.source]}{bundle.official && " · 官方"}</Fact>
     <Fact name="状态">{!bundle.installed ? "未安装" : bundle.enabled ? "已启用" : "已停用"}</Fact>
     <Fact name="说明">{bundle.description}</Fact>
@@ -52,6 +62,7 @@ function BundleFacts({ bundle }: { bundle: DshBundle }) {
 
 function InstallPreview({ preview, previous }: { preview: DshBundlePreview; previous?: DshBundle }) {
   return <div data-bundle-preview={preview.name} className="space-y-3">
+    <SubagentNote name={preview.name} />
     <dl>
       <Fact name="包名">{preview.name}</Fact>
       <Fact name="版本">{previous?.version && previous.version + " → "}{preview.version}</Fact>
@@ -108,6 +119,7 @@ export function NativeBundles({ host, bot, search, onClose }: Props) {
 
   const sessionId = data.sessionId;
   const bundle = data.bundles.find(item => item.name === selected);
+  const offer = bundle && officialOffer(bundle);
   function submit(action: DshBundleAction) {
     setNotice("");
     void run(signal => api<DshBundles>(path, { method: "POST", body: JSON.stringify(action), signal, timeoutMs: 180_000 }), next => {
@@ -163,9 +175,12 @@ export function NativeBundles({ host, bot, search, onClose }: Props) {
       </div>
     </Details> : bundle ? <Details title={confirm ? "确认" + verbs[confirm] + " · " + bundle.name : bundle.name} onBack={back} busy={busy}>
       <BundleFacts bundle={bundle} />
+      <SubagentNote name={bundle.name} />
       <p className="text-ink-secondary">{warning}</p>
       {bundle.problem && <ExtensionNotice error={bundle.problem} />}
-      {confirm && bundle.version ? <div className="space-y-2">
+      {offer ? <div><button type="button" data-bundle-action="official" className={primary} disabled={busy}
+        onClick={() => inspect(offer)}>预览安装官方包</button></div>
+        : confirm && bundle.version ? <div className="space-y-2">
         {confirm === "rollback" && <p>将恢复至 {bundle.previous} 并保持停用。</p>}
         {confirm === "remove" && <p>卸载后会移除当前版本和回滚副本。</p>}
         <div className="flex flex-wrap justify-end gap-2">
@@ -180,23 +195,28 @@ export function NativeBundles({ host, bot, search, onClose }: Props) {
           <button type="button" className={compact} disabled={busy} data-bundle-action={bundle.enabled ? "disable" : "enable"}
             onClick={() => setConfirm(bundle.enabled ? "disable" : "enable")}>{bundle.enabled ? "停用" : "启用"}</button>
           {bundle.removable && <>
-            <button type="button" className={compact} disabled={busy} data-bundle-action="upgrade" aria-expanded={upgrade}
-              onClick={() => setUpgrade(!upgrade)}>{upgrade ? "收起" : "更新版本"}</button>
+            {!bundle.official && <button type="button" className={compact} disabled={busy} data-bundle-action="upgrade" aria-expanded={upgrade}
+              onClick={() => setUpgrade(!upgrade)}>{upgrade ? "收起" : "更新版本"}</button>}
             {bundle.previous && <button type="button" className={compact} disabled={busy} data-bundle-action="rollback"
               onClick={() => setConfirm("rollback")}>回滚</button>}
             <button type="button" className={linkButton} disabled={busy} data-bundle-action="remove"
               onClick={() => setConfirm("remove")}>卸载</button>
           </>}
         </div>
-        {upgrade && bundle.removable && <InspectForm disabled={busy} inspect={inspect} name={bundle.name} />}
+        {upgrade && bundle.removable && !bundle.official && <InspectForm disabled={busy} inspect={inspect} name={bundle.name} />}
       </> : <p className="text-ink-secondary">此包由 DSH 原生配置或设备权限管理。</p>}
     </Details> : <>
       <InspectForm disabled={busy} inspect={inspect} />
       {visible.length ? <AppsSection id="extensions-dsh" title="原生包" note={String(visible.length)}>
         {visible.map(item => <ExtensionTile key={item.name} id={item.name} name={item.name} version={item.version} kind="native"
-          description={item.description || item.problem || origins[item.source]}
-          action={!item.installed ? "未安装" : item.enabled ? "已启用" : "已停用"} disabled={busy}
-          onClick={() => { clear(); select(item.name); }} />)}
+          description={item.name.startsWith("@deepseek-ai/dsh-subagent-") ? "可选原生子智能体 · 使用独立的模型设置" : item.description || item.problem || origins[item.source]}
+          action={officialOffer(item) ? "预览安装" : !item.installed ? "未安装" : item.enabled ? "已启用" : "已停用"} disabled={busy}
+          onClick={() => {
+            clear();
+            const spec = officialOffer(item);
+            if (spec) inspect(spec);
+            else select(item.name);
+          }} />)}
       </AppsSection> : <ExtensionNotice>{search.trim() ? "没有匹配的原生包。" : "尚未安装原生包。"}</ExtensionNotice>}
     </>}
   </div>;

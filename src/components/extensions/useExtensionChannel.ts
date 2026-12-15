@@ -2,15 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/state/api";
 import { relayLink, type ServerLink } from "@/lib/relay-server";
 
-const hosts = new WeakMap<ServerLink, number>();
-let next = 0;
-
-/** 只在本次渲染器内区分配对连接。相同 Bot、线程切换到另一台设备时也要丢弃旧预览。 */
-export function extensionContext(host: ServerLink | null, bot: string, thread: string, refresh: number) {
-  if (host && !hosts.has(host)) hosts.set(host, ++next);
-  return JSON.stringify([host && hosts.get(host), bot, thread, refresh]);
-}
-
 function message(error: unknown) {
   const status = (error as { status?: number } | null)?.status;
   if (status === 401 || status === 403) return "当前设备没有扩展管理权限，请先确认配对和会话授权。";

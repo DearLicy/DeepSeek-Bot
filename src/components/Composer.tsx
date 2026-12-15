@@ -111,6 +111,9 @@ import {
   type ComposerSlashCommand,
 } from "@/lib/composer-commands";
 import { useSlashSkills } from "@/lib/use-slash-skills";
+import { extensionContext } from "@/lib/plugin-commands";
+import { usePluginCommands } from "@/lib/use-plugin-commands";
+import { relayLink } from "@/lib/relay-server";
 import { randomUuid } from "@/lib/random-uuid";
 import { conversationCommands, useComposerThreadCommand } from "./use-composer-thread-command"; import { RoomMessageSchedule } from "./RoomMessageSchedule";
 
@@ -337,6 +340,8 @@ export function Composer({
   const slash = composerSlashTrigger(text, caret);
   const locale = activeLocale();
   const slashSkills = useSlashSkills((group ? (members ?? []).filter((member) => !isPlaceId(member.id)) : bot ? [bot] : []).map((member) => member.id), threadId, Boolean(slash) && slash?.start !== dismissedSlashAt);
+  const pluginCommands = usePluginCommands(!group && !isPlaceId(bot?.id) ? bot?.id : undefined, threadId,
+    slash?.start === 0 && dismissedSlashAt !== 0 && !locked && !blocking);
   const canRefine = !group && skillReviewEnabled(state.config);
   const commandCandidates = useMemo(() => {
     if (!slash || slash.start === dismissedSlashAt) return [];
@@ -362,9 +367,10 @@ export function Composer({
     if (builtIns && forkOwnerId) available.push({ kind: "command", id: "fork", label: "/fork", description: t("composer.command.forkDesc") }); if (builtIns && side.available) available.push({ kind: "command", id: "btw", label: "/btw", description: t("composer.command.btwDesc"), aliases: SIDE_QUESTION_ALIASES }); if (builtIns && canRefine) available.push({ kind: "command", id: "refine", label: "/refine", description: t("chat.reviewNow") });
     if (builtIns && threadCommandAvailable && bot) available.push(...conversationCommands(startedThread));
     available.push(...skillSlashCommands(slashSkills).filter((command) => !available.some((builtIn) => builtIn.id === command.id)));
+    available.push(...pluginCommands.filter(command => !available.some(item => item.id === command.id)));
     return available.filter((command) => slashCommandMatches(command, slash.query))
       .sort((a, b) => Number(b.id === slash.query.toLowerCase()) - Number(a.id === slash.query.toLowerCase()));
-  }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, state.instances, locale, slashSkills, forkOwnerId, side.available, canRefine, work.available]);
+  }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, state.instances, locale, slashSkills, pluginCommands, forkOwnerId, side.available, canRefine, work.available]);
   const commandPickerOpen = commandCandidates.length > 0;
 
   const mention = mentionQueryAt(text, caret); const teammates = useTeammates(); const viewer = useViewerEmail(); const appChoices = useMentionApps(bot, Boolean(bot && !group && !isPlaceId(bot.id)), text, bots, teammates.people);
@@ -423,6 +429,16 @@ export function Composer({
 
   const pickCommand = (command: ComposerSlashCommand | undefined) => {
     if (!slash || !command) return;
+    if (command.kind === "plugin") {
+      if (!bot || command.target.context !== extensionContext(relayLink(), bot.id, threadId)) return;
+      // 只移除被选中的斜线命令。附件、原文、渠道及发送时机仍由原输入框管理。
+      const next = replaceComposerSlashTrigger(text, slash, "");
+      editText(next.text);
+      setCaret(next.caret);
+      setDismissedSlashAt(slash.start);
+      dispatch({ type: "togglePlugins", open: true, surface: "extensions", pluginCommand: command.target });
+      return;
+    }
     const spaceAfter = /^\s/.test(text.slice(slash.end)) ? "" : " ";
     const replacement = command.kind === "skill" ? `${command.label}${spaceAfter}`
       : builtInCommandText(command.id);

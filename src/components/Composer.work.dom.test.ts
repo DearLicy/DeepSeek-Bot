@@ -82,6 +82,13 @@ beforeEach(() => {
     { id: "claude", installed: true, installing: false, version: "2.1.347" },
   ];
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/plugins/bots/engineer/threads/project") return Response.json({
+      revision: 1, botId: bot.id, threadId: bot.threadId, available: ["notes"],
+      installed: [{ enabled: true, plugin: {
+        name: "文档助手", version: "1.0.0", id: "notes",
+        commands: [{ slash: "quick-notes", label: "速记" }, { slash: "work", label: "不能遮蔽工作入口" }],
+      } }],
+    });
     if (init?.body && path.startsWith("/api/work/")) writes.push({ path, value: JSON.parse(String(init.body)) });
     if (path === "/api/work/engines/codex/install") {
       return new Promise<Response>((resolve) => { finishInstall = resolve; });
@@ -114,6 +121,24 @@ afterEach(() => {
   draftKeys.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("扩展通过原命令菜单定位到预览，不覆盖工作指令或直接发送文本", async () => {
+  render();
+  type("/");
+  await vi.waitFor(() => expect(container.textContent).toContain("/quick-notes"));
+  expect(container.textContent).not.toContain("不能遮蔽工作入口");
+  type("/quick-notes");
+  const entry = '[data-command-index="0"]';
+  await vi.waitFor(() => expect(button(entry)?.textContent).toContain("文档助手"));
+  press(input(), "Enter");
+  expect(fixture.dispatch).toHaveBeenCalledWith({
+    type: "togglePlugins", open: true, surface: "extensions",
+    pluginCommand: expect.objectContaining({ plugin: "notes", command: 0, version: "1.0.0", slash: "quick-notes" }),
+  });
+  expect(input().value).toBe("");
+  expect(sent()).toHaveLength(0);
+  expect(writes).toHaveLength(0);
 });
 
 it("在原输入框确认目标和工作区，保留草稿并仅由再次发送提交任务", async () => {

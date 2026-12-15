@@ -59,6 +59,9 @@ export function SlashCommandMenu({ listRef, motion, commands, highlight, onPick,
               {command.kind === "skill" && (
                 <span className="shrink-0 rounded-full bg-accent/10 px-1.5 text-[11px] font-medium leading-4 text-accent">{t("composer.command.skillTag")}</span>
               )}
+              {command.kind === "plugin" && (
+                <span className="shrink-0 rounded-full bg-accent/10 px-1.5 text-[11px] font-medium leading-4 text-accent">扩展</span>
+              )}
             </span>
             <span className="block truncate text-xs text-ink-secondary">
               {command.description}

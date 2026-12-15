@@ -8,14 +8,17 @@ import { Select } from "../Select";
 import { ExtensionNotice } from "./ExtensionRows";
 import { BotExtensions } from "./BotExtensions";
 import { NativeBundles } from "./NativeBundles";
-import { extensionContext } from "./useExtensionChannel";
+import { extensionContext } from "@/lib/plugin-commands";
+import { isPlaceId } from "../../../shared/place-ids";
+import { isNewChatThread } from "@/state/new-chat";
 
 type Props = { bots: Bot[]; refresh: number; search: string; onClose: () => void };
 
 export default function ExtensionDirectory({ bots, refresh, search, onClose }: Props) {
   const owner = useOwnerOrAdmin();
   const selected = useStoreSelector(state => state.selectedId);
-  const eligible = bots.filter(bot => !bot.hidden && !bot.movedTo && bot.id && bot.threadId && !bot.threadId.startsWith("new-chat-"));
+  const shortcut = useStoreSelector(state => state.pluginCommand);
+  const eligible = bots.filter(bot => !bot.hidden && !bot.movedTo && bot.id && !isPlaceId(bot.id) && bot.threadId && !isNewChatThread(bot.threadId));
   const [chosen, choose] = useState("");
   const [native, setNative] = useState(false);
   const bot = eligible.find(item => item.id === (chosen || selected)) ?? eligible[0];
@@ -38,7 +41,7 @@ export default function ExtensionDirectory({ bots, refresh, search, onClose }: P
       </div>
       <div key={extensionContext(host, bot.id, bot.threadId, refresh)}>
         {native ? <NativeBundles host={host} bot={bot} search={search} onClose={onClose} />
-          : <BotExtensions host={host} bots={eligible} bot={bot} search={search} onClose={onClose} />}
+          : <BotExtensions host={host} bots={eligible} bot={bot} search={search} onClose={onClose} shortcut={shortcut} />}
       </div>
     </section>
   );

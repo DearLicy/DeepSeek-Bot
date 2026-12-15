@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setRelayLink } from "@/lib/relay-server";
+import { extensionContext, pluginCommands, type PluginCommandTarget } from "@/lib/plugin-commands";
 import type { Bot } from "@/state/store";
 import { sha256 } from "../../../packages/plugin-sdk/index.ts";
 import type { DshBundle, DshBundleAction, DshBundles } from "../../../shared/dsh-bundles.ts";
@@ -12,10 +13,13 @@ import type { Plugin, PluginRequest, PluginResult } from "../../../shared/plugin
 import ExtensionDirectory from "./ExtensionDirectory";
 
 const fixture = vi.hoisted(() => ({
-  owner: true, api: vi.fn(), dispatch: vi.fn(), leave: vi.fn(), result: vi.fn(),
+  owner: true, api: vi.fn(), dispatch: vi.fn(), leave: vi.fn(), result: vi.fn(), shortcut: undefined as PluginCommandTarget | undefined,
 }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.owner }));
-vi.mock("@/state/store-select", () => ({ useStoreSelector: () => "bot1", useStoreDispatch: () => fixture.dispatch }));
+vi.mock("@/state/store-select", () => ({
+  useStoreSelector: (selector: (state: unknown) => unknown) => selector({ selectedId: "bot1", pluginCommand: fixture.shortcut }),
+  useStoreDispatch: () => fixture.dispatch,
+}));
 vi.mock("@/state/api", () => ({ api: fixture.api }));
 vi.mock("../Select", () => ({ Select: "select" }));
 vi.mock("./PluginActions", () => ({
@@ -83,6 +87,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   fixture.owner = true;
   requests = [];
+  fixture.shortcut = undefined;
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -245,6 +250,41 @@ it("新会话不会接收上一条会话延迟返回的安装预览", async () =
   finish(await store.submit(ctx, { revision: 0, action: { type: "install", id: "bot-notes" } }));
   await vi.waitFor(() => expect(fixture.api).toHaveBeenCalledTimes(3));
   expect(button(confirm)).toBeNull();
+});
+
+it("斜线菜单定位到正确的扩展和表单，不会直接提交命令", async () => {
+  const { preview } = await store.submit(ctx, { revision: 0, action: { type: "install", id: "bot-writer" } });
+  const { snapshot } = await store.submit(ctx, { revision: 0, action: { type: "confirm", token: preview!.token } });
+  fixture.shortcut = pluginCommands(snapshot, extensionContext(null, bot.id, bot.threadId)).find(item => item.id === "polish")!.target;
+  render();
+  await ready('[data-extension-command="1"]');
+  expect(element.querySelector('[name="reader"]')).not.toBeNull();
+  expect(requests).toHaveLength(0);
+});
+
+it("官方市场包用宿主提供的固定版本预览，安装后不显示手填升级", async () => {
+  const name = "@deepseek-ai/dsh-subagent-codex";
+  const spec = name + "@1.2.3";
+  const row: DshBundle = {
+    name, installed: false, enabled: false, editable: false, official: true, removable: false, source: "native",
+    installSpec: spec, overrides: [], rows: [],
+  };
+  const state: DshBundles = { ready: true, sessionId: "s", workspace: "项目", runtime: "1.0", profile: "web", bundles: [row] };
+  render();
+  await ready(tile("bot-notes"));
+  fixture.api.mockResolvedValueOnce(state).mockResolvedValueOnce({ ...state, preview: {
+    name, version: "1.2.3", sha256: "d".repeat(64), bytes: 95, source: "npm", permissions: ["可运行代码"], patch: [], confirmation: "one",
+  } }).mockResolvedValueOnce({ ...state, bundles: [{ ...row, installed: true, editable: true, removable: true, version: "1.2.3" }] });
+  click(dsh);
+  await ready(tile(name));
+  click(tile(name));
+  await ready('[data-bundle-action="install"]');
+  expect(JSON.parse(fixture.api.mock.lastCall?.[1].body)).toEqual({ action: "inspect", sessionId: "s", spec });
+  expect(element.textContent).toContain("使用独立的原生模型设置");
+  expect(element.textContent).toContain("直接选择 Codex、Claude 或 DSH");
+  click('[data-bundle-action="install"]');
+  await ready('[data-bundle-action="enable"]');
+  expect(button('[data-bundle-action="upgrade"]')).toBeNull();
 });
 
 it("DSH 先检查精确版本，再确认安装，启用、停用、回滚及卸载均单独确认", async () => {

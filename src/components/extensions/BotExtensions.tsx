@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { ServerLink } from "@/lib/relay-server";
+import { currentPluginCommand, pluginDirectoryPath, type PluginCommandTarget } from "@/lib/plugin-commands";
 import { api } from "@/state/api";
 import type { Bot } from "@/state/store";
 import type {
@@ -12,7 +13,7 @@ import { hostName, PluginInspector, ReviewPlugin } from "./PluginInspector";
 import { ImportManifest, PluginSources, type SourceList } from "./PluginSources";
 import { useExtensionChannel } from "./useExtensionChannel";
 
-type Props = { host: ServerLink | null; bots: Bot[]; bot: Bot; search: string; onClose: () => void };
+type Props = { host: ServerLink | null; bots: Bot[]; bot: Bot; search: string; onClose: () => void; shortcut?: PluginCommandTarget };
 type Page = { type: "home" } | { type: "detail"; id: string; command?: number } |
   { type: "import"; target?: string } | { type: "sources"; list?: SourceList };
 
@@ -52,14 +53,14 @@ function Directory({ snapshot, busy, search, open }: {
   </div>;
 }
 
-export function BotExtensions({ host, bots, bot, search, onClose }: Props) {
-  const path = "/api/plugins/bots/" + encodeURIComponent(bot.id) + "/threads/" + encodeURIComponent(bot.threadId);
+export function BotExtensions({ host, bots, bot, search, onClose, shortcut }: Props) {
+  const path = pluginDirectoryPath(bot.id, bot.threadId);
   const valid = useCallback((value: PluginSnapshot) =>
     value.botId === bot.id && value.threadId === bot.threadId && Number.isSafeInteger(value.revision)
     && ["server", "desktop", "browser"].includes(value.host)
     && [value.installed, value.builtin, value.available, value.sources].every(Array.isArray), [bot.id, bot.threadId]);
   const { data: snapshot, busy, error, run, accept, reload } = useExtensionChannel(host, path, valid);
-  const [page, setPage] = useState<Page>({ type: "home" });
+  const [visited, setPage] = useState<Page>();
   const [review, setReview] = useState<{ preview: PluginPreview; workspace: boolean }>();
   const [result, setResult] = useState<PluginResult>();
   const [notice, setNotice] = useState("");
@@ -73,8 +74,11 @@ export function BotExtensions({ host, bots, bot, search, onClose }: Props) {
   const home = () => open({ type: "home" });
   const retry = () => { home(); void reload(); };
   if (!snapshot) return <ExtensionNotice busy={busy} error={error} retry={retry}>正在读取扩展…</ExtensionNotice>;
+  const target = !visited && shortcut && currentPluginCommand(shortcut, snapshot, host) ? shortcut : undefined;
+  const page: Page = visited ?? (target ? { type: "detail", id: target.plugin, command: target.command } : { type: "home" });
 
   const submit = (action: PluginAction) => {
+    if (!visited) setPage(page);
     const request: PluginRequest = { revision: snapshot.revision, action };
     setNotice("");
     void run(signal => api<PluginResponse>(path, { method: "POST", signal, body: JSON.stringify(request), timeoutMs: 45_000 }), response => {
@@ -122,7 +126,8 @@ export function BotExtensions({ host, bots, bot, search, onClose }: Props) {
     else open({ type: "import", target: selected });
   };
   return <>
-    <ExtensionNotice busy={busy} error={error} retry={retry}>{notice}</ExtensionNotice>
+    <ExtensionNotice busy={busy} error={error} retry={retry}>{!visited && shortcut && !target
+      ? "命令的适用范围或版本已变化，请重新选择扩展。" : notice}</ExtensionNotice>
     {review && <ReviewPlugin {...props} {...review} bot={bot} bots={bots} onBack={() => setReview(undefined)} />}
     {result && <PluginActions result={result} bot={bot} host={snapshot.host} onDismiss={() => setResult(undefined)} onLeave={onClose}
       onCommand={index => {

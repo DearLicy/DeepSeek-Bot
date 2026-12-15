@@ -292,7 +292,10 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
     const controls = focusable();
     (controls.find((element) => element.matches("input")) ?? controls[0] ?? dialog)?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (disconnectingRef.current) return;
+      if (disconnectingRef.current || event.defaultPrevented || event.isComposing) return;
+      // 由扩展打开的日程与应用事件编辑器挂载在面板外，Tab 和退出键归当前对话框。
+      if (event.target && event.target instanceof Element && !dialog?.contains(event.target)
+        && event.target.closest('[role="dialog"], [role="alertdialog"], [data-select-menu], dialog[open]')) return;
       if (event.key === "Escape") {
         event.preventDefault();
         dispatch({ type: "togglePlugins", open: false });
