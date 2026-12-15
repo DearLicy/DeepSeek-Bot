@@ -7576,6 +7576,7 @@ async function beginTurn(
   const instance = workChoice && selectedInstance ? workDriver.forTurn(selectedInstance, {
     engine: workChoice.engine, turnId: workTurnId, workspace: workChoice.workspace,
     target: currentWorkTarget(botId, threadId, workTurnId, turnSelection, workChoice.grant),
+    claimDelegation: () => workSettings.claimDelegation(botId, threadId, workChoice.grant),
   }) : selectedInstance;
   if (!instance) {
     if (removedComputerInstanceIds(cfg.instances).has(turnSelection.instanceId)) void retryComputerEngineMove();
@@ -12291,6 +12292,7 @@ ROUTES.push(createWorkRoutes({
   host: () => DESKTOP_MANAGED ? "当前电脑" : "个人服务",
   busy: (botId, threadId) => threadBusy(botId, threadId) || hasQueuedSteeredMessages(botId, threadId),
   current: workDriver.current,
+  progress: workDriver.progress,
   viewToken: () => desktopWorkViewToken,
   settings: workSettings,
   view: async (botId, threadId, row) => {

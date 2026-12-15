@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Check, Download, FolderOpen, LoaderCircle, Monitor }
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { cn } from "@/lib/cn";
 import { askComputerPanelView, openComputerPanelOn } from "@/lib/computer-panel-focus";
+import { usePageVisible } from "@/lib/page-visible";
 import { relayLink } from "@/lib/relay-server";
 import type { Bot } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
@@ -12,6 +13,7 @@ import {
   type WorkEngineId, type WorkEngineStatus, type WorkMode, type WorkThread,
 } from "@/state/work";
 import type { WorkCommand } from "./WorkSelector";
+import { DelegationFields, DelegationProgress, delegationDraft, parseDelegation, type DelegationDraft } from "./WorkSelectorDelegation";
 
 const modes = { chat: "聊天", auto: "自动", work: "工作" };
 const tips = {
@@ -57,6 +59,8 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   const [thread, setThread] = useState<WorkThread>();
   const [mode, setMode] = useState<WorkMode>("chat");
   const [workspace, setWorkspace] = useState("");
+  const visible = usePageVisible();
+  const [draft, setDraft] = useState<DelegationDraft>();
   const [engine, setEngine] = useState<WorkEngineId>("dsh");
   const [engines, setEngines] = useState<WorkEngineStatus[]>([]);
   const [installing, setInstalling] = useState<WorkEngineId>();
@@ -74,7 +78,12 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
   const working = mode !== "chat";
   const selected = engines.find((entry) => entry.id === engine);
   const busy = installing === engine || selected?.installing;
-  const ready = thread && !saving && (!working || (workspace.trim() && selected?.installed && !busy));
+  const progress = thread?.current?.engine === "dsh" ? thread.current.delegation : undefined;
+  const running = progress?.phase === "running";
+  const canDelegate = mode === "work" && engine === "dsh" && !running;
+  const delegation = canDelegate ? parseDelegation(draft) : undefined;
+  const ready = thread && !saving && !running && (!canDelegate || !draft || delegation)
+    && (!working || (workspace.trim() && selected?.installed && !busy));
 
   useEffect(() => {
     if (relayLink() !== origin) {
@@ -89,11 +98,36 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
       setMode(command ? "work" : value.mode);
       setEngine(command === "dsh" ? "dsh" : value.engine);
       setWorkspace(value.workspace);
+      setDraft(value.confirmed && value.mode === "work" && value.engine === "dsh" ? delegationDraft(value.delegation) : undefined);
     }).catch((reason) => {
       if (!controller.signal.aborted) setError(failure(reason, "暂时无法读取会话设置，请检查连接。"));
     });
     return () => controller.abort();
   }, [bot.id, bot.threadId, command, reload, origin]);
+
+  // 刷新只读取当前线程。一次性分工被消费后，不把旧表单自动设置给下一条。
+  const pollMs = running || (bot.busy && thread?.engine === "dsh") ? 2500 : thread?.delegation ? 15_000 : 0;
+  useEffect(() => {
+    if (!visible || !pollMs || !thread || saving) return;
+    const controller = new AbortController();
+    let timer: number;
+    const refresh = async () => {
+      if (relayLink() !== origin || controller.signal.aborted) return;
+      try {
+        const fresh = await getWorkThread(bot.id, bot.threadId, controller.signal, true);
+        if (controller.signal.aborted || relayLink() !== origin) return;
+        if (fresh.delegation?.count !== thread.delegation?.count ||
+            fresh.delegation?.concurrency !== thread.delegation?.concurrency) {
+          setDraft(delegationDraft(fresh.delegation));
+        }
+        setThread(fresh);
+      } catch {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 8000);
+      }
+    };
+    timer = window.setTimeout(refresh, pollMs);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [visible, pollMs, thread, saving, origin, bot.id, bot.threadId]);
 
   // 只在选择工作时读安装状态，窗口关闭后由宿主继续安装。
   const [refresh, setRefresh] = useState(0);
@@ -138,15 +172,24 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
 
   async function save() {
     if (pending.current || !ready || !thread || !targetCurrent()) return;
+    if (working && thread.confirmed && mode === thread.mode && engine === thread.engine && workspace.trim() === thread.workspace
+      && thread.delegation?.count === delegation?.count && thread.delegation?.concurrency === delegation?.concurrency) {
+      onSaved(thread);
+      return;
+    }
     pending.current = true;
     setSaving(true);
     setError("");
     try {
       const result = await saveWorkThread(bot.id, bot.threadId, {
-        mode, engine, workspace: working ? workspace.trim() : thread.workspace, confirmed: working,
+        mode, engine, workspace: working ? workspace.trim() : thread.workspace, confirmed: working, delegation,
       });
       if (result.mode !== mode || (working && (!result.confirmed || result.engine !== engine || !result.workspace.trim()))) {
         setError("未能确认工作区，请重新选择。");
+        return;
+      }
+      if (result.delegation?.count !== delegation?.count || result.delegation?.concurrency !== delegation?.concurrency) {
+        setError("未能确认下一条任务的分工设置，请核对后重试。");
         return;
       }
       if (dialog.current && targetCurrent()) onSaved(result);
@@ -166,9 +209,10 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
         <h2 className="flex items-center gap-2 text-[15px] font-semibold"><BriefcaseBusiness size={16} aria-hidden="true" />会话模式</h2>
         {!thread && !error && <p className="mt-4 text-[13px] text-ink-secondary" role="status">正在读取会话设置…</p>}
         {thread && <>
-          <div role="group" aria-label="选择模式" className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-inset p-1">
+          {progress && <DelegationProgress progress={progress} />}
+          {!running && <><div role="group" aria-label="选择模式" className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-inset p-1">
             {modeIds.map((id) => <button type="button" key={id} aria-pressed={mode === id} data-work-mode={id}
-              disabled={saving || Boolean(command && id !== "work")} onClick={() => { setMode(id); setError(""); }}
+              disabled={saving || Boolean(command && id !== "work")} onClick={() => { if (id !== mode) setDraft(undefined); setMode(id); setError(""); }}
               className={cn(choiceStyle, mode === id ? "bg-raised text-ink shadow-sm" : "text-ink-secondary hover:text-ink")}>
               {modes[id]}
             </button>)}
@@ -179,7 +223,7 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
             <div role="group" aria-label="选择工作引擎" className="mt-2 grid grid-cols-3 gap-1.5">
               {engineIds.map((id) => <button type="button" key={id} aria-pressed={engine === id} data-work-engine={id}
                 disabled={saving || Boolean(installing) || (command === "dsh" && id !== "dsh")}
-                onClick={() => { setEngine(id); setError(""); }}
+                onClick={() => { if (id !== engine) setDraft(undefined); setEngine(id); setError(""); }}
                 className={cn(choiceStyle, "border", engine === id ? "border-accent/60 bg-accent/10 text-accent-text" : "border-hairline/50 hover:bg-control")}>
                 {workEngineNames[id]}
               </button>)}
@@ -207,18 +251,21 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
             <div className="mt-1.5 flex items-center gap-2">
               <input id={workspaceId} data-work-workspace="" value={workspace} disabled={saving} spellCheck={false} autoComplete="off"
                 className="min-w-0 flex-1 rounded-lg border border-hairline/50 bg-inset px-3 py-2 font-mono text-[13px] focus:border-focus focus:outline-none"
-                onChange={(event) => { setWorkspace(event.target.value); setError(""); }} placeholder="目标设备上的文件夹" />
+                onChange={(event) => { setDraft(undefined); setWorkspace(event.target.value); setError(""); }} placeholder="目标设备上的文件夹" />
               {pickFolder && <button type="button" aria-label="选择工作区文件夹" title="选择工作区文件夹" disabled={saving}
                 className="ui-icon-button shrink-0" onClick={() => {
                   void pickFolder(workspace.trim() || undefined).then((chosen) => {
-                    if (chosen) { setWorkspace(chosen); setError(""); }
+                    if (chosen) { if (chosen !== workspace) setDraft(undefined); setWorkspace(chosen); setError(""); }
                   }).catch(() => setError("无法打开文件夹选择器，请重试。"));
                 }}><FolderOpen size={16} aria-hidden="true" /></button>}
             </div>
             <p className="mt-2 text-[12px] leading-relaxed text-ink-secondary">
               {command ? "确认后可回到输入框发送草稿。" : "工作引擎使用上方模型，在所选文件夹中执行任务。"}
             </p>
-          </>}
+            {canDelegate && selected?.installed && !busy && workspace.trim() && (
+              <DelegationFields value={draft} disabled={saving} onChange={(value) => { setDraft(value); setError(""); }} />
+            )}
+          </>}</>}
           {thread.current?.engine === "dsh" && thread.current.sessionId && window.ogb?.workView && (
             <button type="button" className={cn(buttonStyle, "mt-2 text-accent-text hover:bg-control")} disabled={saving}
               onClick={(event) => {
@@ -231,11 +278,11 @@ export function WorkSelectorDialog({ bot, command, onClose, onSaved }: Props) {
         </>}
         {error && <p role="alert" className="mt-3 text-[12px] text-danger">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" disabled={saving} className={cn(buttonStyle, "text-ink-secondary hover:bg-raised")} onClick={close}>取消</button>
-          {!thread && error
+          <button type="button" disabled={saving} className={cn(buttonStyle, "text-ink-secondary hover:bg-raised")} onClick={close}>{running ? "关闭" : "取消"}</button>
+          {running ? null : !thread && error
             ? <button type="button" className={cn(buttonStyle, "bg-accent text-white")} onClick={() => setReload((n) => n + 1)}>重试</button>
             : <button type="button" data-work-save="" disabled={!ready} className={cn(buttonStyle, "bg-accent text-white")} onClick={() => void save()}>
-              {saving ? "正在保存…" : working ? "确认工作区" : "确定"}
+              {saving ? "正在保存…" : delegation ? "确认工作区和分工" : working ? "确认工作区" : "确定"}
             </button>}
         </div>
       </div>

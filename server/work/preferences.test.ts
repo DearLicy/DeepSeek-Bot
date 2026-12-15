@@ -145,3 +145,25 @@ it("只有带专用授权的桌面主进程能为匹配的工作区换取查看�
   expect((await call("POST", "/view", {}, token)).status).toBe(404);
   expect(view).toHaveBeenCalledOnce();
 });
+
+it("4 至 128 项分工只授权一次，读取不消费，普通聊天、切换引擎或错误会话不得领取", () => {
+  const delegation = { count: 128, concurrency: 6 };
+  for (const bad of [{ count: 3 }, { count: 129 }, { count: 6.1 }, { concurrency: 0 }, { concurrency: 129 }]) {
+    expect(() => settings.save("A", "T", { ...prefs(), delegation: { ...delegation, ...bad } })).toThrow();
+  }
+  expect(() => settings.save("A", "T", { ...prefs(), engine: "codex", delegation })).toThrow();
+  expect(() => settings.save("A", "T", { ...prefs(), mode: "auto", delegation })).toThrow();
+  settings.save("A", "T", { ...prefs(), delegation });
+  const grant = settings.revision("A", "T")!;
+  expect(() => settings.claimDelegation("A", "T2", grant)).toThrow();
+  expect(settings.read("A", "T", workspace).delegation).toEqual(delegation);
+  settings.close();
+  settings = new WorkSettings(join(root, "data"));
+  expect(settings.claimDelegation("A", "T", grant)).toEqual(delegation);
+  expect(settings.claimDelegation("A", "T", grant)).toBeUndefined();
+  expect(settings.read("A", "T", workspace).delegation).toBeUndefined();
+  expect(settings.revision("A", "T")).toBe(grant);
+  settings.save("A", "T", { ...prefs(), delegation });
+  settings.save("A", "T", prefs());
+  expect(settings.read("A", "T", workspace).delegation).toBeUndefined();
+});

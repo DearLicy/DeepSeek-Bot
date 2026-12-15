@@ -14,6 +14,7 @@ interface WorkRouteDeps {
   proposed(bot: string, thread: string): string;
   busy(bot: string, thread: string): boolean;
   current(bot: string, thread: string): WorkSession | undefined;
+  progress?(row: WorkSession): unknown;
   viewToken(): string | undefined;
   view(bot: string, thread: string, row: WorkSession): Promise<string>;
   settings: WorkSettings;
@@ -97,7 +98,7 @@ export function createWorkRoutes(deps: WorkRouteDeps): RouteHandler {
     const settings = deps.settings.read(bot, thread, deps.proposed(bot, thread));
     const row = deps.current(bot, thread);
     const current = row && settings.confirmed && row.engine === settings.engine && row.workspace === settings.workspace
-      ? { engine: row.engine, phase: row.phase, sessionId: row.sessionId, model: row.model } : undefined;
+      ? { engine: row.engine, phase: row.phase, sessionId: row.sessionId, model: row.model, delegation: deps.progress?.(row) } : undefined;
     return json(res, 200, { ...settings, host: deps.host(), ...(current ? { current } : {}) });
   };
 }

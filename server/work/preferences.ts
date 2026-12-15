@@ -6,12 +6,18 @@ import { isWorkRequest, workPrefix } from "../../shared/work-intent.ts";
 import { z } from "zod";
 import { workDirectory, type WorkEngine } from "./sessions.ts";
 
+const plan = z.object({
+  count: z.number().int().min(4).max(128),
+  concurrency: z.number().int().min(1).max(128),
+}).strict().refine(value => value.concurrency <= value.count);
+
 export const preferencesSchema = z.object({
   mode: z.enum(["chat", "auto", "work"]),
   engine: z.enum(["dsh", "claude", "codex"]),
   workspace: z.string().max(4096).refine(value => !/[\p{Cc}]/u.test(value)),
   confirmed: z.boolean(),
-}).strict();
+  delegation: plan.optional(),
+}).strict().refine(value => !value.delegation || (value.confirmed && value.engine === "dsh" && value.mode === "work"));
 
 export type WorkPreferences = z.infer<typeof preferencesSchema>;
 export type WorkChoice = { engine: WorkEngine; workspace: string; text: string; grant: string };
@@ -40,6 +46,7 @@ export class WorkSettings {
     this.dataDir = workDirectory(dataDir);
     this.db = new DatabaseSync(join(dir, "preferences.sqlite"));
     this.db.exec("CREATE TABLE IF NOT EXISTS settings (bot TEXT,thread TEXT,mode TEXT,engine TEXT,workspace TEXT,identity TEXT,grantId TEXT,PRIMARY KEY(bot,thread))");
+    this.db.exec("CREATE TABLE IF NOT EXISTS pending (bot TEXT,thread TEXT,grantId TEXT,taskCount INTEGER,slots INTEGER,PRIMARY KEY(bot,thread))");
   }
 
   private row(bot: string, thread: string): Stored | undefined {
@@ -59,11 +66,16 @@ export class WorkSettings {
     const row = this.row(bot, thread);
     if (!row) return { mode: "chat", engine: "dsh", workspace: proposed, confirmed: false };
     const { mode, engine, workspace, confirmed } = row;
+    if (confirmed && mode === "work" && engine === "dsh") {
+      const once = this.db.prepare("SELECT taskCount AS count, slots AS concurrency FROM pending WHERE bot=? AND thread=? AND grantId=?")
+        .get(bot, thread, row.grant);
+      if (once) return { mode, engine, workspace, confirmed, delegation: plan.parse(once) };
+    }
     return { mode, engine, workspace, confirmed };
   }
 
   save(bot: string, thread: string, value: WorkPreferences): void {
-    const { mode, engine, confirmed } = preferencesSchema.parse(value);
+    const { mode, engine, confirmed, delegation } = preferencesSchema.parse(value);
     if (mode !== "chat" && !confirmed) throw confirm();
     let workspace = "", stamp = "", grant = "";
     if (confirmed && mode !== "chat") {
@@ -75,9 +87,27 @@ export class WorkSettings {
       grant = randomUUID();
     }
     const previous = this.row(bot, thread);
-    this.db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?,?,?,?,?,?)")
-      .run(bot, thread, mode, engine, workspace || previous?.workspace || value.workspace, stamp, grant);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("INSERT OR REPLACE INTO settings VALUES(?,?,?,?,?,?,?)")
+        .run(bot, thread, mode, engine, workspace || previous?.workspace || value.workspace, stamp, grant);
+      this.db.prepare("DELETE FROM pending WHERE bot=? AND thread=?").run(bot, thread);
+      if (delegation) this.db.prepare("INSERT INTO pending VALUES(?,?,?,?,?)")
+        .run(bot, thread, grant, delegation.count, delegation.concurrency);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
     if (previous) this.revoke(previous.grant);
+  }
+
+  // 在新请求第一次交给 DSH 前原子领取。重连、重复发送或下一条消息不能复用。
+  claimDelegation(bot: string, thread: string, grant: string): WorkPreferences["delegation"] {
+    if (!grant || this.revision(bot, thread) !== grant) throw confirm();
+    const result = this.db.prepare("DELETE FROM pending WHERE bot=? AND thread=? AND grantId=? RETURNING taskCount,slots")
+      .get(bot, thread, grant);
+    if (result) return plan.parse({ count: result.taskCount, concurrency: result.slots });
   }
 
   private revoke(grant: string) {
@@ -109,6 +139,7 @@ export class WorkSettings {
   forget(bot: string, thread?: string) {
     const where = thread === undefined ? "bot=?" : "bot=? AND thread=?";
     const params = thread === undefined ? [bot] : [bot, thread];
+    this.db.prepare("DELETE FROM pending WHERE " + where).run(...params);
     const rows = this.db.prepare("DELETE FROM settings WHERE " + where + " RETURNING grantId").all(...params);
     for (const row of rows) if (typeof row.grantId === "string") this.revoke(row.grantId);
   }

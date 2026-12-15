@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -49,6 +49,9 @@ jobs:
         run: |
           npm install --prefix .tmp/dsh-runtime --no-save --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.2
           node migration/dsh-smoke.mjs
+      - name: 用真实 DSH 按两路并发执行四个子任务，验证一次授权和重启防重
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        run: node migration/delegation-smoke.mjs
       - name: 打开并复查原生 DSH 的独立 Electron 视图
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: |

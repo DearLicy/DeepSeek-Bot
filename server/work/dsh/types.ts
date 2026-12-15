@@ -1,3 +1,5 @@
+import type { DelegationPlan, DelegationSnapshot } from "../delegation/ledger.ts";
+
 /** Host-only configuration. The loopback gateway grants a short-lived model capability. */
 export interface DshHostOptions {
   home: string;
@@ -41,7 +43,8 @@ export interface DshStatus {
 export interface DshHost {
   start(): Promise<{ workspaceId: string }>;
   create(input?: { title?: string; sessionId?: string; model?: string }): Promise<{ sessionId: string; workspaceId: string }>;
-  prompt(input: { sessionId: string; requestId: string; text: string; model?: string }): Promise<{ accepted: true }>;
+  delegationStatus?(sessionId: string, requestId: string): DelegationSnapshot | undefined;
+  prompt(input: { sessionId: string; requestId: string; text: string; model?: string; delegation?: DelegationPlan }): Promise<{ accepted: true }>;
   status(sessionId: string, afterSeq?: number): Promise<DshStatus>;
   respond(sessionId: string, id: string, answer: string): Promise<void>;
   cancel(sessionId: string): Promise<void>;

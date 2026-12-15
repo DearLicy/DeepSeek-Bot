@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delegationPrompt, prepareDelegation } from "../delegation/bridge.ts";
 import { watchInteractions } from "./interactions.ts";
 import { object, pendingApprovals, projectHistory, recordSeq } from "./projection.ts";
 import type { DshHost, DshHostOptions } from "./types.ts";
@@ -97,6 +98,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
   let startup: Promise<{ workspaceId: string }> | undefined;
   let shutdown: Promise<void> | undefined;
   let patchPath: string | undefined;
+  let delegationBridge: ReturnType<typeof prepareDelegation> | undefined;
 
   function redact(value: string): string {
     let result = value;
@@ -146,10 +148,11 @@ export function createDshHost(input: DshHostOptions): DshHost {
     options.home = await realpath(options.home);
     if (workspace === options.home) throw new Error("DSH requires an independent home");
     const args = [options.dshBin, "--profile", "web"];
+    const patch: object[] = [];
     const compatible = options.protocol === "openai";
     if (compatible || (options.model && !["deepseek-flash", "deepseek-v4-pro"].includes(options.model))) {
       const model = required(options.model, "model");
-      const patch = [
+      patch.push(
         compatible
           ? { id: "llm-pi-ai", config: { providers: { [provider]: {
             displayName: "DeepSeek Bot", api: "openai-completions", apiKeyEnv: "DSB_MODEL_TOKEN",
@@ -157,7 +160,11 @@ export function createDshHost(input: DshHostOptions): DshHost {
           } } } }
           : { id: "llm-deepseek", config: { models: [{ id: model }] } },
         { id: "agent-default-model", config: { provider: compatible ? provider : "deepseek-official", model } },
-      ];
+      );
+    }
+    delegationBridge = prepareDelegation(options.home);
+    patch.push(...delegationBridge.patch);
+    if (patch.length) {
       patchPath = join(options.home, "bot-" + randomUUID() + ".patch.yml");
       await writeFile(patchPath, JSON.stringify(patch), { flag: "wx", mode: 0o600 });
       args.push("--patch", patchPath);
@@ -204,6 +211,8 @@ export function createDshHost(input: DshHostOptions): DshHost {
       const timer = setTimeout(() => child?.kill("SIGKILL"), 7_000);
       try { await exited; } finally { clearTimeout(timer); }
     }
+    delegationBridge?.close();
+    delegationBridge = undefined;
     if (patchPath) await rm(patchPath, { force: true });
     sessions.clear();
     chosen.clear();
@@ -240,17 +249,25 @@ export function createDshHost(input: DshHostOptions): DshHost {
       await selectModel(sessionId, model ?? options.model);
       return { sessionId, workspaceId };
     },
-    async prompt({ sessionId, requestId, text, model }) {
+    delegationStatus(sessionId, requestId) {
+      return sessions.has(sessionId) ? delegationBridge?.status(sessionId, requestId) : undefined;
+    },
+    async prompt({ sessionId, requestId, text, model, delegation }) {
       await requireSession(sessionId);
       required(requestId, "request identity");
       required(text, "prompt", 100_000);
+      const prompt = delegation ? required(delegationPrompt(text, delegation), "prompt", 100_000) : text;
       const key = JSON.stringify([sessionId, requestId]);
       const running = inFlight.get(key);
       if (running) return running;
       const submission = (async () => {
         await selectModel(sessionId, model ?? options.model);
+        if (delegation) {
+          if (!delegationBridge) throw new Error("工作引擎未就绪，无法分工。");
+          delegationBridge.grant(sessionId, requestId, delegation);
+        }
         const receipt = await rpc("session/prompt", {
-          sessionId, requestId, mode: "queue", content: [{ type: "text", text }],
+          sessionId, requestId, mode: "queue", content: [{ type: "text", text: prompt }],
         });
         if (receipt.accepted !== true) throw new Error("DSH prompt was not accepted");
         return { accepted: true } as const;

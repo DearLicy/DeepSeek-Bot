@@ -9,7 +9,7 @@ import { setRelayLink } from "@/lib/relay-server";
 import { newChatThreadId } from "@/state/new-chat";
 import { initialState, type Bot, type InstanceInfo } from "@/state/store";
 import { StoreRefContext } from "@/state/store-ref-context";
-import type { WorkEngineStatus, WorkThread } from "@/state/work";
+import { saveWorkThread, type WorkEngineStatus, type WorkThread } from "@/state/work";
 
 const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), owner: true }));
 vi.mock("@/state/store", async (original) => {
@@ -90,7 +90,7 @@ beforeEach(() => {
     if (path.startsWith("/api/work/bots/")) {
       if (init?.method === "PATCH") {
         if (patchError) return Response.json({ error: patchError }, { status: 409 });
-        thread = { ...thread, ...JSON.parse(String(init.body)) };
+        thread = { ...thread, delegation: undefined, ...JSON.parse(String(init.body)) };
       }
       return Response.json(thread);
     }
@@ -322,4 +322,142 @@ it("自动模式按角色识别工程师，会在授权失效后重新确认", a
   await ready();
   expect(sent()).toHaveLength(0);
   expect(input().value).toBe("继续");
+});
+
+const delegationField = (field: "count" | "concurrency") => document.querySelector<HTMLInputElement>(`[data-work-${field}]`)!;
+function change(field: "count" | "concurrency", value: string) {
+  const target = delegationField(field);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(target, value);
+  flushSync(() => target.dispatchEvent(new Event("input", { bubbles: true })));
+}
+
+it("在 DSH 工作区显式授权下一条任务，检查整数上下界和并发默认值", async () => {
+  render();
+  click("[data-work-selector]");
+  await ready();
+  expect(button("[data-work-delegation]")).toBeNull();
+  click('[data-work-mode="auto"]');
+  await ready();
+  expect(button("[data-work-delegation]")).toBeNull();
+  click('[data-work-mode="work"]');
+  await ready();
+  expect(button("[data-work-delegation]")?.getAttribute("aria-checked")).toBe("false");
+  click("[data-work-delegation]");
+  expect(delegationField("count").value).toBe("4");
+  expect(delegationField("concurrency").value).toBe("4");
+  expect(dialog()?.textContent).toContain("费用");
+  for (const invalid of ["3", "4.5", "129", "9007199254740992", ""]) {
+    change("count", invalid);
+    expect(button("[data-work-save]")?.disabled).toBe(true);
+    expect(delegationField("count").getAttribute("aria-invalid")).toBe("true");
+  }
+  change("count", "5");
+  expect(delegationField("concurrency").value).toBe("5");
+  change("count", "128");
+  expect(delegationField("concurrency").value).toBe("8");
+  for (const invalid of ["0", "129", "1.25", ""]) {
+    change("concurrency", invalid);
+    expect(button("[data-work-save]")?.disabled).toBe(true);
+    expect(delegationField("concurrency").getAttribute("aria-invalid")).toBe("true");
+  }
+  change("concurrency", "128");
+  expect(button("[data-work-save]")?.disabled).toBe(false);
+  change("concurrency", "1");
+  click("[data-work-save]");
+  await vi.waitFor(() => expect(button('[data-work-delegation-badge="pending"]')?.textContent).toContain("128"));
+  expect(writes).toEqual([{ path: "/api/work/bots/engineer/threads/project", value: {
+    mode: "work", engine: "dsh", workspace: "/project", confirmed: true, delegation: { count: 128, concurrency: 1 },
+  } }]);
+  expect(sent()).toHaveLength(0);
+});
+
+it("重新查看不会重新授权，关闭开关撤回尚未执行的分工", async () => {
+  thread = { ...thread, mode: "work", confirmed: true, delegation: { count: 4, concurrency: 2 } };
+  render();
+  await vi.waitFor(() => expect(button('[data-work-delegation-badge="pending"]')).toBeTruthy());
+  click("[data-work-selector]");
+  await ready();
+  expect(button("[data-work-delegation]")?.getAttribute("aria-checked")).toBe("true");
+  expect(delegationField("concurrency").value).toBe("2");
+  click("[data-work-save]");
+  expect(writes).toHaveLength(0);
+  click("[data-work-selector]");
+  await ready();
+  click("[data-work-delegation]");
+  click("[data-work-save]");
+  await vi.waitFor(() => expect(button("[data-work-delegation-badge]")).toBeNull());
+  expect(writes[0]?.value).toEqual({ mode: "work", engine: "dsh", workspace: "/project", confirmed: true });
+});
+
+it("切换引擎或离开工作模式不转交分工授权", async () => {
+  thread = { ...thread, mode: "work", confirmed: true, delegation: { count: 12, concurrency: 8 } };
+  render();
+  click("[data-work-selector]");
+  await ready();
+  click('[data-work-engine="claude"]');
+  expect(button("[data-work-delegation]")).toBeNull();
+  click('[data-work-engine="dsh"]');
+  expect(button("[data-work-delegation]")?.getAttribute("aria-checked")).toBe("false");
+  click("[data-work-delegation]");
+  click('[data-work-mode="auto"]');
+  expect(button("[data-work-delegation]")).toBeNull();
+  click("[data-work-save]");
+  await vi.waitFor(() => expect(thread.mode).toBe("auto"));
+  expect(writes[0]?.value).not.toHaveProperty("delegation");
+});
+
+it("同会话显示临时子任务状态，隐藏后不打断执行或重复分派", async () => {
+  thread = {
+    ...thread, mode: "work", confirmed: true,
+    current: { engine: "dsh", phase: "running", sessionId: "main", model: "deepseek-v4-flash", delegation: {
+      phase: "running", concurrency: 2, tasks: [
+        { index: 0, phase: "waiting" }, { index: 1, phase: "starting" },
+        { index: 2, phase: "running", childId: "internal-session", runId: "private-run" }, { index: 3, phase: "completed" },
+      ],
+    } },
+  };
+  bot.busy = true;
+  render();
+  await vi.waitFor(() => expect(button('[data-work-delegation-badge="running"]')?.textContent).toBe("1/4"));
+  click("[data-work-selector]");
+  await vi.waitFor(() => expect(dialog()?.querySelector("[data-work-delegation-progress]")).toBeTruthy());
+  expect(dialog()?.textContent).toContain("排队中 1 · 启动中 1 · 执行中 1 · 已完成 1");
+  expect(dialog()?.querySelectorAll("li")).toHaveLength(4);
+  expect(dialog()?.textContent).not.toContain("internal-session");
+  expect(dialog()?.textContent).not.toContain("private-run");
+  expect(button("[data-work-save]")).toBeNull();
+  press(dialog()!, "Escape");
+  expect(fixture.dispatch).not.toHaveBeenCalled();
+  expect(writes).toHaveLength(0);
+  click('[data-composer-end="stop"]');
+  expect(fixture.dispatch).toHaveBeenCalledWith({ type: "interrupt", botId: bot.id, threadId: bot.threadId });
+});
+
+it("完成、失败、取消和中断分开展示，结束后不再预选下一条分工", async () => {
+  thread = {
+    ...thread, mode: "work", confirmed: true,
+    current: { engine: "dsh", phase: "failed", sessionId: "main", model: "deepseek-v4-flash", delegation: {
+      phase: "interrupted", concurrency: 3, tasks: [
+        { index: 0, phase: "cancelled" }, { index: 1, phase: "failed" },
+        { index: 2, phase: "interrupted" }, { index: 3, phase: "completed" },
+      ],
+    } },
+  };
+  render();
+  click("[data-work-selector]");
+  await ready();
+  expect(dialog()?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("4");
+  expect(dialog()?.textContent).toContain("已完成 1 · 已取消 1 · 失败 1 · 已中断 1");
+  expect(button("[data-work-delegation]")?.getAttribute("aria-checked")).toBe("false");
+  expect(writes).toHaveLength(0);
+});
+
+it("请求发出前再次拒绝未确认、非 DSH、非法数量和并发", async () => {
+  const work = { mode: "work" as const, engine: "dsh" as const, confirmed: true, workspace: "/project", delegation: { count: 4, concurrency: 2 } };
+  for (const invalid of [
+    { ...work, mode: "auto" as const }, { ...work, engine: "codex" as const }, { ...work, confirmed: false },
+    { ...work, delegation: { count: 129, concurrency: 8 } }, { ...work, delegation: { count: 4, concurrency: 5 } },
+    { ...work, delegation: { count: 4.5, concurrency: 1 } }, { ...work, delegation: { count: 4, concurrency: NaN } },
+  ]) await expect(saveWorkThread(bot.id, bot.threadId, invalid)).rejects.toThrow(/分工/);
+  expect(writes).toHaveLength(0);
 });

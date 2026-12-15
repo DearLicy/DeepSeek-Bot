@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { newThreadPrompt } from "@/lib/composer-commands";
 import { getDraft, getDraftAttachments, getDraftChannelMode, markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
 import { mentionPicksFor, restoreMentionPicks } from "@/lib/mention-picks";
+import { usePageVisible } from "@/lib/page-visible";
 import { relayLink } from "@/lib/relay-server";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { isNewChatThread, newChatThreadId } from "@/state/new-chat";
@@ -12,6 +13,7 @@ import { useStoreRef } from "@/state/store-ref";
 import { getWorkThread, workEngineNames, type WorkThread } from "@/state/work";
 import type { Bot, InstanceInfo } from "@/state/store";
 import { isWorkRequest, workPrefix } from "../../shared/work-intent";
+import { delegationBadge } from "./WorkSelectorDelegation";
 import { WorkSelectorDialog } from "./WorkSelectorDialog";
 
 export type WorkCommand = "work" | "dsh";
@@ -58,6 +60,7 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
   const store = useStoreRef();
   const owner = useOwnerOrAdmin();
   const host = relayLink();
+  const visible = usePageVisible();
   const botId = bot?.id;
   const threadId = bot?.threadId;
   const compatible = Boolean(botId && threadId && instance?.instanceId === bot?.modelSelection.instanceId
@@ -82,20 +85,29 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
     return () => { landed.delete(show); };
   }, [available, draftId, host]);
 
+  const busy = Boolean(bot?.busy && thread?.mode === "work" && thread.engine === "dsh");
   useEffect(() => {
-    if (!available || open || !botId || !threadId || isNewChatThread(threadId)) return;
+    if (!visible || !available || open || !botId || !threadId || isNewChatThread(threadId)) return;
     let read: AbortController | undefined;
+    let timer: number | undefined;
     const refresh = () => {
+      window.clearTimeout(timer);
       read?.abort();
+      if (relayLink() !== host) return;
       const next = read = new AbortController();
       void getWorkThread(botId, threadId, next.signal, true).then((answer) => {
-        if (!next.signal.aborted && relayLink() === host) setSaved({ draftId, host, thread: answer });
-      }).catch(() => { /* 打开弹窗时再读取，并提供重试。 */ });
+        if (next.signal.aborted || relayLink() !== host) return;
+        setSaved({ draftId, host, thread: answer });
+        if (busy || answer.current?.delegation?.phase === "running") timer = window.setTimeout(refresh, 3000);
+        else if (answer.delegation) timer = window.setTimeout(refresh, 15_000);
+      }).catch(() => {
+        if (!next.signal.aborted && busy) timer = window.setTimeout(refresh, 8000);
+      });
     };
     refresh();
     window.addEventListener("focus", refresh);
-    return () => { read?.abort(); window.removeEventListener("focus", refresh); };
-  }, [available, draftId, botId, threadId, open, host]);
+    return () => { window.clearTimeout(timer); read?.abort(); window.removeEventListener("focus", refresh); };
+  }, [available, draftId, botId, threadId, open, host, visible, busy]);
 
   function show(command?: WorkCommand, startNew = false) {
     if (!available || disabled || !botId || !threadId || makingRef.current) return;
@@ -142,14 +154,15 @@ export function useWorkSelector({ bot, instance, draftId, phone, disabled, focus
   const mode = thread?.mode ?? "chat";
   const Icon = icons[mode];
   const name = mode === "chat" || !thread ? labels[mode] : `${labels[mode]}，${workEngineNames[thread.engine]}`;
-  const title = making ? "正在创建会话" : `切换会话模式，当前为${name}`;
+  const badge = delegationBadge(thread);
+  const title = making ? "正在创建会话" : [`切换会话模式，当前为${name}`, badge?.title].filter(Boolean).join("，");
   const button = available && (
-    <button type="button" data-work-selector={mode} aria-label={title} title={title} disabled={disabled || making}
+    <button type="button" data-work-selector={mode} data-work-delegation-badge={badge?.phase} aria-label={title} title={title} disabled={disabled || making}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => show()}
       className={cn("inline-flex shrink-0 items-center justify-center gap-1 rounded-full font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50",
-        phone ? "mb-2 h-8 px-2.5 text-[13px]" : "size-7 text-[12px] @min-[660px]/composer:w-auto @min-[660px]/composer:px-2",
+        phone ? "mb-2 h-8 px-2.5 text-[13px]" : badge ? "h-7 px-2 text-[12px]" : "size-7 text-[12px] @min-[660px]/composer:w-auto @min-[660px]/composer:px-2",
         mode === "chat" ? "bg-ink/[0.06] text-ink-secondary hover:bg-ink/[0.09] hover:text-ink" : "bg-accent/10 text-accent-text hover:bg-accent/15")}>
-      <Icon size={15} aria-hidden="true" /><span className={phone ? undefined : "hidden @min-[660px]/composer:inline"}>{labels[mode]}</span>
+      <Icon size={15} aria-hidden="true" /><span className={badge ? "tabular-nums" : phone ? undefined : "hidden @min-[660px]/composer:inline"}>{badge?.text ?? labels[mode]}</span>
     </button>
   );
   const close = () => { setIntent(undefined); focus(); };

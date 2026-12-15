@@ -10,6 +10,7 @@ import { createWorkCli } from "./cli.ts";
 import { createDshHost } from "./dsh/host.ts";
 import type { DshEvent, DshHost, DshStatus } from "./dsh/types.ts";
 import { startModelGateway, type ModelGateway, type WorkModelTarget } from "./gateway/index.ts";
+import type { DelegationPlan } from "./delegation/ledger.ts";
 import type { ManagedEngine } from "./installer.ts";
 import {
   workDigest, workDirectory, workFinished, WorkSessions, type WorkEngine, type WorkSession,
@@ -35,6 +36,7 @@ export type WorkTurnOptions = {
   workspace?: string;
   /** 宿主重启后只读取已登记的 DSH 轮次，不依赖或重新构造原文。 */
   reconnect?: boolean;
+  claimDelegation?: () => DelegationPlan | undefined;
 };
 type Body<T = RuntimeEvent> = T extends RuntimeEvent
   ? Omit<T, "provider" | "providerInstanceId" | "threadId" | "turnId" | "eventId" | "createdAt"> : never;
@@ -463,9 +465,10 @@ export function createWorkDriver(options: WorkDriverOptions) {
             emit({ type: "session.started", sessionId: null, model: target.model });
             emit({ type: "turn.started" });
             if (fresh) {
+              const delegation = selection.claimDelegation?.();
               sessions.save(row, { phase: "submitted" });
               try {
-                await host.prompt({ sessionId, requestId: row.requestId, text: input.text, model: gate.model });
+                await host.prompt({ sessionId, requestId: row.requestId, text: input.text, model: gate.model, ...(delegation ? { delegation } : {}) });
                 if (!done()) sessions.save(row, { phase: "accepted" });
               } catch {
                 if (!done()) emit({ type: "runtime.notice", message: "尚未收到提交回执，正在核对原请求。" });
@@ -534,5 +537,11 @@ export function createWorkDriver(options: WorkDriverOptions) {
     sessions.close();
   }
 
-  return { forTurn, loginUrl, current: (botId: string, threadId: string) => sessions.current(botId, threadId), close };
+  function progress(row: WorkSession) {
+    if (row.engine !== "dsh" || !row.sessionId) return;
+    const state = profiles.get(homeKey(row))?.host.delegationStatus?.(row.sessionId, row.requestId);
+    if (!state || state.requestId !== row.requestId || state.sessionId !== row.sessionId) return;
+    return { phase: state.phase, concurrency: state.concurrency, tasks: state.tasks };
+  }
+  return { forTurn, loginUrl, current: (botId: string, threadId: string) => sessions.current(botId, threadId), progress, close };
 }
