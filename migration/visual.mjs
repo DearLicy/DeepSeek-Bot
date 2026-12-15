@@ -4,6 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import { pathToFileURL } from "node:url";
+
+const { noHostContainerEnv } = await import(pathToFileURL(resolve("server/testing/container-env.ts")).href);
 import { prepareFixture, seed, transcript } from "./pair-seed.mjs";
 import { scenes } from "./pair-scenes.mjs";
 
@@ -22,7 +25,7 @@ let browser, phase = "boot";
 const server = spawn(process.execPath, ["--experimental-strip-types", "server/index.ts"], {
   detached: true, stdio: ["ignore", "ignore", "pipe"],
   env: {
-    ...env, ...extra, OMB_PORT: "18797", OMB_WEBHOOK_PORT: "18796", OMB_STATIC_DIR: resolve("dist"),
+    ...env, ...extra, ...noHostContainerEnv(home), OMB_PORT: "18797", OMB_WEBHOOK_PORT: "18796", OMB_STATIC_DIR: resolve("dist"),
     OMB_DATA_DIR: home + "/data", OMB_BROWSER_CONNECTION: home + "/browser.json",
     OMB_OFF_THE_GRID: "1", OMB_TELEMETRY: "0", OMB_DAILY_CHECKIN: "0", DO_NOT_TRACK: "1",
   },
@@ -48,7 +51,11 @@ async function api(path, body, method = body === undefined ? "GET" : "POST") {
     headers: { "content-type": "application/json", "x-openmausbot-cli": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  assert.ok(result.ok, method + " " + path.split("/").slice(0,3).join("/") + " " + result.status);
+  if (!result.ok) {
+    const code=(await result.json().catch(()=>({}))).code;
+    const reason=typeof code==="string" && /^[a-z_]{1,36}$/i.test(code) ? " "+code : "";
+    throw new Error(method+" "+path.split("/").slice(0,3).join("/")+" "+result.status+reason);
+  }
   return result.json();
 }
 
@@ -152,14 +159,14 @@ try {
     for(const skin of ["daylight","midnight"]) await run(width,height,skin);
   }
 } catch(e) {
-  report.failures.push({after:phase,detail:clean(e.message).slice(0,320)});
+  report.failures.push({after:phase,detail:clean(e.message).slice(0,320),line:clean(e.stack?.split("\n").filter(s=>s.includes(".mjs:")).slice(0,2).map(s=>s.slice(-25)).join(" "))});
 } finally {
   stop("SIGTERM");
   await browser?.close();
   for (let i=0;i<30 && server.exitCode===null && !server.signalCode;i++) await delay(100);
   stop("SIGKILL");
-  await rm(home,{recursive:true,force:true});
   await writeFile(join(out,"report.json"), JSON.stringify(report,null,2)+"\n");
+  await rm(home,{recursive:true,force:true});
 }
 if(report.failures.length) {
   console.error(JSON.stringify(report.failures));

@@ -5,6 +5,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import { pathToFileURL } from "node:url";
+
+const { noHostContainerEnv } = await import(pathToFileURL(resolve("server/testing/container-env.ts")).href);
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "Run this check in GitHub Actions");
 await mkdir("evidence", { recursive: true });
@@ -15,7 +18,7 @@ const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, USER: "fixture",
 const server = spawn(process.execPath, ["--experimental-strip-types", "server/index.ts"], {
   detached: true, stdio: ["ignore", "ignore", "pipe"],
   env: {
-    ...env, OMB_PORT: "18797", OMB_WEBHOOK_PORT: "18796", OMB_STATIC_DIR: resolve("dist"),
+    ...env, ...noHostContainerEnv(home), OMB_PORT: "18797", OMB_WEBHOOK_PORT: "18796", OMB_STATIC_DIR: resolve("dist"),
     OMB_DATA_DIR: home + "/data", OMB_BROWSER_CONNECTION: home + "/browser.json",
     OMB_OFF_THE_GRID: "1", OMB_TELEMETRY: "0", OMB_DAILY_CHECKIN: "0", DO_NOT_TRACK: "1",
   },
