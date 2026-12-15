@@ -1,5 +1,7 @@
-import { useContext, useState, type ReactNode } from "react";
-import { SettingsLook } from "./SettingsPrimitives";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { SettingsGroup, SettingsLook, SettingsMark, SettingsRows, StatusDot } from "./SettingsPrimitives";
+import { relayLink } from "@/lib/relay-server";
+import { cancelWorkEngineInstall, getWorkEngines, installWorkEngine, workEngineNames, type WorkEngineId, type WorkEngineStatus } from "@/state/work";
 import { useUpdatedOnce } from "@/hooks/use-updated-once";
 import { ArrowUpRight, Check, ChevronDown, RefreshCw } from "lucide-react";
 import { type InstanceInfo } from "@/state/store";
@@ -25,7 +27,7 @@ const providers: Record<string, string> = {
   claudeAgent: "Anthropic", codex: "OpenAI", grok: "xAI", grokBuild: "xAI", grokAgent: "xAI",
   kimiAgent: "Moonshot AI", droidAgent: "Factory",
   antigravityAgent: "Google", opencodeGo: "OpenCode", qwenAgent: "Qwen",
-  hermesAgent: "Nous Research", clineAgent: "Cline", copilotAgent: "GitHub", commandCodeAgent: "Command Code", minimaxCodeAgent: "MiniMax", qoderAgent: "Qoder", kiroAgent: "Amazon Web Services", devinAgent: "Cognition", piAgent: "pi.dev", mistral: "Mistral AI", mistralVibeAgent: "Mistral AI", minimax: "MiniMax", cerebras: "Cerebras", groq: "Groq", greenference: "Greenference", modelgo: "ModelGo", meta: "Meta", museCode: "Meta", deepseekAgent: "DeepSeek",
+  hermesAgent: "Nous Research", clineAgent: "Cline", copilotAgent: "GitHub", commandCodeAgent: "Command Code", minimaxCodeAgent: "MiniMax", qoderAgent: "Qoder", kiroAgent: "Amazon Web Services", devinAgent: "Cognition", piAgent: "pi.dev", mistral: "Mistral AI", mistralVibeAgent: "Mistral AI", minimax: "MiniMax", cerebras: "Cerebras", groq: "Groq", greenference: "Greenference", modelgo: "ModelGo", meta: "Meta", museCode: "Meta", deepseekAgent: "DeepSeek", deepseekOfficial: "DeepSeek",
 };
 
 export function providerName(instance: InstanceInfo): string {
@@ -144,4 +146,131 @@ export function RefreshEngines() {
     {error && <p role="alert" className="mt-1 text-[12px] text-danger">{t("engineSetup.checkFailed", { reason: error })}</p>}
     {checked && <p role="status" className="mt-1 text-[11px] text-ink-secondary">{t("engineSetup.checked")}</p>}
   </div>;
+}
+
+const workDriver = { dsh: "deepseekAgent", codex: "codex", claude: "claudeAgent" } as const;
+const workOrder: WorkEngineId[] = ["dsh", "codex", "claude"];
+
+/** 安装属于当前宿主。切换设备、退出设置或取消安装后，旧请求不能覆盖新的结果。 */
+export function WorkEngineLibrary() {
+  const [engines, setEngines] = useState<WorkEngineStatus[]>([]);
+  const [pending, setPending] = useState<Partial<Record<WorkEngineId, "install" | "cancel">>>({});
+  const [errors, setErrors] = useState<Partial<Record<WorkEngineId, string>>>({});
+  const [unavailable, setUnavailable] = useState(false);
+  const [reading, setReading] = useState(false);
+  const read = useRef<AbortController | null>(null);
+  const operations = useRef(new Map<WorkEngineId, { kind: "install" | "cancel" }>());
+  const host = relayLink();
+
+  const refresh = useCallback(async () => {
+    if (relayLink() !== host || read.current) return;
+    const controller = new AbortController();
+    read.current = controller;
+    setReading(true);
+    try {
+      const status = await getWorkEngines(controller.signal);
+      if (controller.signal.aborted || relayLink() !== host) return;
+      setEngines(status.engines);
+      setUnavailable(false);
+    } catch {
+      if (!controller.signal.aborted && relayLink() === host) setUnavailable(true);
+    } finally {
+      if (read.current === controller) {
+        read.current = null;
+        setReading(false);
+      }
+    }
+  }, [host]);
+  useEffect(() => {
+    setEngines([]);
+    setPending({});
+    setErrors({});
+    setUnavailable(false);
+    void refresh();
+    const focus = () => { void refresh(); };
+    window.addEventListener("focus", focus);
+    const active = operations.current;
+    return () => {
+      window.removeEventListener("focus", focus);
+      active.clear();
+      read.current?.abort();
+      read.current = null;
+    };
+  }, [refresh]);
+
+  // 重新打开设置时，安装可能已由另一个窗口发起。只轮询宿主仍在准备的引擎。
+  const polling = engines.some(({ installing }) => installing);
+  useEffect(() => {
+    if (!polling || unavailable) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, [polling, unavailable, refresh]);
+
+  const act = async (id: WorkEngineId, kind: "install" | "cancel") => {
+    const current = operations.current.get(id);
+    if (relayLink() !== host || (current && (kind === "install" || current.kind === "cancel"))) return;
+    const operation = { kind };
+    operations.current.set(id, operation);
+    setPending((prev) => ({ ...prev, [id]: kind }));
+    setErrors((prev) => ({ ...prev, [id]: undefined }));
+    const valid = () => operations.current.get(id) === operation && relayLink() === host;
+    try {
+      const { engines: result } = await (kind === "install" ? installWorkEngine(id) : cancelWorkEngineInstall(id));
+      if (!valid()) return;
+      const updated = result.find((engine) => engine.id === id);
+      if (!updated || (kind === "install" && !updated.installed && !updated.installing)) throw new Error();
+      read.current?.abort();
+      read.current = null;
+      setReading(false);
+      setUnavailable(false);
+      // 并发安装的回执可能乱序，每次只写回本行。
+      setEngines((prev) => prev.map((engine) => engine.id === id ? updated : engine));
+    } catch {
+      if (!valid()) return;
+      setErrors((prev) => ({ ...prev, [id]: kind === "cancel" ? "取消未成功，请刷新状态。" : "安装失败，请检查网络和磁盘空间后重试。" }));
+      void refresh();
+    } finally {
+      if (valid()) {
+        operations.current.delete(id);
+        setPending((prev) => ({ ...prev, [id]: undefined }));
+      }
+    }
+  };
+
+  return (
+    <SettingsGroup label="工作引擎" block="work-engines" description="安装后，在对话中选择工作引擎。它会使用当前模型，无需另行登录或填写密钥。"
+      actions={<button type="button" className="settings-quiet cursor-pointer disabled:opacity-40" aria-label="刷新工作引擎状态"
+        disabled={reading} onClick={() => void refresh()}>{reading ? "检查中…" : "刷新"}</button>}>
+      <SettingsRows icons>
+        {unavailable && <p role="alert" className="px-4 py-3 text-[13px] leading-[18px] text-danger">无法读取工作引擎状态，请检查与工作设备的连接并刷新。</p>}
+        {workOrder.map((id) => {
+          const engine = engines.find((item) => item.id === id);
+          const name = workEngineNames[id];
+          const cancelling = pending[id] === "cancel";
+          const installing = Boolean(pending[id] || engine?.installing);
+          const ready = Boolean(engine?.installed && !installing);
+          const message = cancelling ? "正在取消…" : installing ? "正在安装…" : ready ? "已安装" : engine ? "未安装" : unavailable ? "状态未知" : "正在检查…";
+          return (
+            <div key={id} data-work-engine={id} className="flex min-h-16 items-center gap-3 px-4 py-3">
+              <SettingsMark><InstanceProviderMark instance={{ driverKind: workDriver[id] }} size={18} subtle /></SettingsMark>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[14px] leading-5 text-ink">{name}</span>
+                <span role="status" className="truncate text-[13px] leading-[18px] text-ink-secondary">
+                  <StatusDot tone={ready ? "success" : null} />{message}{engine?.version && " · " + engine.version}
+                </span>
+                {!ready && errors[id] && <span role="alert" className="text-[12px] leading-4 text-danger">{errors[id]}</span>}
+              </span>
+              {ready ? <Check aria-hidden="true" size={16} className="shrink-0 text-success" /> : (
+                <button type="button" className="ui-button shrink-0" aria-label={(installing ? "取消安装 " : "安装 ") + name}
+                  disabled={!engine || cancelling || (unavailable && !installing)}
+                  onClick={() => void act(id, installing ? "cancel" : "install")}>
+                  {installing ? "取消" : "安装"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </SettingsRows>
+    </SettingsGroup>
+  );
 }

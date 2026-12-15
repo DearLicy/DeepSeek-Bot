@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -33,6 +33,11 @@ jobs:
       - name: 检查安装、会话隔离和事件处理
         if: matrix.mode == 'contracts'
         run: pnpm exec vitest run server/work/
+      - name: 检查原生输入框、设置和安装操作
+        if: matrix.mode == 'contracts' && !cancelled()
+        run: |
+          pnpm exec vitest run src/components/{Composer.work.dom,Composer.slash,Composer.phone,Composer.simple,DeepSeekChatControls.dom}.test.ts \
+            src/components/{EnginesSettings.work.dom,EngineLibrary,EnginesSettings}.test.ts src/components/keys/{KeyRow,key-catalog}.test.ts src/components/settings/closed-scale.test.ts
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         if: matrix.mode != 'contracts'
         with:

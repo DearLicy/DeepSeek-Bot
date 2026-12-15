@@ -52,6 +52,7 @@ import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citatio
 import { ComposerAdvancedTools } from "./ComposerAdvancedTools";
 import { DeepSeekOcr } from "./DeepSeekOcr";
 import { DeepSeekChatControls } from "./DeepSeekChatControls";
+import { useWorkSelector } from "./WorkSelector";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { useOnCall } from "@/lib/call";
 import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
@@ -325,6 +326,14 @@ export function Composer({
   const effectiveChannelMode = typedGoalText !== null ? "goal" : channelMode;
   const engineSupportsImages = imageTargetsSupport(effectiveText, effectiveChannelMode);
 
+  const work = useWorkSelector({
+    bot: !group && !isPlaceId(bot?.id) ? bot : undefined, instance: selectedInstance, draftId, phone: singleRow,
+    disabled: locked || blocking || attachmentPending,
+    focus: () => inputRef.current?.focus(),
+    clearBareCommand: () => {
+      if (/^\s*\/(work|dsh)\s*$/i.test(text)) { editText(""); setCaret(0); }
+    },
+  });
   const slash = composerSlashTrigger(text, caret);
   const locale = activeLocale();
   const slashSkills = useSlashSkills((group ? (members ?? []).filter((member) => !isPlaceId(member.id)) : bot ? [bot] : []).map((member) => member.id), threadId, Boolean(slash) && slash?.start !== dismissedSlashAt);
@@ -333,6 +342,10 @@ export function Composer({
     if (!slash || slash.start === dismissedSlashAt) return [];
     const available: ComposerSlashCommand[] = [];
     const builtIns = slash.start === 0; // Built-in commands only work at the start of a message; skills can be named anywhere.
+    if (builtIns && work.available) available.push(
+      { kind: "command", id: "work", label: "/work", description: "用当前工作引擎处理任务" },
+      { kind: "command", id: "dsh", label: "/dsh", description: "用 DSH 处理任务，可在计算机面板接管" },
+    );
     if (builtIns && !group?.dm) available.push({
       kind: "command",
       id: "goal",
@@ -351,7 +364,7 @@ export function Composer({
     available.push(...skillSlashCommands(slashSkills).filter((command) => !available.some((builtIn) => builtIn.id === command.id)));
     return available.filter((command) => slashCommandMatches(command, slash.query))
       .sort((a, b) => Number(b.id === slash.query.toLowerCase()) - Number(a.id === slash.query.toLowerCase()));
-  }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, state.instances, locale, slashSkills, forkOwnerId, side.available, canRefine]);
+  }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, state.instances, locale, slashSkills, forkOwnerId, side.available, canRefine, work.available]);
   const commandPickerOpen = commandCandidates.length > 0;
 
   const mention = mentionQueryAt(text, caret); const teammates = useTeammates(); const viewer = useViewerEmail(); const appChoices = useMentionApps(bot, Boolean(bot && !group && !isPlaceId(bot.id)), text, bots, teammates.people);
@@ -540,6 +553,7 @@ export function Composer({
   const sendNames = fork.command || side.command ? { label: t(fork.command ? "composer.command.forkDesc" : "composer.command.btwSend"), title: t(fork.command ? "composer.command.forkDesc" : "composer.command.btwSend") }
     : sendLabels({ simple: !advanced, busy, canSteer: steersNow, name: busyName, sendLabel });
   const retryFailedSend = (failed: FailedComposerSend) => {
+    if (work.intercept(failed.requestText)) return;
     const failedMode = failed.channelMode ?? "chat";
     if (failed.requestText.includes("<attached-image ") && !imageTargetsSupport(failed.requestText, failedMode)) {
       dispatch({ type: "error", message: t("composer.error.noImages") });
@@ -568,6 +582,11 @@ export function Composer({
     if (fork.command || side.command) {
       setDismissedSlashAt(slash?.start ?? 0);
       (fork.command ? fork : side).submit();
+      return;
+    }
+    if (!freshPrompt && work.intercept(effectiveText)) {
+      stopDictation();
+      setDismissedSlashAt(slash?.start ?? 0);
       return;
     }
     if (typedScheduleText !== null) {
@@ -722,9 +741,12 @@ export function Composer({
   };
   const goal = !group?.dm ? { on: effectiveChannelMode === "goal", onToggle: toggleGoal, solo: !group } : undefined;
   const showAndTellBotId = bot && !group && !isPlaceId(bot.id) ? bot.id : undefined;
-  const deepSeekControls = !group && !locked && !placed && !blocking && bot && (
-    <DeepSeekChatControls bot={bot} instance={selectedInstance} phone={singleRow}
-      onPick={(selection) => dispatch({ type: "setModel", botId: bot.id, threadId, updateBotDefault: false, selection })} />
+  const deepSeekControls = !group && !locked && !placed && !blocking && bot && (work.available || selectedInstance?.driverKind === "deepseekOfficial") && (
+    <div className={cn("flex shrink-0 items-center", singleRow ? "gap-2" : "gap-1")}>
+      {work.button}
+      <DeepSeekChatControls bot={bot} instance={selectedInstance} phone={singleRow}
+        onPick={(selection) => dispatch({ type: "setModel", botId: bot.id, threadId, updateBotDefault: false, selection })} />
+    </div>
   );
 
   return (
@@ -858,7 +880,9 @@ export function Composer({
             if (imeComposing(e.nativeEvent) || suggestion.onKeyDown(e)) return;
             const submitsFork = ((fork.command && commandCandidates[highlight]?.id === "fork") || (side.command && commandCandidates[highlight]?.id === "btw")) && sendsMessage(e.nativeEvent, sendKey);
             const submitsThreadCommand = Boolean(threadCommand) && commandCandidates[highlight]?.id === threadCommand && sendsMessage(e.nativeEvent, sendKey);
-            if (commandPickerOpen && !submitsFork && !submitsThreadCommand) {
+            const submitsWork = work.available && /^\/(work|dsh)$/i.test(text)
+              && commandCandidates[highlight]?.label === text.toLowerCase() && sendsMessage(e.nativeEvent, sendKey);
+            if (commandPickerOpen && !submitsFork && !submitsThreadCommand && !submitsWork) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 const delta = e.key === "ArrowDown" ? 1 : -1;
@@ -1003,6 +1027,7 @@ export function Composer({
         </DeepSeekOcr>
         </div>
       </div>
+      {work.dialog}
       <div className="pointer-events-auto">{approvalDialogs}</div>{threadCommandDialog}{scheduleOpen && group && createPortal(<Suspense fallback={null}><RoomMessageSchedule group={group} members={members ?? []} bots={bots} description={typedScheduleText ?? ""} mentions={picks.ids(typedScheduleText ?? "")} onClose={() => setScheduleOpen(false)} onSaved={() => { editText(""); picks.clear(); setScheduleOpen(false); }} /></Suspense>, document.body)}
     </div>
   );

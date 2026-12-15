@@ -508,6 +508,12 @@ const __APP_VERSION__: string;
         close(contextId?: string): Promise<boolean>;
         onState(cb: (state: DesktopWorkspaceState) => void): () => void;
       };
+      /** 只向本机主窗口开放。由主进程向宿主核实目标，渲染器只能指明当前会话和面板范围。 */
+      workView?: {
+        open(input: { viewId: string; botId: string; threadId: string; sessionId: string }): Promise<boolean>;
+        layout(input: { viewId: string; bounds: DesktopWorkspaceBounds | null }): Promise<boolean>;
+        hide(input: { viewId: string }): Promise<boolean>;
+      };
       /** A bot's browser as a native view over its Browser panel (browserEngine.surface "pane"). The main process asks
        * the server which browser the bot's panel shows; the page never names one. */
       browserPane?: {

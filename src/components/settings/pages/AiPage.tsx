@@ -13,6 +13,8 @@ import { KEYS_ANCHOR_FOR_FOCUS } from "../../keys/key-focus";
 import { KeysPage } from "../../keys/KeysPage";
 import { AdvancedSection } from "../AdvancedSection";
 import { useSettingsShell } from "../settings-shell";
+import { hasOfficialChannel } from "@/lib/onboarding";
+import { useStoreSelector } from "@/state/store-select";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 
 export function AiPage() {
@@ -23,7 +25,8 @@ export function AiPage() {
   const [services, setServices] = useState(ctx.advanced || asksForKeys);
   useEffect(() => { if (asksForKeys) setServices(true); }, [asksForKeys]);
   const shown = ctx.advanced || services;
-  const count = KEY_SECTIONS.filter((section) => section.id !== "ai").length;
+  const managed = useStoreSelector((s) => hasOfficialChannel(s.instances));
+  const count = KEY_SECTIONS.filter((section) => section.id !== "ai" && (!managed || section.id !== "servers")).length;
   const member = useOwnerOrAdmin() === false;
   return <>
     {member && <OwnSignInSettings />}
@@ -40,7 +43,7 @@ export function AiPage() {
       )}
       {shown && (
         <SettingsGroup label={ctx.advanced ? t("settings.ai.otherServices") : undefined} description={t("settings.ai.otherServicesLine")} block="ai-keys">
-          <KeysPage bare exclude={anchor === "ai-keys" ? [] : ["ai"]} />
+          <KeysPage bare managedModels={managed} exclude={anchor === "ai-keys" ? [] : ["ai"]} />
         </SettingsGroup>
       )}
       <AdvancedSection anchor="backup-model"><SettingsGroup label={t("settings.ai.backupModel")} block="backup-model"><AutomaticRecoverySettings /></SettingsGroup><SettingsGroup label={t("settings.continueAfterLimit.group")} block="continue-after-limit"><ContinueAfterLimitSetting /></SettingsGroup></AdvancedSection>

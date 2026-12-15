@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, CircleAlert, ExternalLink, Eye, EyeOff, Loader2, TriangleAlert } from "lucide-react";
 import { sameFields, useStoreActions, useStoreSelector } from "@/state/store-select";
+import { hasOfficialChannel } from "@/lib/onboarding";
 import { installCommandFor } from "@/state/engine-install";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -148,7 +149,8 @@ export function KeyRow({
   // A check or save still running for the previous service must not show its result on this one. A layout effect's
   // cleanup runs while the new service commits, before any later answer can land, where a passive effect's may run after.
   useLayoutEffect(() => () => { generation.current += 1; }, [entry.name]);
-  const target = entry.target;
+  const official = entry.id === "deepseek" && hasOfficialChannel(state.instances ?? []);
+  const target = official && entry.target ? { ...entry.target, test: "deepseek" as const } : entry.target;
   if (!target) throw new Error(`${id} is not saved by a key row`);
   const pointer = row.id !== entry.id;
   const label = t(entry.labelKey);
@@ -157,7 +159,7 @@ export function KeyRow({
     && instance.snapshot.state === "available" && instance.snapshot.authenticated === false);
   // A key engine with its own CLI (DeepSeek Harness) can't use a saved key until that CLI runs here.
   // A saved instance of the retired Grok CLI keeps the `grok` id but never read the xAI key.
-  const keyEngines = saved.configured
+  const keyEngines = saved.configured && !official
     ? (state.instances ?? []).filter((instance) => instance.driverKind !== "grokAgent" && keyForInstance(instance.instanceId) === entry.id)
     : [];
   const missingEngine = keyEngines.some((instance) => instance.snapshot.state === "available")

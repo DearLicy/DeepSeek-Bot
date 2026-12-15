@@ -158,7 +158,12 @@ export const DEEPSEEK_OFFICIAL = "deepseekOfficial";
 /** 聊天渠道独立于工作引擎。首屏只推荐官方渠道或用户接入的兼容厂商。 */
 export function chatChannel(instance: { driverKind: string; instanceId?: string }): boolean {
   return (instance.driverKind === DEEPSEEK_OFFICIAL && (!instance.instanceId || instance.instanceId === DEEPSEEK_OFFICIAL))
-    || instance.driverKind === "openai-compat";
+    || (instance.driverKind === "openai-compat" && instance.instanceId !== "openai" && instance.instanceId !== "openrouter");
+}
+
+/** 旧服务器快照保持其原有入口，支持官方渠道的宿主统一管理本程序的工作引擎。 */
+export function hasOfficialChannel(instances: readonly { driverKind: string; instanceId: string }[]): boolean {
+  return instances.some((instance) => instance.driverKind === DEEPSEEK_OFFICIAL && instance.instanceId === DEEPSEEK_OFFICIAL);
 }
 
 export function aiChoices<Instance extends AiChoice>(instances: readonly Instance[]): { recommended?: Instance; others: Instance[] } {

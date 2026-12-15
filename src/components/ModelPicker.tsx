@@ -1,3 +1,5 @@
+import { chatChannel, hasOfficialChannel } from "@/lib/onboarding";
+import { requestKeyFocus } from "./keys/key-focus";
 import { GlmServer, GLM_SETUP_ID } from "./GlmServer";
 import { modelLabel, modelProvider } from "@/lib/model-label";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -287,7 +289,8 @@ export function ModelPicker({
 
   const selection = bot.modelSelection;
   const refocusAfterPick = useRefocusAfterPick(menuRef, open, selection, query);
-  const instances = withTypedModels(state.instances, selection, query);
+  const managed = hasOfficialChannel(state.instances);
+  const instances = withTypedModels(managed ? state.instances.filter(chatChannel) : state.instances, selection, query);
   const active = instances.find((instance) => instance.instanceId === selection.instanceId);
   const remote = window.ogb?.remoteClient?.active === true;
   const pickerInstances = configuredModelInstances(instances, selection.instanceId);
@@ -399,7 +402,10 @@ export function ModelPicker({
 
   const openApiKeys = () => {
     close(false);
-    dispatch(openKeysFor(railInstance));
+    if (managed) {
+      requestKeyFocus(railInstance?.driverKind === "deepseekOfficial" ? "deepseek" : "openaiCompat");
+      dispatch({ type: "toggleAppSettings", open: true, section: "engines" });
+    } else dispatch(openKeysFor(railInstance));
   };
   const openEngines = () => {
     close(false);
@@ -526,7 +532,7 @@ export function ModelPicker({
       {t("model.lookingLocal")}
     </div>
   );
-  const canSetUpGlm = advanced && !remote && ownerOrAdmin === true && !state.instances.some(isGlmInstance) && (state.instances.length === 0 || state.instances.some((instance) => !instance.readOnly));
+  const canSetUpGlm = !managed && advanced && !remote && ownerOrAdmin === true && !state.instances.some(isGlmInstance) && (state.instances.length === 0 || state.instances.some((instance) => !instance.readOnly));
   const setUpGlm = () => { setRailId(GLM_SETUP_ID); setFullView(true); };
   const levels = offeredEffortLevels(active, selection.model);
   const writeEffort = (effort: EffortLevel | undefined) => {
@@ -890,12 +896,12 @@ export function ModelPicker({
             <div className="flex h-9 shrink-0 items-center gap-1 border-t-[0.5px] border-ink/10 px-1.5">
               <button type="button" onClick={openEngines}
                 className="h-7 min-w-0 flex-1 truncate rounded-md px-2 text-left text-[12px] leading-4 text-ink-secondary hover:bg-ink/[0.06] hover:text-ink">
-                {t("settings.engines.title")}
+                {managed ? "模型与工作引擎" : t("settings.engines.title")}
               </button>
               <button type="button" data-model-add-api-keys onClick={openApiKeys}
                 className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] leading-4 text-ink-secondary hover:bg-ink/[0.06] hover:text-ink">
                 <KeyRound size={14} aria-hidden="true" />
-                {apiKeysLabel(pickerInstances)}
+                {managed ? "管理模型" : apiKeysLabel(pickerInstances)}
               </button>
             </div>
           )}

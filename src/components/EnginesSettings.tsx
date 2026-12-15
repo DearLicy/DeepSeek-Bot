@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { Check, Loader2, RefreshCw, Server, TriangleAlert } from "lucide-react";
 
 import { api, type InstanceInfo } from "@/state/store";
 import { useShowInstances } from "@/state/use-show-instances";
-import { EngineCard, EngineSections, RefreshEngines, engineReady } from "./EngineLibrary";
+import { DEEPSEEK_OFFICIAL, hasOfficialChannel } from "@/lib/onboarding";
+import { KeyRow } from "./keys/KeyRow";
+import { finishKeyFocus, useKeyFocus } from "./keys/key-focus";
+import { OpenAiCompatUrl } from "./keys/KeyPanels";
+import { BuiltInCustomHeaders } from "./OpenAiCompatCustomHeaders";
+import { EngineCard, EngineSections, RefreshEngines, WorkEngineLibrary, engineReady } from "./EngineLibrary";
 import { cn } from "@/lib/cn";
 import { useMenuMotion } from "./MenuMotion";
 import { localizedEngineCliReason } from "@/lib/engine-cli-reason";
@@ -28,7 +33,7 @@ import { SettingsFoldRow, SettingsGroup, SettingsMark, SettingsRows, StatusDot }
 import { OllamaModels, ollamaShortStatus } from "./OllamaStatusLine";
 import { isAddedServer } from "@/lib/openai-compat-endpoints";
 import { InstanceProviderMark } from "./ProviderIcons";
-import { GEMINI_PRESET, GeminiServer, hasGeminiServer } from "./OpenAiCompatServers";
+import { BuiltInReplyWait, GEMINI_PRESET, GeminiServer, hasGeminiServer, OtherOpenAiCompatServers } from "./OpenAiCompatServers";
 import { HiddenEngines, HiddenProviderRows, useHiddenProviders } from "./HiddenProviders";
 import { AdminOnly } from "./AdminOnly";
 import { promotionsEnabled } from "@/lib/feature-flags";
@@ -467,7 +472,8 @@ function EngineRow({ instance, bare = false }: { instance: InstanceInfo; bare?: 
 
 /** Installed but not signed in. Most people never signed in to this one, so it reads as a quiet fact with Sign in beside
  * it, not as a warning. */
-const signedOut = (instance: InstanceInfo): boolean => instance.snapshot.state === "available" && instance.snapshot.authenticated === false;
+const signedOut = (instance: InstanceInfo): boolean => instance.driverKind !== DEEPSEEK_OFFICIAL
+  && instance.snapshot.state === "available" && instance.snapshot.authenticated === false;
 
 /** "Ready", "Not signed in", "Not set up": the status first, with its 6 px dot. */
 function simpleStatus(instance: InstanceInfo, ready: boolean): { tone: "success" | "warning" | null; text: string } {
@@ -475,6 +481,7 @@ function simpleStatus(instance: InstanceInfo, ready: boolean): { tone: "success"
     const email = instance.snapshot.authenticated === true ? instance.snapshot.account?.email : undefined;
     return { tone: "success", text: email ? `${t("settings.ai.ready")} · ${email}` : t("settings.ai.ready") };
   }
+  if (instance.driverKind === DEEPSEEK_OFFICIAL) return { tone: null, text: "请检查官方密钥" };
   if (instance.snapshot.ollama) return { tone: null, text: ollamaShortStatus(instance.snapshot.ollama) };
   if (signedOut(instance)) return { tone: null, text: t("settings.account.notSignedIn") };
   // What it still needs, in a few plain words: an account sign-in or a key.
@@ -599,6 +606,7 @@ function groupedAccounts(listed: InstanceInfo[]) {
  * Antigravity), for an owner or admin. */
 export function AiSignInSettings() {
   const state = useStoreSelector((s) => ({ instances: s.instances }), sameFields);
+  if (hasOfficialChannel(state.instances)) return <AdminOnly><div data-ai-sign-in=""><ModelChannels /></div></AdminOnly>;
   const { groups, groupOf, rows } = groupedAccounts(state.instances.filter((instance) => accountGroupOf(instance) !== null || (instance.driverKind === "antigravityAgent" && !instance.readOnly)));
   const isReady = (instance: InstanceInfo) => { const group = groupOf(instance); return group ? accountsReady(groups.get(group)!) : engineReady(instance); };
   const renderEngine = (instance: InstanceInfo, bare = false) => {
@@ -614,8 +622,9 @@ export function AiSignInSettings() {
 
 /** A Team Cloud member who isn't an admin: only their own Claude subscription sign-in, which only their own chats use. */
 export function OwnSignInSettings() {
+  const managed = useStoreSelector((s) => hasOfficialChannel(s.instances));
   const own = useStoreSelector((s) => s.instances.filter((instance) => instance.readOnly && instance.ownSignIn), sameFields);
-  if (own.length === 0) return null;
+  if (managed || own.length === 0) return null;
   return <div data-own-sign-in-settings="" className="flex flex-col gap-3 px-4">
     {own.map((instance) => <EngineRow key={instance.instanceId} instance={instance} />)}
   </div>;
@@ -625,6 +634,10 @@ export function EnginesSettings({ simple = false, more }: { simple?: boolean; mo
   const state = useStoreSelector((s) => ({ instances: s.instances, policy: s.config?.managedPolicy, promotions: promotionsEnabled(s.config) }), sameFields);
   // Leaving Settings ends the "now uses the copy OpenMausBot installed" lines.
   useEffect(() => forgetAppCopySwitches, []);
+  if (hasOfficialChannel(state.instances)) return <>
+    <ModelChannels settings />
+    {!state.instances.find((instance) => instance.instanceId === DEEPSEEK_OFFICIAL)?.readOnly && <WorkEngineLibrary />}
+  </>;
   const listed = state.instances.filter((i) => i.readOnly || i.cli !== undefined || i.cliDefault !== undefined || i.snapshot.state === "unavailable" || isApiKeyEngine(i) || i.claudeEndpoint !== undefined || i.claudeBedrock !== undefined || i.codexEndpoint !== undefined);
   const { groups, groupOf, rows } = groupedAccounts(listed);
   // A hidden ordinary Claude instance takes its card, and the endpoint section inside it, away. A hosted
@@ -665,5 +678,56 @@ export function EnginesSettings({ simple = false, more }: { simple?: boolean; mo
       <CacheKeepWarmSettings />
     </div>
     </CliUpdatesProvider>
+  );
+}
+
+/** 聊天渠道共用原钥匙串与厂商设置。工作引擎只读取当前会话选择，不保存另一份密钥。 */
+function ModelChannels({ settings = false }: { settings?: boolean }) {
+  const state = useStoreSelector((s) => ({ instances: s.instances, custom: s.config?.openaiCompat }), sameFields);
+  const { refreshInstances } = useStoreActions();
+  const [opened, setOpened] = useState<"deepseek" | "openaiCompat" | null>(null);
+  const requested = useKeyFocus();
+  const ref = useRef<HTMLDivElement>(null);
+  const official = state.instances.find((instance) => instance.instanceId === DEEPSEEK_OFFICIAL);
+  const count = state.instances.filter(isAddedServer).length + (state.custom?.url ? 1 : 0);
+  const remote = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true;
+  const readOnly = remote || official?.readOnly;
+  useEffect(() => {
+    if (!settings || !requested || (requested.row !== "deepseek" && requested.row !== "openaiCompat")) return;
+    if (opened !== requested.row) { setOpened(requested.row); return; }
+    const area = ref.current?.querySelector<HTMLElement>('[data-model-channel="' + opened + '"]');
+    area?.querySelector<HTMLElement>("[data-key-input], [data-key-replace], input, button")?.focus();
+    finishKeyFocus(requested);
+  }, [opened, requested, settings]);
+  if (!official) return null;
+
+  const toggle = (name: "deepseek" | "openaiCompat") => setOpened(opened === name ? null : name);
+  const refresh = () => { void refreshInstances().catch(() => {}); };
+  return (
+    <div ref={ref}>
+      <SettingsGroup label="模型渠道" actions={<RefreshEngines />}>
+        <SettingsRows icons>
+          <ProviderRow instance={official} ready={engineReady(official)} open={opened === "deepseek"} compact={false} onToggle={() => toggle("deepseek")}>
+            <div data-model-channel="deepseek">
+              {readOnly ? <p className="text-[13px] leading-[18px] text-ink-secondary">请在工作设备上管理官方密钥。</p> : (
+                <KeyRow id="deepseek" bare onSaved={refresh} className="p-0" />
+              )}
+            </div>
+          </ProviderRow>
+          <SettingsFoldRow id="custom-models" leading={<SettingsMark><Server size={18} /></SettingsMark>}
+            title="自定义模型" subtitle={count ? "已接入 " + count + " 个厂商" : "可拉取模型列表或手动填写模型标识"}
+            open={opened === "openaiCompat"} onToggle={() => toggle("openaiCompat")}>
+            <div data-model-channel="openaiCompat" className="px-4 py-3">
+              {readOnly ? <p className="text-[13px] leading-[18px] text-ink-secondary">请在工作设备上管理自定义渠道。</p> : <>
+                {state.custom?.url && <KeyRow id="openaiCompat" onSaved={refresh} className="p-0">
+                  <OpenAiCompatUrl /><BuiltInReplyWait /><BuiltInCustomHeaders />
+                </KeyRow>}
+                <OtherOpenAiCompatServers onboarding />
+              </>}
+            </div>
+          </SettingsFoldRow>
+        </SettingsRows>
+      </SettingsGroup>
+    </div>
   );
 }
