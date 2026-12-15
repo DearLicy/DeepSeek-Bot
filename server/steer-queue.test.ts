@@ -895,6 +895,7 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
     // Delay only the adapter's returned acknowledgment, reproducing completion before sendTurn resolves.
     const prelude = join(home, "delayed-dispatch.mjs");
     writeFileSync(prelude, [
+      `import { instanceConfigs, loadConfig } from ${JSON.stringify(pathToFileURL(join(SERVER_DIR, "config.ts")).href)};`,
       `import { ProviderRegistry } from ${JSON.stringify(pathToFileURL(join(SERVER_DIR, "harness/registry.ts")).href)};`,
       `import { EventBus } from ${JSON.stringify(pathToFileURL(join(SERVER_DIR, "harness/bus.ts")).href)};`,
       'import { existsSync, writeFileSync } from "node:fs";',
@@ -907,7 +908,9 @@ describe("steer-queue e2e (fake ACP fleet)", () => {
       '};',
       'const load = ProviderRegistry.prototype.load;',
       'ProviderRegistry.prototype.load = async function(configs) {',
-      '  await load.call(this, configs);',
+      // 正式产品只注册模型渠道。五个 ACP 队列夹具只在本测试子进程显式装入。
+      '  const fixtures = Object.entries(instanceConfigs(loadConfig())).filter(([id, value]) => id.startsWith("steer") && value.driver === "customAcp");',
+      '  await load.call(this, { ...configs, ...Object.fromEntries(fixtures) });',
       '  const instance = this.get("steerEarly");',
       '  if (!instance) return;',
       '  const send = instance.adapter.sendTurn;',
