@@ -101,6 +101,10 @@ import { WorkSettings } from "./work/preferences.ts";
 import { getManagedEngine } from "./work/installer.ts";
 import { createWorkRoutes } from "./routes/work.ts";
 import { createPluginRoutes } from "./plugins/routes.ts";
+import { createChatTransferRoutes } from "./chat-transfer/routes.ts";
+import { createPagesPairing } from "./pages/pairing.ts";
+import { createPagesWorkPreview } from "./pages-view/routes.ts";
+import type { WorkSession } from "./work/sessions.ts";
 import { containsModelCredential } from "./plugins/credentials.ts";
 import { workPrefix } from "../shared/work-intent.ts";
 import { createDeepSeekOcrRoutes } from "./routes/deepseek-ocr.ts";
@@ -4768,6 +4772,7 @@ function streamJson(client: SseClient, event: ReplayFrame, ownGroups?: OwnGroupF
   const { kind, seq, payload } = event;
   const base = client.admin ? event.json : event.clientJson;
   if (base === null || !payload || !wants(client, kind, event.frames) || !teamOwners.reaches(client.ask, payload) || !streamFor(client, event.person)) return null;
+  if (client.profileSession?.pages) return pagesPairing.frame(client.profileSession, base);
   const selected = (CLOUD_TEAM || SELF_HOSTED) && kind === "config" && event.clientJson !== null
     ? configForAccess(payload as ReturnType<typeof configStatus>, client.admin, CLOUD_TEAM ? client.person : client.profileSession) : memberPayload(client, payload, ownGroups);
   if (!selected) return null;
@@ -12334,6 +12339,43 @@ const productAccess = {
     !store.groupByThread(threadId) && !botApiThread(threadId) && !cloudGuestDriven(threadId) &&
     visibleTo(viewerFor(auth)).thread(threadId) && levelOf(auth, botId) === "edit",
 };
+const pagesPairing = createPagesPairing({
+  enabled: SELF_HOSTED && !DESKTOP_MANAGED,
+  sessions, settings: workSettings, canEdit: productAccess.canEdit, messagePage,
+  cursor: () => STREAM_ID + ":" + lastSeq,
+  queues: publicBotQueuedMessages,
+  bot: (botId, threadId) => {
+    const bot = store.bot(botId);
+    if (!bot || !store.taskByThread(botId, threadId) || store.groupByThread(threadId) ||
+        botApiThread(threadId) || cloudGuestDriven(threadId)) return;
+    return wireBot(bot, threadId);
+  },
+});
+ROUTES.push(pagesPairing.route);
+const workAccess = {
+  allowed: (auth: RequestAuth) => productAccess.allowed(auth) || pagesPairing.allowed(auth),
+  canEdit: (auth: RequestAuth, bot: string, thread: string) => auth.kind === "session" && auth.session.pages
+    ? pagesPairing.canEdit(auth, bot, thread) : productAccess.canEdit(auth, bot, thread),
+};
+async function viewWork(botId: string, threadId: string, row: WorkSession) {
+  const model = store.projectBotForTask(botId, threadId)?.modelSelection;
+  const grant = workSettings.revision(botId, threadId);
+  if (!model || !grant || grant === "expired" || row.instanceId !== model.instanceId || row.model !== model.model) {
+    throw new Error("当前会话的模型或授权已变化。");
+  }
+  return workDriver.loginUrl(botId, threadId, currentWorkTarget(botId, threadId, row.turnId, model, grant));
+}
+const hasModelSecret = (text: string) => containsModelCredential(text, cfg, providerConfigs());
+const pagesWorkPreview = createPagesWorkPreview({
+  ...workAccess, settings: workSettings, current: workDriver.current, view: viewWork, secret: hasModelSecret,
+});
+ROUTES.push(pagesWorkPreview.route);
+sessions.onSessionRevoked(id => pagesWorkPreview.revoke(id));
+ROUTES.push(createChatTransferRoutes({
+  store, allowed: productAccess.allowed, maxBots: MAX_WORKSPACE_BOTS, secret: hasModelSecret,
+  inUse: id => Boolean(hasDirectDispatch(id) || activeGroupTurnForBot(id) || routines?.routineWhere(r => r.botId === id)),
+  remove: deleteBotWithLifecycle,
+}));
 ROUTES.push(createPluginRoutes({
   ...productAccess,
   dataDir: DATA_DIR,
@@ -12342,10 +12384,10 @@ ROUTES.push(createPluginRoutes({
     const row = workSettings.read(botId, threadId, "");
     return row.confirmed ? row.workspace : undefined;
   },
-  secret: text => containsModelCredential(text, cfg, providerConfigs()),
+  secret: hasModelSecret,
 }));
 ROUTES.push(createWorkRoutes({
-  ...productAccess,
+  ...workAccess,
   proposed: (botId, threadId) => store.taskByThread(botId, threadId)?.cwd || store.bot(botId)?.cwd || ensureTaskWorkspace(botId, threadId),
   host: () => DESKTOP_MANAGED ? "当前电脑" : "个人服务",
   busy: (botId, threadId) => threadBusy(botId, threadId) || hasQueuedSteeredMessages(botId, threadId),
@@ -12353,14 +12395,7 @@ ROUTES.push(createWorkRoutes({
   progress: workDriver.progress,
   viewToken: () => desktopWorkViewToken,
   settings: workSettings,
-  view: async (botId, threadId, row) => {
-    const model = store.projectBotForTask(botId, threadId)?.modelSelection;
-    const grant = workSettings.revision(botId, threadId);
-    if (!model || !grant || grant === "expired" || row.instanceId !== model.instanceId || row.model !== model.model) {
-      throw new Error("当前会话的模型或授权已变化。");
-    }
-    return workDriver.loginUrl(botId, threadId, currentWorkTarget(botId, threadId, row.turnId, model, grant));
-  },
+  view: viewWork,
 }));
 store.onChange(change => { if (change.type === "bot.deleted") workSettings.forget(change.botId); });
 const instanceRoutes = createInstanceRoutes({
@@ -12641,6 +12676,8 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
   let m: RegExpMatchArray | null = null;
   let releaseWorkspaceRequest: (() => void) | undefined;
   try {
+    const pagesGate = await pagesPairing.before(req, res, url);
+    if (pagesGate === "handled") return;
     if (method === "GET" && path === "/api/health/hosted") {
       res.setHeader("cache-control", "no-store");
       const hosted = hostedWorkspaceConfiguration();
@@ -12759,7 +12796,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         ...phoneRelay?.pairedOver(req),
       } satisfies PairResponse);
     }
-    const gate = resolveRequestAuth(req, {
+    const gate = pagesGate ?? resolveRequestAuth(req, {
       sessions,
       cookieName: SESSION_COOKIE,
       streamPath: "/api/events",
@@ -14837,7 +14874,7 @@ const gracefulShutdown = createGracefulShutdown({
       tunnelListener?.close(); void tailnetShare.close(); void lanShare.close(); phoneRelay?.stop(); stopCloudHomeConnectedApps();
     },
     () => phoneScreen.closeAll(),
-    async () => { await workDriver.close(); memoryScopes.close(); workSettings.close(); },
+    async () => { await pagesWorkPreview.close(); await workDriver.close(); memoryScopes.close(); workSettings.close(); },
     async () => { await managedDesktop.close(); await registry.disposeAll(); },
     async () => { await dataEngine.closeAll().catch((error) => console.warn("data: close failed", error)); },
     async () => {

@@ -65,9 +65,21 @@ const LAST_SEEN_WRITE_INTERVAL_MS = 60_000;
 
 const scopeSchema = z.enum(["admin", "client"]);
 
+// 网页配对限定到签发时选中的一个会话和实际目录授权，不允许回退为普通设备。
+const pagesGrant = z.object({
+  origin: z.string().url(),
+  server: z.string().url(),
+  botId: z.string().regex(/^[\w-]{1,128}$/),
+  threadId: z.string().regex(/^[\w-]{1,128}$/),
+  revision: z.string().uuid(),
+  view: z.boolean(),
+}).strict();
+export type PagesGrant = z.infer<typeof pagesGrant>;
+
 const sessionSchema = z.object({
   id: z.string().min(1),
   tokenHash: z.string().length(64),
+  pages: pagesGrant.optional(),
   label: z.string().max(80),
   scopes: z.array(scopeSchema).min(1),
   createdAt: z.number(),
@@ -145,6 +157,7 @@ export type ShareReach = "lan";
 export type ShareAudience = "own" | "guest";
 
 export interface PairingCode {
+  pages?: PagesGrant;
   id: string;
   codeHash: string;
   credentialHash: string;
@@ -432,18 +445,19 @@ export class SessionRegistry {
     }
   }
 
-  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; homeAddress?: string; audience?: ShareAudience; installation?: string; renewal?: true; account?: { email: string; userId?: string }; challenge?: string; restore?: true } = {}): { id: string; code: string; credential: string; expiresAt: number } {
+  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; homeAddress?: string; audience?: ShareAudience; installation?: string; renewal?: true; account?: { email: string; userId?: string }; challenge?: string; restore?: true } = {}, pages?: PagesGrant): { id: string; code: string; credential: string; expiresAt: number } {
     this.prune();
     const now = this.now();
     this.copyRemoved(input.installation, input.member?.email ?? input.account?.email, input.restore === true && input.renewal !== true);
     const code = generatePairingCode();
     const credential = generatePairingCredential();
-    const scopes = input.scopes?.length ? [...new Set(input.scopes)] : [...SCOPES];
+    const scopes: Scope[] = pages ? ["client"] : input.scopes?.length ? [...new Set(input.scopes)] : [...SCOPES];
     this.refusePersonal(scopes);
     const pairing: PairingCode = {
       id: randomUUID(),
       codeHash: sha256(code),
       credentialHash: sha256(credential),
+      ...(pages ? { pages: pagesGrant.parse(pages) } : {}),
       scopes,
       label: (input.label ?? "").trim().slice(0, 80),
       createdAt: now,
@@ -577,7 +591,7 @@ export class SessionRegistry {
     /** Sent from a trusted extension's origin (EXTENSION_ORIGINS): a pasted code that names no copy opens a session of the
      * copy that redeems it, so MausBot never holds a session its gate doesn't keep. */
     fromExtension?: boolean;
-  }): ExchangeResult {
+  }, pages?: (grant: PagesGrant) => boolean): ExchangeResult {
     this.prune();
     const now = this.now();
     const read = readPairingInput(input.code);
@@ -585,7 +599,7 @@ export class SessionRegistry {
     // A credential is hashed as presented: normalizePairingCode folds 0 to O and 1 to I, which would merge distinct secrets.
     const presented = sha256(read.kind === "credential" ? read.credential : read.kind === "code" ? read.code : normalizePairingCode(input.code));
     const browser = input.browser === true;
-    const attemptId = typeof input.attemptId === "string" && /^[\w-]{8,64}$/.test(input.attemptId) ? input.attemptId : null;
+    const attemptId = !pages && typeof input.attemptId === "string" && /^[\w-]{8,64}$/.test(input.attemptId) ? input.attemptId : null;
     const replay = attemptId ? this.replays.find((r) => r.attemptId === attemptId && r.browser === browser && sameDigest(r.codeHash, presented)) : undefined;
     if (replay) return replay.result;
     const unnamed = unnamedSource(input.source);
@@ -596,6 +610,7 @@ export class SessionRegistry {
     }
     const index = this.pairings.findIndex((p) => (p.browser === true) === browser &&
       (sameDigest(p.credentialHash, presented) || (!p.browser && sameDigest(p.codeHash, presented))) &&
+      (pages ? p.pages !== undefined && read.kind === "code" && pages(p.pages) : !p.pages) &&
       (p.installation === undefined || p.installation === input.installation) &&
       (p.challenge === undefined || (typeof input.verifier === "string" && sameText(pkceChallengeOf(input.verifier), p.challenge))));
     if (index < 0) {
@@ -624,7 +639,9 @@ export class SessionRegistry {
     });
     const record: SessionRecord = {
       id: randomUUID(),
-      tokenHash: sha256(token),
+      // 使用独立摘要域。旧版忽略新增字段后，网页凭据仍不能被当作普通设备复用。
+      tokenHash: sha256(pairing.pages ? "pages:" + token : token),
+      ...(pairing.pages ? { pages: pairing.pages } : {}),
       label,
       deviceKind,
       scopes: [...pairing.scopes],
@@ -822,13 +839,13 @@ export class SessionRegistry {
     }
   }
 
-  authenticate(token: string | undefined): SessionRecord | null {
+  authenticate(token: string | undefined, pages = false): SessionRecord | null {
     if (!token) return null;
     this.recheckMembership();
-    const hash = sha256(token);
+    const hash = sha256(pages ? "pages:" + token : token);
     const now = this.now();
     const record = this.sessions.find((s) => sameDigest(s.tokenHash, hash));
-    if (!record || record.expiresAt <= now || this.personal(record.scopes)) return null;
+    if (!record || Boolean(record.pages) !== pages || record.expiresAt <= now || this.personal(record.scopes)) return null;
     const lastWrite = this.lastSeenWrites.get(record.id) ?? 0;
     if (now - lastWrite >= LAST_SEEN_WRITE_INTERVAL_MS) {
       record.lastSeenAt = now;
@@ -875,13 +892,13 @@ export class SessionRegistry {
   /** The stored digest of each live bearer session among `ids`: the phone relay derives a phone's keys from it. */
   bearerDigests(ids: ReadonlySet<string>): Array<{ id: string; tokenHash: string }> {
     this.prune();
-    return this.sessions.filter((s) => ids.has(s.id) && !s.cookieOnly && !this.personal(s.scopes)).map((s) => ({ id: s.id, tokenHash: s.tokenHash }));
+    return this.sessions.filter((s) => ids.has(s.id) && !s.cookieOnly && !s.pages && !this.personal(s.scopes)).map((s) => ({ id: s.id, tokenHash: s.tokenHash }));
   }
 
   /** The credential digests of the newest open pairing windows a device may redeem (never a browser sign-in's). */
   pairingDigests(max: number): string[] {
     this.prune();
-    return this.pairings.filter((p) => !p.browser).sort((a, b) => b.createdAt - a.createdAt).slice(0, max).map((p) => p.credentialHash);
+    return this.pairings.filter((p) => !p.browser && !p.pages).sort((a, b) => b.createdAt - a.createdAt).slice(0, max).map((p) => p.credentialHash);
   }
 
   /** The live sessions a Team Cloud member's own codes opened: their phones. Never an Admin-signed pairing (an app). */
@@ -993,6 +1010,6 @@ export class SessionRegistry {
     this.tickets.delete(hash);
     const now = this.now();
     const record = this.sessions.find((s) => s.id === entry.sessionId);
-    return record && record.expiresAt > now && !this.personal(record.scopes) ? record : null;
+    return record && !record.pages && record.expiresAt > now && !this.personal(record.scopes) ? record : null;
   }
 }

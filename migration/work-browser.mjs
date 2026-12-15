@@ -164,6 +164,7 @@ try {
       ...env, ...noHostContainerEnv(home), GITHUB_ACTIONS: "true",
       DSB_FIXTURE_HASH: createHash("sha256").update(key).digest("hex"),
       DEEPSEEK_BOT_RUNTIME_DIR: process.env.DEEPSEEK_BOT_RUNTIME_DIR,
+      OMB_CHROME_PATH: chromium.executablePath(), OMB_BROWSER_SANDBOX: "0",
       OMB_PORT: "18785", OMB_WEBHOOK_PORT: "18784", OMB_STATIC_DIR: resolve("dist"),
       OMB_DATA_DIR: profile, OMB_BROWSER_CONNECTION: join(home, "browser.json"),
       OMB_OFF_THE_GRID: "1", OMB_TELEMETRY: "0", OMB_DAILY_CHECKIN: "0", DO_NOT_TRACK: "1",
@@ -277,6 +278,12 @@ try {
   await locator('[role="log"]').filter({ hasText: scenario.name }).waitFor();
   for (const event of ["review", "write", "present", "completed"]) assert.equal(events()[event], 1);
   await capture("delivery");
+  done();
+
+  stage = "只读查看当前原生 DSH 会话";
+  await (await import("../server/pages-view/view-browser.mjs")).verifyPreview({
+    page, workPath, sessionId: running.sessionId, capture,
+  });
   done();
 
   stage = "验收同一会话的双层插件";

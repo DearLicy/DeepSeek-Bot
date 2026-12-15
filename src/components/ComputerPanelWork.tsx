@@ -1,3 +1,4 @@
+import { PagesWorkView } from "./PagesWorkView";
 import { WorkComputerAccess } from "./WorkComputerAccess";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Loader2, PanelTop } from "lucide-react";
@@ -51,6 +52,7 @@ export function ComputerPanelWork({ botId, threadId, busy, children }: Target & 
 function SessionPanel({ botId, threadId, sessionId, model, children }: Target & Session & { children: ReactNode }) {
   const bridge = relayLink() ? undefined : window.ogb?.workView;
   const [open, setOpen] = useState(false);
+  if (!bridge) return <PagesWorkView botId={botId} threadId={threadId} sessionId={sessionId} model={model}>{children}</PagesWorkView>;
   const active = open && bridge;
   return (
     <>
@@ -59,7 +61,7 @@ function SessionPanel({ botId, threadId, sessionId, model, children }: Target & 
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-ink">DSH · {model}</div>
           <div className="text-[12px] text-ink-secondary">
-            {bridge ? active ? "隐藏后任务继续运行" : "查看当前会话的工具、文件和审批" : "请在运行任务的桌面端打开原生界面"}
+            {active ? "隐藏后任务继续运行" : "查看当前会话的工具、文件和审批"}
           </div>
         </div>
         {bridge && (

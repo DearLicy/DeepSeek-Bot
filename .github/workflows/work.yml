@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/bundle*.mjs', 'migration/plugin-browser*.mjs', 'src/components/extensions/**', 'server/plugins/**', 'packages/plugin-sdk/**', 'shared/dsh-bundles.ts', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'server/pages-view/**', 'src/components/PagesWorkView.tsx', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/bundle*.mjs', 'migration/plugin-browser*.mjs', 'src/components/extensions/**', 'server/plugins/**', 'packages/plugin-sdk/**', 'shared/dsh-bundles.ts', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:

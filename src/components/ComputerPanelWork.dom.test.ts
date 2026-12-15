@@ -109,11 +109,12 @@ it("审批失效后回收视图，其他引擎和等待提交的任务不出现 
   }
 });
 
-it("浏览器不请求桌面权限，提示前往实际运行任务的桌面端", async () => {
+it("浏览器查看须单独确认，不请求桌面权限", async () => {
   vi.stubGlobal("ogb", undefined);
   await render();
-  expect(host.textContent).toContain("请在运行任务的桌面端打开原生界面");
-  expect(host.querySelector("button")).toBeNull();
+  expect(host.querySelector("[data-work-preview-toggle]")?.textContent).toBe("查看 DSH");
+  expect(host.querySelector("[data-work-preview]")).toBeNull();
+  expect(host.querySelector("[data-work-preview-confirm]")).toBeNull();
   expect(bridge.open).not.toHaveBeenCalled();
 });
 
