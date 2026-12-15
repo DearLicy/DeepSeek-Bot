@@ -62,7 +62,7 @@ ignore = git('show', tree + ':.gitignore') + b'\n/.tmp/\n.env\n.env.*\n!.env.exa
 blob = git('hash-object', '-w', '--stdin', data=ignore).strip()
 install([b'100644 blob ' + blob + b'\t.gitignore'])
 result = git('write-tree').decode().strip()
-diff = git('diff-tree', '--no-commit-id', '--name-only', '-rz', tree, result)
+diff = git('diff-tree', '--no-commit-id', '--name-only', '-r', '-z', tree, result)
 require(set(diff.rstrip(b'\0').split(b'\0')) == set(project) | {b'.gitignore'}, 'unreviewed differences')
 report = {'upstream': pin, 'excluded': len(excluded), 'retained': len(files),
           'overlay': sorted(p.decode() for p in project) + ['.gitignore'], 'projectTree': result}

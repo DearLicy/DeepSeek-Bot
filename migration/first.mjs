@@ -1,7 +1,7 @@
 // Run from the OSS checkout after pnpm build, on an isolated Linux Actions runner.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
@@ -10,7 +10,7 @@ assert.equal(process.env.GITHUB_ACTIONS, "true", "Run this check in GitHub Actio
 await mkdir("evidence", { recursive: true });
 const home = await mkdtemp(resolve(process.env.RUNNER_TEMP, "original-"));
 const origin = "http://127.0.0.1:18797";
-const report = { viewport: { width: 1280, height: 778 }, checks: [], errors: [], responses: {} };
+const report = { viewport: { width: 1280, height: 778 }, checks: [], errors: [], responses: {}, apiSuccesses: 0 };
 const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, USER: "fixture", TZ: "UTC", LANG: "C.UTF-8" };
 const server = spawn(process.execPath, ["--experimental-strip-types", "server/index.ts"], {
   detached: true, stdio: ["ignore", "ignore", "pipe"],
@@ -35,10 +35,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 
 async function capture(name) {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  });
+  await page.waitForFunction(() => document.fonts.status === "loaded", null, { timeout: 10000 });
   await page.screenshot({
     path: "evidence/" + name + ".png", animations: "disabled", caret: "hide",
     mask: [page.locator('input[type="password"]:visible, [autocomplete="one-time-code"]:visible')],
@@ -69,7 +66,9 @@ try {
     if (res?.ok) health = await res.json();
     else await delay(1000);
   }
-  assert.ok(health && typeof health === "object", "Missing health response");
+  const { version } = JSON.parse(await readFile("package.json", "utf8"));
+  assert.equal(version, "0.1.206");
+  assert.ok(health && typeof health === "object" && (health.version == null || health.version === version), "Unexpected health response");
   report.checks.push("/api/health");
   stage = "OSS edition";
   const edition = await fetch(origin + "/api/edition", { signal: AbortSignal.timeout(10000) });
@@ -85,43 +84,53 @@ try {
   page.setDefaultTimeout(20000);
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort("blockedbyclient"));
+  await page.routeWebSocket((url) => url.host !== new URL(origin).host, (socket) => socket.close());
   page.on("pageerror", (err) => report.errors.push(err.name));
   page.on("response", (response) => {
     const { pathname } = new URL(response.url());
+    if (pathname.startsWith("/api/") && response.ok()) report.apiSuccesses++;
     if (/^\/api\/(config|bots|session|snapshot|edition)$/.test(pathname)) report.responses[pathname] = response.status();
     if (response.status() >= 500) report.errors.push(response.status());
   });
   stage = "native first run";
   const documentResponse = await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
-  assert.ok(documentResponse?.ok() && page.url() === origin + "/", "Missing native root");
+  assert.ok(documentResponse?.ok() && documentResponse.url() === origin + "/", "Missing native root");
   await page.locator("#root button:visible, #root input:visible, [data-sidebar-root]:visible").first().waitFor();
   await capture("first-run");
   report.checks.push("first-run");
 
-  stage = "dismiss onboarding and focus bot";
-  // The first-run flow supports Escape. Dismiss only while the row is absent or covered.
+  stage = "dismiss onboarding and focus sidebar";
+  // Some layouts display only pinned tiles and the New button before a regular bot exists.
   const row = page.locator("[data-sidebar-root] [data-sidebar-bot-row]:visible").first();
+  const add = page.locator("[data-sidebar-root] [data-sidebar-top-buttons] div.contents > button[title]:visible").first();
+  const control = row.or(add).first();
   for (let i = 0; i < 3; i++) {
-    if (await row.click({ trial: true, timeout: 1800 }).then(() => true, () => false)) break;
+    if (await control.click({ trial: true, timeout: 1800 }).then(() => true, () => false)) break;
     await page.keyboard.press("Escape");
   }
-  await row.focus();
-  assert.ok(await row.evaluate((node) => document.activeElement === node), "Bot row did not receive focus");
-  await row.press("Enter");
+  await control.waitFor();
+  const hasRow = await row.isVisible();
+  const target = hasRow ? row : add;
+  await target.focus();
+  assert.ok(await target.evaluate((node) => document.activeElement === node), "Sidebar focus did not move");
   await capture("home");
-  report.checks.push("keyboard bot selection");
-  stage = "open and dismiss native bot menu";
+  report.checks.push("sidebar focus");
+  stage = hasRow ? "native bot menu" : "native new menu";
   const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem") }).first();
   assert.ok(!(await menu.isVisible()), "Menu already open");
-  await row.click({ button: "right" });
+  if (hasRow) {
+    await row.press("Enter");
+    await row.click({ button: "right" });
+  } else await add.press("Enter");
   await menu.waitFor();
   await menu.getByRole("menuitem").first().waitFor();
-  await capture("bot-menu");
+  await capture(hasRow ? "bot-menu" : "new-menu");
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
-  await row.waitFor();
-  report.checks.push("bot menu open and close");
+  await target.waitFor();
+  report.checks.push(stage + " opened and dismissed");
   stage = "final assertions";
+  assert.ok(report.apiSuccesses > 0, "Native app made no successful API request");
   assert.equal(report.errors.length, 0, "Unexpected page errors or 5xx responses");
   assert.ok(!serverError && server.exitCode === null && !server.signalCode, "Server stopped");
   report.passed = true;
