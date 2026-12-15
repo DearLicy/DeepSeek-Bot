@@ -152,11 +152,14 @@ try {
   }
   assert.equal((await api("/api/edition")).edition,"oss");
   phase="seed native store";
-  await seed({api,origin,home});
+  try { await seed({api,origin,home}); }
+  catch(e) { report.failures.push({after:phase,detail:clean(e.message).slice(0,320)}); }
   browser=await chromium.launch({env});
   report.browser=browser.version();
   for(const [width,height] of sizes) {
-    for(const skin of ["daylight","midnight"]) await run(width,height,skin);
+    await run(width,height,"daylight");
+    if (!report.failures.length) await run(width,height,"midnight");
+    if (width===390 && report.failures.length) break;
   }
 } catch(e) {
   report.failures.push({after:phase,detail:clean(e.message).slice(0,320),line:clean(e.stack?.split("\n").filter(s=>s.includes(".mjs:")).slice(0,2).map(s=>s.slice(-25)).join(" "))});

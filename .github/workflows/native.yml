@@ -38,6 +38,8 @@ jobs:
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
           migration/node_modules/.bin/playwright install --with-deps chromium
           node migration/first.mjs
+      - name: Launch the original Electron bootstrap on Linux
+        run: xvfb-run -a node migration/desktop.mjs
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -83,7 +85,7 @@ jobs:
         run: |
           pnpm exec vitest run \
             server/{enterprise,legacy-migration,privacy,brand,data-dir,data-dir-entry-points,daily-checkin,devs-report-send,update-check,local-computer,service-unit,service-cli}.test.ts \
-            server/fleet*.test.ts server/announcements/ server/model-manifest/manifest.test.ts \
+            server/server-release.test.ts server/fleet*.test.ts server/announcements/ server/model-manifest/manifest.test.ts \
             shared/{announcements,object-bodies,pairing-code,pairing-link}.test.ts \
             scripts/mascot-bodies/{builders,catalog,generated}.test.mjs scripts/linux-after-install.test.mjs scripts/after-pack.test.mjs electron/updater.test.mjs \
             src/components/{Avatar,BotProfileAvatarCard,BotSettingsDialog.simple}.test.ts \

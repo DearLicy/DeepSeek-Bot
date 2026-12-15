@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const turns = [
@@ -15,7 +16,7 @@ const turns = [
   ["Summarize the timing.", "**Friday evening**\n\nMeet at 18:30, start the tour at 18:45 and finish the last rotation by 20:00."],
   ["Where do we meet afterward?", "Meet at the library steps after the tour. Both guides will count their groups before leaving."],
 ];
-const pendingPrompt = "Find the latest message about the observatory reservation.";
+const pendingPrompt = "Count the lines in the observatory notes.";
 
 // Uses the pinned upstream verification engine. Only the per-run server receives this configuration.
 export async function prepareFixture({ home }) {
@@ -24,6 +25,13 @@ export async function prepareFixture({ home }) {
   const data = join(home, "data");
   await mkdir(data, { recursive: true });
   const cli = resolve("server/testing/fake-claude-cli.ts");
+  const reviewCli = join(home, "approval-fixture.mjs");
+  const asks = [{ tool_name: "Bash", input: { command: "wc -l notes.md" } }];
+  await writeFile(reviewCli, [
+    "#!/usr/bin/env node",
+    "process.env.FAKE_CLAUDE_PERMISSION_ASKS=" + JSON.stringify(JSON.stringify(asks)) + ";",
+    "await import(" + JSON.stringify(pathToFileURL(cli).href) + ");",
+  ].join("\n"), {mode:0o700, flag:"wx"});
   const markers = join(data, "observatory.json");
   await writeFile(markers, JSON.stringify(Object.fromEntries(turns.toReversed())), { flag: "wx" });
   await writeFile(join(data, "config.json"), JSON.stringify({
@@ -32,13 +40,7 @@ export async function prepareFixture({ home }) {
     instances: {
       claude: { driver: "claudeAgent", displayName: "Verification fixture", config: { cli } },
       reviewer: {
-        driver: "claudeAgent", displayName: "Approval fixture", config: { cli },
-        environment: {
-          FAKE_CLAUDE_PERMISSION_ASKS: JSON.stringify([{
-            tool_name: "mcp__composio__COMPOSIO_SEARCH_TOOLS",
-            input: { queries: [{ use_case: "Look up the observatory reservation in my inbox" }] },
-          }]),
-        },
+        driver: "claudeAgent", displayName: "Approval fixture", config: { cli: reviewCli },
       },
     },
   }), { flag: "wx" });
@@ -86,7 +88,16 @@ export async function seed({ api, origin }) {
   }
   const harbor = await create("Harbor", "reviewer");
   await send(harbor, pendingPrompt);
-  await waitFor("Harbor approval request", async () => waiting(await history(api, harbor)).length === 1);
+  const requests = await waitFor("Harbor approval request", async () => {
+    const messages = await history(api, harbor);
+    if (waiting(messages).length === 1) return true;
+    if (messages.some((row) => row.role === "bot" && row.kind !== "options" && row.text && !row.helperIntro)) {
+      const context = messages.map(({kind,role,card}) => [role,kind,card?.requestType,card?.tool]);
+      throw new Error("Expected pending approval, got " + JSON.stringify(context));
+    }
+    return false;
+  });
+  assert.ok(requests);
 }
 
 export async function transcript({ page, api, capture, mobile }) {
@@ -132,7 +143,7 @@ export async function transcript({ page, api, capture, mobile }) {
   const harbor = await open("Harbor");
   const requests = waiting(await history(api, harbor));
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].card.tool, "mcp__composio__COMPOSIO_SEARCH_TOOLS");
+  assert.match(requests[0].card.tool,/bash|shell|command/i);
   await page.locator('[role="log"] [data-chat-bubble]').filter({ hasText: pendingPrompt }).first().waitFor();
   const approval = page.locator('[data-ask-card="approval"]:visible');
   await approval.waitFor();
