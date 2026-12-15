@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/bundle*.mjs', 'packages/plugin-sdk/**', 'shared/dsh-bundles.ts', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/bundle*.mjs', 'migration/plugin-browser*.mjs', 'src/components/extensions/**', 'server/plugins/**', 'packages/plugin-sdk/**', 'shared/dsh-bundles.ts', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -119,6 +119,13 @@ jobs:
         with:
           name: work-browser
           path: evidence/work-browser/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() && matrix.mode == 'install' && steps.browser.outcome == 'success' }}
+        with:
+          name: plugin-browser
+          path: evidence/plugin-browser/
           if-no-files-found: error
           retention-days: 30
       - name: 构建桌面服务

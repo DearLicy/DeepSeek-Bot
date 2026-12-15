@@ -210,13 +210,8 @@ export function NativeBundles({ host, bot, search, onClose }: Props) {
       {visible.length ? <AppsSection id="extensions-dsh" title="原生包" note={String(visible.length)}>
         {visible.map(item => <ExtensionTile key={item.name} id={item.name} name={item.name} version={item.version} kind="native"
           description={item.name.startsWith("@deepseek-ai/dsh-subagent-") ? "可选原生子智能体 · 使用独立的模型设置" : item.description || item.problem || origins[item.source]}
-          action={officialOffer(item) ? "预览安装" : !item.installed ? "未安装" : item.enabled ? "已启用" : "已停用"} disabled={busy}
-          onClick={() => {
-            clear();
-            const spec = officialOffer(item);
-            if (spec) inspect(spec);
-            else select(item.name);
-          }} />)}
+          action={officialOffer(item) ? "查看" : !item.installed ? "未安装" : item.enabled ? "已启用" : "已停用"} disabled={busy}
+          onClick={() => { clear(); select(item.name); }} />)}
       </AppsSection> : <ExtensionNotice>{search.trim() ? "没有匹配的原生包。" : "尚未安装原生包。"}</ExtensionNotice>}
     </>}
   </div>;

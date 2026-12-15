@@ -277,7 +277,11 @@ it("官方市场包用宿主提供的固定版本预览，安装后不显示手�
   } }).mockResolvedValueOnce({ ...state, bundles: [{ ...row, installed: true, editable: true, removable: true, version: "1.2.3" }] });
   click(dsh);
   await ready(tile(name));
+  const reads = fixture.api.mock.calls.length;
   click(tile(name));
+  expect(fixture.api).toHaveBeenCalledTimes(reads);
+  expect(element.textContent).toContain("可选的 DSH 原生子智能体");
+  click('[data-bundle-action="official"]');
   await ready('[data-bundle-action="install"]');
   expect(JSON.parse(fixture.api.mock.lastCall?.[1].body)).toEqual({ action: "inspect", sessionId: "s", spec });
   expect(element.textContent).toContain("使用独立的原生模型设置");

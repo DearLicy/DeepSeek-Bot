@@ -341,7 +341,7 @@ export function Composer({
   const locale = activeLocale();
   const slashSkills = useSlashSkills((group ? (members ?? []).filter((member) => !isPlaceId(member.id)) : bot ? [bot] : []).map((member) => member.id), threadId, Boolean(slash) && slash?.start !== dismissedSlashAt);
   const pluginCommands = usePluginCommands(!group && !isPlaceId(bot?.id) ? bot?.id : undefined, threadId,
-    slash?.start === 0 && dismissedSlashAt !== 0 && !locked && !blocking);
+    slash?.start === 0 && dismissedSlashAt !== 0 && !busy && !locked && !blocking);
   const canRefine = !group && skillReviewEnabled(state.config);
   const commandCandidates = useMemo(() => {
     if (!slash || slash.start === dismissedSlashAt) return [];

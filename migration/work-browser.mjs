@@ -279,6 +279,12 @@ try {
   await capture("delivery");
   done();
 
+  stage = "验收同一会话的双层插件";
+  await (await import("./plugin-browser.mjs")).verifyPlugins({
+    page, botId, threadId, workPath, sessionId: running.sessionId, key, code, home,
+  });
+  done();
+
   stage = "整页刷新后复用同一 DSH 会话追问，核对历史与当前模型";
   await page.reload({ waitUntil: "domcontentloaded" });
   await composer().locator('[data-work-selector="work"]').waitFor();

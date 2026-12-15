@@ -83,7 +83,12 @@ it("格式 1 设置升级时先显示迁移值，保留旧版本配置，锁定�
   await expect(submit(importAction(upgrade))).rejects.toThrow(/锁定/);
   await submit({ type: "pin", id, pinned: false });
   const before = await read();
-  await expect(submit(importAction({ ...upgrade, migrations: undefined }))).rejects.toMatchObject({ status: 400 });
+  // 新增字段而未声明迁移规则时，只预览新字段默认值，旧设置在确认前保持不变。
+  const defaults = await submit(importAction({ ...upgrade, migrations: undefined }));
+  expect(defaults.preview?.config).toEqual({ recipient: "组长" });
+  expect(await read()).toEqual(before);
+  // 显式迁移却未转换旧值，旧的“经理”不在新版的选项中，必须拒绝。
+  await expect(submit(importAction({ ...upgrade, migrations: [{ from: "who", to: "recipient" }] }))).rejects.toMatchObject({ status: 400 });
   await expect(submit({ type: "configure", id, config: { other: "多余字段" } })).rejects.toMatchObject({ status: 400 });
   const update = await submit(importAction(upgrade));
   expect(update.preview?.config).toEqual({ recipient: "负责人" });

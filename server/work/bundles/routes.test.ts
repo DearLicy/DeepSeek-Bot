@@ -114,7 +114,14 @@ it("仅允许官方仓库固定版本和通过清单、归档、摘要校验的�
 
 it("拒绝非本人、流票据、服务和伴随设备，授权的自托管会话只访问宿主", async () => {
   const { call, access, execute } = fixture();
-  const paired = { kind: "session", scopes: ["admin"], via: "bearer", session: { id: "paired" } } as RequestAuth;
+  const now = Date.now();
+  const paired: RequestAuth = {
+    kind: "session", scopes: ["admin"], via: "bearer",
+    session: {
+      id: "paired", label: "测试设备", scopes: ["admin"], tokenHash: "0".repeat(64),
+      createdAt: now, lastSeenAt: now, expiresAt: now + 60_000,
+    },
+  };
   for (const auth of [
     { kind: "loopback", scopes: ["admin"] },
     { kind: "loopback", scopes: ["admin"], desktopViewer: true, trust: "service" },
