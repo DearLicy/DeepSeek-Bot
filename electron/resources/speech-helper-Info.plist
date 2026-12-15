@@ -11,14 +11,14 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>DeepSeek Bot Speech</string>
+    <string>DeepSeek Bot 语音</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSBackgroundOnly</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>DeepSeek Bot listens while you dictate messages or talk to a bot.</string>
+    <string>听写消息或与助手通话时，DeepSeek Bot 需要使用麦克风。</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>DeepSeek Bot converts your speech into text during dictation and calls.</string>
+    <string>听写和通话时，DeepSeek Bot 会将语音转为文字。</string>
   </dict>
 </plist>

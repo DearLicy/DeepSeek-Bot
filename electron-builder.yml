@@ -6,13 +6,7 @@ protocols:
   - name: DeepSeek Bot links
     schemes: [deepseek-bot]
 
-# In-app auto-update reads latest-mac.yml + the .zip (macOS) or latest.yml +
-# the NSIS .exe (Windows) from the PUBLIC releases in this source repo.
-# Public → no token on users' machines. Baked into
-# app-update.yml; both metadata files are emitted here even with
-# --publish never, and must be uploaded to the GitHub release alongside the
-# artifacts — a release missing latest.yml leaves every Windows install
-# stranded on its installed version.
+# 保留独立产品的仓库标识。构建使用 --publish never，未开放自动升级。
 publish:
   - provider: github
     owner: DearLicy
@@ -22,8 +16,7 @@ directories:
   buildResources: build
   output: release
 
-# electron-builder makes copied directories group-writable by default. The
-# Linux CUA trust boundary requires root-owned package ancestors to be 0755.
+# 由原打包钩子校验系统资源，并单独复制完整的 work-runtime。
 afterPack: ./scripts/after-pack.mjs
 
 # The app is three self-contained pieces, none needing node_modules at
@@ -112,6 +105,8 @@ mac:
     - target: zip
       arch: [arm64, x64]
   icon: build/icon.icns
+  # 仅做无证书的本地代码签名，未签发开发者身份证书，未公证。
+  identity: "-"
   category: public.app-category.productivity
   hardenedRuntime: true
   gatekeeperAssess: false
@@ -143,23 +138,24 @@ mac:
     - from: dist-native/duckdb/darwin-${arch}/node_modules
       to: duckdb/node_modules
   extendInfo:
-    NSMicrophoneUsageDescription: DeepSeek Bot uses the microphone for voice dictation into the composer.
-    NSSpeechRecognitionUsageDescription: DeepSeek Bot transcribes your voice on-device to type messages for you.
-    NSAccessibilityUsageDescription: DeepSeek Bot uses Accessibility when you let a bot control this Mac.
-    NSRemindersFullAccessUsageDescription: DeepSeek Bot lets your bots read and create Reminders on this Mac with your approval.
+    CFBundleDevelopmentRegion: zh_CN
+    NSMicrophoneUsageDescription: DeepSeek Bot 需要使用麦克风以便在输入框中听写。
+    NSSpeechRecognitionUsageDescription: DeepSeek Bot 在本机将语音转为文字，填写到输入框。
+    NSAccessibilityUsageDescription: 允许助手操作这台 Mac 时，DeepSeek Bot 需要辅助功能权限。
+    NSRemindersFullAccessUsageDescription: 经你同意，助手可以在这台 Mac 上读取和创建提醒事项。
     # macOS 13 and older still read the legacy Reminders key.
-    NSRemindersUsageDescription: DeepSeek Bot lets your bots read and create Reminders on this Mac with your approval.
-    NSLocalNetworkUsageDescription: DeepSeek Bot connects to your phones and your other computers on this network and on Tailscale.
+    NSRemindersUsageDescription: 经你同意，助手可以在这台 Mac 上读取和创建提醒事项。
+    NSLocalNetworkUsageDescription: DeepSeek Bot 使用局域网或 Tailscale 连接你的手机和其他电脑。
     NSBonjourServices:
       - _deepseek-bot._tcp
-    NSScreenCaptureUsageDescription: DeepSeek Bot uses Screen Recording so bots can see this Mac before acting.
-    NSDownloadsFolderUsageDescription: DeepSeek Bot looks in Downloads for the file your Grok Bot saved when you move it here.
+    NSScreenCaptureUsageDescription: 操作电脑前，助手需要屏幕录制权限以查看这台 Mac 上的画面。
+    NSDownloadsFolderUsageDescription: 主动迁移时，DeepSeek Bot 会在下载文件夹查找你导出的文件。
   # Notarization runs manually after the build (notarytool + staple),
   # mirroring the BlueyLite ship_release.sh flow.
   notarize: false
 
 dmg:
-  sign: true
+  sign: false
   # ${arch} is load-bearing: without it the x64 dmg silently overwrites
   # the arm64 one when both arches build (this section overrides both the
   # top-level and mac-level artifactName, so it must carry the arch itself)
@@ -211,6 +207,8 @@ nsis:
   oneClick: true
   perMachine: false
   shortcutName: DeepSeek Bot
+  installerLanguages: [zh_CN]
+  language: "2052"
   # Versioned, like the .dmg. The README's /latest/download/ button needs a
   # STABLE filename, so ship a second copy named DeepSeek-Bot-setup.exe on the
   # release — the same trick as DeepSeek-Bot.dmg beside DeepSeek-Bot-${version}.dmg.
@@ -229,8 +227,8 @@ linux:
   icon: build/icon.svg
   category: Utility
   executableName: deepseek-bot
-  synopsis: Your own team of AI bots, in a chat app
-  description: A local-first chat app for running a team of AI agents.
+  synopsis: 在对话中使用自己的智能助手团队
+  description: 在同一应用中与助手沟通、整理文件、分配工作，数据优先保存在本地。
   maintainer: DearLicy <DearLicy@users.noreply.github.com>
   vendor: DeepSeek Bot
   syncDesktopName: true
@@ -250,8 +248,8 @@ linux:
   desktop:
     entry:
       Name: DeepSeek Bot
-      Comment: Your own team of AI bots, in a chat app
-      Keywords: AI;Agents;Chat;Productivity;
+      Comment: 在对话中使用自己的智能助手团队
+      Keywords: 智能助手;对话;工作;编程;DeepSeek;
 
 deb:
   packageCategory: utils
