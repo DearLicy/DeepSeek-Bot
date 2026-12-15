@@ -19,6 +19,12 @@ export interface TtsRouteDeps {
   config(): AppConfig;
 }
 
+function selectedDeepSeekKey(cfg: AppConfig): string | null {
+  if (tts.voiceProvider(cfg) !== "deepseek") return null;
+  if (cfg.tts?.hearWith === "elevenlabs" && voiceCredential(cfg.tts.key)?.included === false) return null;
+  return cfg.deepseek?.key?.trim() ?? "";
+}
+
 export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
   return async ({ req, res, url, path, method, json, readBody }) => {
     if (!path.startsWith("/api/tts/")) return PASS;
@@ -60,7 +66,8 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
     if (method === "POST" && path === "/api/tts/speak") {
       const body = await readBody(req);
       const text = String(body.text ?? "").trim();
-      if (!text) return json(res, 400, { error: "text required" });
+      if (res.destroyed) return;
+      if (!text) return json(res, 400, { error: "请输入需要朗读的文字。" });
       // A hard ceiling, so an arbitrary local request cannot turn the hosted voice account into an unbounded billable job.
       if (text.length > 500) return json(res, 413, userError("serverError.voice.utteranceTooLong"));
       const controller = new AbortController();
@@ -96,7 +103,12 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
       // alone; otherwise Fish Audio first, then the person's own ElevenLabs key (never the plan's included voice).
       const ownEleven = voiceCredential(cfg.tts?.key);
       const scribeChosen = cfg.tts?.hearWith === "elevenlabs" && ownEleven !== null && !ownEleven.included;
-      const deepseekKey = !scribeChosen && tts.voiceProvider(cfg) === "deepseek" ? (cfg.deepseek?.key ?? "") : null;
+      const deepseekKey = selectedDeepSeekKey(cfg);
+      const changed = () => json(res, 409, { error: "语音服务或账户已更改，请重新录音。" });
+      if (url.searchParams.get("listen") === "deepseek" && deepseekKey === null) {
+        req.resume();
+        return changed();
+      }
       const key = deepseekKey === null && !scribeChosen ? cfg.tts?.fishKey : undefined;
       const own = key || deepseekKey !== null ? null : ownEleven;
       const eleven = own?.included ? null : own;
@@ -112,7 +124,7 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
       const declared = Number(req.headers["content-length"] ?? 0);
       if (declared > maxBytes) {
         req.resume();
-        return json(res, 413, { error: `audio exceeds ${maxBytes} bytes` });
+        return json(res, 413, { error: `录音不能超过 ${maxBytes} 字节。` });
       }
       const audio = await new Promise<Buffer | null>((resolve, reject) => {
         const chunks: Buffer[] = [];
@@ -125,7 +137,10 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
         req.on("end", () => resolve(received > maxBytes ? null : Buffer.concat(chunks)));
         req.on("error", reject);
       });
-      if (!audio) return json(res, 413, { error: `audio exceeds ${maxBytes} bytes` });
+      if (res.destroyed) return;
+      if (!audio) return json(res, 413, { error: `录音不能超过 ${maxBytes} 字节。` });
+      const stillChosen = () => selectedDeepSeekKey(deps.config()) === deepseekKey;
+      if (deepseekKey && !stillChosen()) return changed();
       const controller = new AbortController();
       const cancel = () => { if (!res.writableEnded) controller.abort(); };
       res.on("close", cancel);
@@ -134,6 +149,7 @@ export function createTtsRoutes(deps: TtsRouteDeps): RouteHandler {
           ? await deepseek.transcribe(audio, deepseekKey, controller.signal)
           : key ? await fish.transcribe(audio, mime, key) : await elevenlabs.transcribe(audio, mime, eleven!.token, eleven!.api, scribeChosen ? cfg.tts?.hearLanguage : undefined);
         if (controller.signal.aborted) return;
+        if (deepseekKey && !stillChosen()) return changed();
         return json(res, 200, { text });
       } catch (e) {
         if (controller.signal.aborted) return;

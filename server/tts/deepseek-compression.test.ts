@@ -49,12 +49,21 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected TCP fixture");
-  vi.stubEnv("OMB_DEEPSEEK_SPEECH_API", `http://127.0.0.1:${address.port}/v1`);
+  // 模拟只安装在测试进程内，故意提供错误的旧地址以验证生产代码忽略它。
+  vi.stubEnv("OMB_DEEPSEEK_SPEECH_API", "https://untrusted.invalid");
+  const fetchFixture = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    if (url.origin !== "https://api.deepseek.com" || init.redirect !== "error" ||
+        init.credentials !== "omit" || init.cache !== "no-store") throw new Error("语音请求越界");
+    return fetchFixture(`http://127.0.0.1:${address.port}${url.pathname}`, init);
+  });
 });
 
 afterAll(async () => {
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -88,11 +97,11 @@ describe("DeepSeek speech over HTTP content encodings", () => {
     encoding = "gzip";
     reply = Buffer.from(JSON.stringify({ text: "a".repeat(256 * 1024) }));
     expect(gzipSync(reply).byteLength).toBeLessThan(1_024);
-    await expect((await provider()).transcribe(recording(), KEY)).rejects.toThrow("too large a transcription response");
+    await expect((await provider()).transcribe(recording(), KEY)).rejects.toThrow("语音识别响应过大");
   });
 
   it("still rejects an unencoded response cut short of its Content-Length", async () => {
     truncate = true;
-    await expect((await provider()).synthesize("hello", "stella", KEY)).rejects.toThrow("speech was interrupted");
+    await expect((await provider()).synthesize("hello", "stella", KEY)).rejects.toThrow("语音合成中断");
   });
 });

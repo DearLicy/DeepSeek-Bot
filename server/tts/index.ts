@@ -1,4 +1,5 @@
 import type { AppConfig } from "../config.ts";
+import { DEFAULT_DEEPSEEK_VOICE } from "../../shared/deepseek-voice.ts";
 import { voiceCredential } from "../included-services.ts";
 import { connectionKey } from "../media-connections.ts";
 import * as chatterbox from "./chatterbox.ts";
@@ -31,8 +32,9 @@ export class NoVoiceConfigured extends Error {
 
 const elevenLabs = (cfg: AppConfig) => voiceCredential(cfg.tts?.key);
 const geminiKey = (cfg: AppConfig) => connectionKey(cfg, "gemini");
-/** A bot's voice from another provider's catalog speaks in the workspace's DeepSeek voice. */
-const deepseekVoice = (cfg: AppConfig, voiceId?: string) => (deepseek.isDeepSeekVoice(voiceId) ? voiceId : cfg.tts?.voice ?? "");
+// 单密钥新安装使用海星。原有机器人若有其他厂商的音色，继续采用工作区音色。
+const deepseekVoice = (cfg: AppConfig, voiceId?: string) =>
+  deepseek.isDeepSeekVoice(voiceId) ? voiceId : cfg.tts?.voice || DEFAULT_DEEPSEEK_VOICE;
 
 /**
  * Resolves the active voice synthesis provider from configuration.
@@ -42,6 +44,10 @@ const deepseekVoice = (cfg: AppConfig, voiceId?: string) => (deepseek.isDeepSeek
 export function voiceProvider(cfg: AppConfig): VoiceProvider {
   const provider = cfg.tts?.provider;
   if (provider && voiceProviders.includes(provider)) return provider;
+  // 只在尚未配置语音服务时按当前密钥推导，避免写入默认值覆盖原有偏好。
+  const tts = cfg.tts;
+  if (cfg.deepseek?.key?.trim() && !elevenLabs(cfg) && !tts?.fishKey && !tts?.cartesiaKey && !tts?.geminiKey
+      && !tts?.baseUrl?.trim() && (!tts?.voice || deepseek.isDeepSeekVoice(tts.voice))) return "deepseek";
   return systemVoices.speaksWithoutPick() && !elevenLabs(cfg) ? "system" : "elevenlabs";
 }
 
@@ -55,7 +61,7 @@ export function providerConfigured(cfg: AppConfig): boolean {
   if (provider === "gemini") return Boolean(geminiKey(cfg));
   if (provider === "cartesia") return Boolean(cfg.tts?.cartesiaKey);
   if (provider === "openai") return Boolean(cfg.openai?.key);
-  if (provider === "deepseek") return Boolean(cfg.deepseek?.key);
+  if (provider === "deepseek") return Boolean(cfg.deepseek?.key?.trim());
   if (provider === "xai") return Boolean(cfg.xai?.key);
   if (provider === "system") return systemVoices.systemVoicesAvailable();
   if (provider === "chatterbox") return Boolean(cfg.tts?.baseUrl?.trim());
@@ -73,7 +79,7 @@ export function voiceConfigured(cfg: AppConfig): boolean {
   if (provider === "gemini") return Boolean(geminiKey(cfg) && gemini.isSupportedVoice(cfg.tts?.voice));
   if (provider === "cartesia") return Boolean(cfg.tts?.cartesiaKey && cfg.tts?.voice);
   if (provider === "openai") return Boolean(cfg.openai?.key && cfg.tts?.voice);
-  if (provider === "deepseek") return Boolean(cfg.deepseek?.key && deepseek.isDeepSeekVoice(cfg.tts?.voice));
+  if (provider === "deepseek") return voiceReady(cfg);
   if (provider === "xai") return Boolean(cfg.xai?.key && cfg.tts?.voice);
   if (provider === "system") {
     return systemVoices.systemVoicesAvailable() && (Boolean(cfg.tts?.voice) || systemVoices.speaksWithoutPick());
@@ -94,7 +100,7 @@ export function voiceReady(cfg: AppConfig, voiceId?: string): boolean {
   if (provider === "gemini") return Boolean(geminiKey(cfg) && gemini.isSupportedVoice(voiceId || cfg.tts?.voice));
   if (provider === "cartesia") return Boolean(cfg.tts?.cartesiaKey && (voiceId || cfg.tts?.voice));
   if (provider === "openai") return Boolean(cfg.openai?.key && (voiceId || cfg.tts?.voice));
-  if (provider === "deepseek") return Boolean(cfg.deepseek?.key && deepseek.isDeepSeekVoice(deepseekVoice(cfg, voiceId)));
+  if (provider === "deepseek") return Boolean(cfg.deepseek?.key?.trim() && deepseek.isDeepSeekVoice(deepseekVoice(cfg, voiceId)));
   if (provider === "xai") return Boolean(cfg.xai?.key && (voiceId || cfg.tts?.voice));
   if (provider === "system") {
     return systemVoices.systemVoicesAvailable() && (Boolean(voiceId || cfg.tts?.voice) || systemVoices.speaksWithoutPick());
@@ -121,7 +127,7 @@ export function describeVoice(cfg: AppConfig) {
   return {
     configured: providerConfigured(cfg),
     ready: voiceConfigured(cfg),
-    voice: cfg.tts?.voice ?? "",
+    voice: provider === "deepseek" ? deepseekVoice(cfg) : cfg.tts?.voice ?? "",
     provider,
     baseUrl: cfg.tts?.baseUrl ?? "",
     model: provider === "gemini" ? (cfg.tts?.model || gemini.DEFAULT_GEMINI_MODEL) : provider === "chatterbox" ? (cfg.tts?.model ?? "") : "",
@@ -167,7 +173,7 @@ export async function listVoices(
   if (provider === "cartesia") return cfg.tts?.cartesiaKey ? cartesia.listVoices(cfg.tts.cartesiaKey, search) : [];
   if (provider === "gemini") return geminiKey(cfg) ? gemini.listVoices() : [];
   if (provider === "openai") return cfg.openai?.key ? openai.listVoices() : [];
-  if (provider === "deepseek") return cfg.deepseek?.key ? deepseek.listVoices() : [];
+  if (provider === "deepseek") return cfg.deepseek?.key?.trim() ? deepseek.listVoices() : [];
   if (provider === "xai") return cfg.xai?.key ? grok.listVoices(cfg.xai.key) : [];
   if (provider === "system") return systemVoices.listSystemVoices(run);
   if (provider === "chatterbox") {

@@ -37,6 +37,11 @@ describe("call mode", () => {
     expect(callModeHint("turns", { config: chosen })).toBe(t("call.mode.turnsHint"));
   });
 
+  it("官方轮流通话提示录音将交给 DeepSeek 计费转写", () => {
+    const config = { tts: { provider: "deepseek" } } as unknown as ConfigStatus;
+    expect(callModeHint("turns", { config })).toBe(t("voice.deepseek.description"));
+  });
+
   it("says listening stays on a Windows computer unless a saved Fish Audio key does the hearing", () => {
     const dictation = { available: true, engine: "windows-speech", onDevice: true } as const;
     cacheDesktopCapabilities({ ...initialDesktopCapabilities(), dictation });

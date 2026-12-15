@@ -218,6 +218,18 @@ describe("Fish Audio listener", () => {
     expect(ends).toEqual([{ code: 0, reason: "completed" }]);
   });
 
+  it("明确标记使用官方密钥转写的录音，上传时不携带密钥", async () => {
+    await fishSpeech.speechStart({ listen: "deepseek", maxMs: 115_000 });
+    feed(loud, 5);
+    await fishSpeech.speechFinish();
+    await settle();
+    expect(sent.api).toHaveBeenCalledTimes(1);
+    const [path, init] = sent.api.mock.calls[0]!;
+    expect(path).toBe("/api/tts/transcribe?listen=deepseek");
+    expect(init.headers).toEqual({ "content-type": "audio/wav" });
+    expect(lines).toEqual([{ partial: false, text: "hello bot" }]);
+  });
+
   it("captures a manual clip until it is finished, with no partial line", async () => {
     await fishSpeech.speechStart();
     feed(loud, 5);

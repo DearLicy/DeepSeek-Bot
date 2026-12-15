@@ -180,6 +180,16 @@ describe("transcribe route", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("开始录音后切换转写渠道，不把原录音发送给其他服务", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    for (const cfg of [withKey, { tts: { provider: "deepseek", hearWith: "elevenlabs", key: "fixture-only" } } as AppConfig]) {
+      const { answers } = await call("POST", "/api/tts/transcribe?listen=deepseek", {}, cfg, upload(Buffer.from("RIFF")));
+      expect(answers).toEqual([[409, { error: "语音服务或账户已更改，请重新录音。" }]]);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses DeepSeek audio over its 8 MiB limit", async () => {
     const cfg = { deepseek: { key: "ds-key" }, tts: { provider: "deepseek" } } as AppConfig;
     const { answers } = await call("POST", "/api/tts/transcribe", {}, cfg, upload(Buffer.alloc(8 * 1024 * 1024 + 1)));

@@ -79,6 +79,24 @@ describe("DeepSeek listening", () => {
     expect(recordsClips(ogb as never)).toBe(false);
   });
 
+  it("安全网页使用原有录音器，探测时不请求权限，也不覆盖桌面端限制", () => {
+    const getUserMedia = vi.fn();
+    vi.stubGlobal("window", { isSecureContext: true });
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+    vi.stubGlobal("AudioContext", class {});
+    const browser = initialDesktopCapabilities();
+    cacheDesktopCapabilities(browser);
+    expect(listensHere(browser, deepseekSaved)).toBe(true);
+    expect(recordsClips(speechBridge(deepseekSaved))).toBe(true);
+    expect(listensHere(browser, deepseek)).toBe(false);
+    expect(listensHere(browser, savedFish)).toBe(false);
+    expect(listensHere({ ...browser, dictation: { ...browser.dictation, reasonCode: "remote-server" } }, deepseekSaved)).toBe(false);
+    vi.stubGlobal("window", { isSecureContext: false });
+    expect(listensHere(browser, deepseekSaved)).toBe(false);
+    expect(speechBridge(deepseekSaved)).toBeUndefined();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
   it("needs the DeepSeek key, not a Fish key, and still nothing where dictation is unavailable", () => {
     expect(listensHere(withDictation(APPLE), deepseek)).toBe(false);
     expect(missingListenKey(withDictation(APPLE), deepseek)).toBe("deepseek");

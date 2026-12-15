@@ -5,7 +5,7 @@ import { t } from "./i18n";
 import { createScreenWake } from "./screen-wake";
 
 /** `maxMs`: the longest one manual recording runs before it is heard; call turns keep their own cap. */
-type StartOptions = { endpointMs?: number; maxMs?: number };
+type StartOptions = { endpointMs?: number; maxMs?: number; listen?: "deepseek" };
 export type SpeechBridge = Required<
   Pick<NonNullable<Window["ogb"]>, "speechStop" | "speechFinish" | "onSpeechTranscript" | "onSpeechEnd">
 > & { speechStart(options?: StartOptions): Promise<void> };
@@ -106,7 +106,7 @@ type Mic = { stream: MediaStream; context: AudioContext; source: MediaStreamAudi
 type Session =
   | { phase: "idle" }
   | { phase: "opening" }
-  | { phase: "listening"; mic: Mic; clip: ReturnType<typeof createClip> }
+  | { phase: "listening"; mic: Mic; clip: ReturnType<typeof createClip>; listen?: StartOptions["listen"] }
   | { phase: "transcribing"; abort: AbortController };
 
 const transcriptListeners = new Set<(line: Line) => void>();
@@ -152,9 +152,11 @@ function micFailure(error: unknown): End {
   return { code: 1, reason: "microphone-failed" };
 }
 
-async function upload(gen: number, frames: Float32Array[], abort: AbortController) {
+async function upload(gen: number, frames: Float32Array[], abort: AbortController, listen: StartOptions["listen"]) {
   try {
-    const { text } = await api<{ text?: string }>("/api/tts/transcribe", {
+    // 录音开始后切换品牌时，不得把已录音频自动改发给新的提供方。
+    const path = listen === "deepseek" ? "/api/tts/transcribe?listen=deepseek" : "/api/tts/transcribe";
+    const { text } = await api<{ text?: string }>(path, {
       method: "POST",
       body: encodeWav(frames),
       headers: { "content-type": "audio/wav" },
@@ -177,7 +179,7 @@ async function upload(gen: number, frames: Float32Array[], abort: AbortControlle
 
 function finishCapture(gen: number) {
   if (gen !== generation || session.phase !== "listening") return;
-  const { mic, clip } = session;
+  const { mic, clip, listen } = session;
   release(mic);
   if (!clip.spoke) {
     session = { phase: "idle" };
@@ -186,7 +188,7 @@ function finishCapture(gen: number) {
   }
   const abort = new AbortController();
   session = { phase: "transcribing", abort };
-  void upload(gen, clip.frames(), abort);
+  void upload(gen, clip.frames(), abort, listen);
 }
 
 export const fishSpeech: SpeechBridge = {
@@ -230,7 +232,7 @@ export const fishSpeech: SpeechBridge = {
     mic.source.connect(mic.processor);
     mic.processor.connect(mic.context.destination);
     void mic.context.resume().catch(() => {});
-    session = { phase: "listening", mic, clip };
+    session = { phase: "listening", mic, clip, listen: options?.listen };
     screenWake.acquire();
   },
   async speechStop() {

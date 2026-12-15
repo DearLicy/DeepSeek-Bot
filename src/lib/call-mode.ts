@@ -55,6 +55,7 @@ export function callModeHint(mode: CallMode, where: { cloudHome?: boolean; confi
   if (mode === "live") return `${t("call.mode.liveHint")} ${liveDisclosure(where)}`;
   const capabilities = desktopCapabilitiesNow();
   if (capabilities.dictation.available && scribeChosen(where.config)) return t("call.mode.turnsHintEleven");
+  if (where.config?.tts?.provider === "deepseek") return t("voice.deepseek.description");
   return t(pageRecords(capabilities, where.config) ? "call.mode.turnsHintFish" : "call.mode.turnsHint");
 }
 

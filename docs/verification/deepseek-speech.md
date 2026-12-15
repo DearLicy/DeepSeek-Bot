@@ -1,47 +1,10 @@
-# DeepSeek speech
+# DeepSeek 语音验收
 
-Run the offline provider and isolated server fixtures:
+工作流 `.github/workflows/deepseek.yml` 在隔离用户目录中启动原服务、浏览器和测试模型。生产代码把语音请求限制到官方地址，禁止跨域重定向。测试在单独的服务进程拦截请求，使用模拟密钥和合成音频，不能据此认定麦克风或计费服务已通过验收。
 
-```sh
-node node_modules/vitest/vitest.mjs run server/tts/deepseek.test.ts server/routes/tts.test.ts src/lib/speech.test.ts src/components/VoiceSettings.test.ts scripts/testing/key-readback.e2e.test.ts
-```
+- 仅设置官方密钥后，听写和朗读共用该凭据。新用户默认音色为海星，可选择暗潮。用户已有的服务商和音色选择保留。
+- 调用 `/api/tts/speak` 核对音色、字段、WAV 类型和数据长度。拒绝、截断和取消时检查中文错误及敏感信息脱敏。
+- 调用 `/api/tts/transcribe?listen=deepseek` 上传单声道语音，核对识别、取消及录音期间切换渠道。拒绝超时长、非 WAV、空音频。清除密钥后不得把请求转发给其他渠道。
+- 浏览器录音依赖安全上下文、系统麦克风授权、音频上下文和录音接口。需在真实设备验证录音、静音、打断和音量。测试音频只验证传输和编解码。
 
-The server fixture uses `launchVerificationServer`, a temporary home and the
-fake engine. It restarts only that child with `OMB_DEEPSEEK_SPEECH_API` pointing
-to a loopback stand-in. No DeepSeek account, real credential or microphone is
-used.
-
-The isolated check saves the DeepSeek key through `/api/config` (the same
-`deepseek.key` the DeepSeek engine uses), selects DeepSeek and sees Stella as
-the default voice, lists exactly Stella and Tide, saves Tide and reads it back.
-It synthesizes through `/api/tts/speak` with a Stella override and verifies the
-WAV bytes, content type and the request body (`text`, `voice_id`, `format`,
-`filter_markdown` only). A bot voice from another catalog falls back to the
-workspace's DeepSeek voice. A provider refusal returns 502 without the spoken
-text. A synthetic 16 kHz PCM WAV posted to `/api/tts/transcribe` reaches
-`/tools/asr` as the multipart `file` and returns its text. A 121-second clip
-and a non-WAV body are refused before any provider request. Removing the key
-turns transcription into a 409 asking for a DeepSeek key, with no fallback to
-another provider; saving it again recovers. Switching to Fish Audio clears the
-voice and returns transcription to the Fish/ElevenLabs order. The server log
-never contains the key.
-
-The unit suites cover cancellation, bounded and truncated audio, malformed
-transcripts, input limits, safe errors, the Mac using the page recorder while
-DeepSeek is the voice, the 115-second recording cap with 64 ms frame rounding,
-and the Voice settings picker.
-
-The TTS fixture also sends a WAV with unknown RIFF and data sizes, as returned
-by the streaming service, and checks the output has concrete playable sizes.
-An unknown length cannot reveal a stream silently cut at a complete PCM frame;
-HTTP read errors, declared length mismatches, and partial frames still fail.
-
-Contract: [TTS](https://api-docs.deepseek.com/guides/tts/) and
-[ASR](https://api-docs.deepseek.com/guides/asr/).
-
-For a manual desktop check, save a DeepSeek key under Settings → API keys,
-choose DeepSeek in a bot's Voice settings, pick Tide and play the sample.
-Enable spoken replies, send a message, and request a voice note. Dictate into
-the composer and take a turn in a call, on macOS and on Windows. This verifies
-real DeepSeek access, microphone capture, playback and quality, which the
-offline fixture cannot prove.
+[官方语音合成](https://api-docs.deepseek.com/zh-cn/guides/tts/) 与[官方语音识别](https://api-docs.deepseek.com/zh-cn/guides/asr/)用于核对请求契约。

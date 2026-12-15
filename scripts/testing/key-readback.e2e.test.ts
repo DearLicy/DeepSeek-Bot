@@ -91,6 +91,7 @@ beforeAll(async () => {
       geminiModelKeys.push(String(req.headers["x-goog-api-key"]));
       return reply(200, { models: [] });
     }
+    if (url === "/deepseek/models") return reply(200, { object: "list", data: [{ id: "deepseek-flash" }] });
     if (url.startsWith("/deepseek/tools/")) {
       deepseekCalls.push({ url, authorization: req.headers.authorization, body: bytes });
       if (req.headers.authorization !== "Bearer fixture-deepseek-secret") return reply(401, { error: "fixture-deepseek-secret leaked text" });
@@ -125,18 +126,23 @@ beforeAll(async () => {
   const env = {
     ...verificationServerEnvironment({}, fixture.info.dataDir, Number(new URL(fixture.info.url).port)),
     OMB_BOAT_API: origin, OMB_COMPOSIO_API: `${origin}/composio`, OMB_COMPOSIO_TOOLKITS_API: `${origin}/composio`,
-    OMB_GEMINI_TTS_API: `${origin}/gemini`, OMB_DEEPSEEK_SPEECH_API: `${origin}/deepseek`,
+    OMB_GEMINI_TTS_API: `${origin}/gemini`,
     OMB_ELEVENLABS_API: `${origin}/eleven`, OMB_FISH_AUDIO_API: `${origin}/fish`, OMB_POSTIZ_CLOUD_URL: `${origin}/postiz`,
   };
   const log = openSync(fixture.info.logPath, "a", 0o600);
-  const cartesiaStub = `data:text/javascript,${encodeURIComponent(`
+  const providerStub = `data:text/javascript,${encodeURIComponent(`
     const realFetch = globalThis.fetch;
     globalThis.fetch = (input, init) => {
-      const url = new URL(String(input));
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      // 此子进程的所有官方请求只到达回环夹具。
+      if (url.origin === "https://api.deepseek.com") {
+        const path = url.pathname.startsWith("/v1/") ? url.pathname.slice(3) : url.pathname;
+        return realFetch(${JSON.stringify(`${origin}/deepseek`)} + path + url.search, init);
+      }
       if (url.origin === "https://api.cartesia.ai") return realFetch(${JSON.stringify(`${origin}/cartesia`)} + url.pathname + url.search, init);
       return realFetch(input, init);
     };`)}`;
-  server = spawn(process.execPath, ["--import", cartesiaStub, ...verificationServerArgs(env)], { cwd: fileURLToPath(ROOT), env, stdio: ["ignore", log, log] });
+  server = spawn(process.execPath, ["--import", providerStub, ...verificationServerArgs(env)], { cwd: fileURLToPath(ROOT), env, stdio: ["ignore", log, log] });
   closeSync(log);
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
@@ -153,6 +159,30 @@ afterAll(async () => {
 });
 
 const saveds = KEY_CATALOG.filter((entry) => entry.target || EXTRA_PATCH[entry.id]);
+
+it("新用户只填写官方密钥即可听写与朗读，保存和列举音色不消费语音服务", async () => {
+  const chosen = (await call("PUT", "/api/config", { deepseek: { key: "fixture-deepseek-secret" } })).body;
+  expect(chosen.tts).toMatchObject({ provider: "deepseek", voice: "stella", configured: true, ready: true });
+  expect(chosen.tts).not.toHaveProperty("everyReply", true);
+  expect(JSON.stringify(chosen)).not.toContain("fixture-deepseek-secret");
+  expect((await call("GET", "/api/tts/voices")).body.voices).toHaveLength(2);
+  expect((await call("POST", "/api/tts/prepare", { text: "你好" })).body.ready).toBe(true);
+  expect(deepseekCalls).toHaveLength(0);
+  const audio = await fetch(`${fixture.info.url}/api/tts/speak`, {
+    method: "POST", headers: { "content-type": "application/json", origin: fixture.info.url }, body: JSON.stringify({ text: "你好" }),
+  });
+  expect(audio.status).toBe(200);
+  expect(Buffer.from(await audio.arrayBuffer())).toEqual(pcmWav(0.25, 24_000));
+  expect(JSON.parse(deepseekCalls[0]!.body.toString())).toMatchObject({ text: "你好", voice_id: "stella" });
+  const heard = await fetch(`${fixture.info.url}/api/tts/transcribe?listen=deepseek`, {
+    method: "POST", headers: { "content-type": "audio/wav", origin: fixture.info.url }, body: pcmWav(1),
+  });
+  expect(heard.status).toBe(200);
+  expect(await heard.json()).toEqual({ text: "hello from deepseek" });
+  expect(deepseekCalls.map((request) => request.url)).toEqual(["/deepseek/tools/tts", "/deepseek/tools/asr"]);
+  expect((await call("PUT", "/api/config", { deepseek: { key: "" } })).status).toBe(200);
+  deepseekCalls.length = 0;
+}, hostTimeout(30_000));
 
 it("saves every kind of credential, reads it back and shows it masked to its last four, then removes it", async () => {
   setLocale("en");
@@ -221,7 +251,7 @@ it("speaks and hears through DeepSeek with the existing DeepSeek key on the isol
   const chosen = (await call("PUT", "/api/config", { tts: { provider: "deepseek", fishKey: "" } })).body;
   expect(chosen.tts).toMatchObject({ provider: "deepseek", configured: true, ready: true, voice: "stella" });
   expect(JSON.stringify(chosen)).not.toContain("fixture-deepseek-secret");
-  expect((await call("GET", "/api/tts/voices")).body.voices).toEqual([{ id: "stella", label: "Stella (female)" }, { id: "tide", label: "Tide (male)" }]);
+  expect((await call("GET", "/api/tts/voices")).body.voices).toEqual([{ id: "stella", label: "海星（女声）" }, { id: "tide", label: "暗潮（男声）" }]);
   expect((await call("PUT", "/api/config", { tts: { voice: "tide" } })).body.tts).toMatchObject({ voice: "tide", ready: true });
   expect((await call("GET", "/api/config")).body.tts).toMatchObject({ provider: "deepseek", voice: "tide" });
 

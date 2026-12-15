@@ -30,7 +30,7 @@ import { callStarted } from "@/lib/product-events";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { callCapabilityHelp, type CallCapabilityHelp } from "@/lib/call-capability";
 import { onCallStartRequest } from "@/lib/call-start-request";
-import { callSpeechEndFix, callSpeechEndNote, listenKeyId, missingListenKey, speechBridge } from "@/lib/speech";
+import { callSpeechEndFix, callSpeechEndNote, listenKeyId, listensHere, missingListenKey, speechBridge } from "@/lib/speech";
 import { callPauseMs } from "../../shared/live-call";
 import { openKeySettings } from "./keys/key-focus";
 import { VoiceSetupDialog } from "./lazy-screens";
@@ -126,7 +126,8 @@ export function CallTargetButton({
   const active = onCall || onLiveCall;
   const remoteClient = globalThis.window?.ogb?.remoteClient?.active === true;
   const missingKey = capabilitiesReady ? missingListenKey(capabilities, config) : null;
-  const capabilityHelp = capabilitiesReady
+  const browserReady = capabilitiesReady && !capabilities.dictation.available && listensHere(capabilities, config);
+  const capabilityHelp = capabilitiesReady && !browserReady
     ? callCapabilityHelp(capabilities, Boolean(speechBridge(config)?.speechStart), missingKey)
     : null;
   const supported = capabilitiesReady && !capabilityHelp;
@@ -136,7 +137,7 @@ export function CallTargetButton({
   const voiceReady =
     localVoice ||
     (configured && (requireExplicitVoices ? everyTargetHasVoice : Boolean(config?.tts?.ready || everyTargetHasVoice)));
-  const turnsCanRun = !capabilitiesReady || capabilities.dictation.available;
+  const turnsCanRun = !capabilitiesReady || capabilities.dictation.available || browserReady;
   const mode = effectiveCallMode(useCallMode(), { turnsCanRun, canLive });
   const liveMode = canLive && mode === "live";
   const turnsReady = capabilitiesReady && supported && voiceReady;
