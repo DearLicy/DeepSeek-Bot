@@ -38,7 +38,7 @@ function render(instances: store.InstanceInfo[], onboarding = false) {
     refreshInstances: vi.fn(),
     refreshModels: vi.fn(),
   });
-  return renderToStaticMarkup(createElement(OtherOpenAiCompatServers, { onboarding }));
+  return renderToStaticMarkup(createElement<{ onboarding?: boolean }>(OtherOpenAiCompatServers, { onboarding }));
 }
 
 describe("other OpenAI-compatible servers", () => {
