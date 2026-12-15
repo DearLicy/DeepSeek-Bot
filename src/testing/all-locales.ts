@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { setLocale } from "../lib/i18n.ts";
 import { localePacks, locales, type LocalePack } from "../locales/index.ts";
 
 const folder = join(dirname(fileURLToPath(import.meta.url)), "..", "locales");
@@ -16,3 +17,6 @@ const pack = (name: string): LocalePack => {
 for (const [tag, name] of Object.entries(localePacks)) {
   if (!(tag in locales)) Object.defineProperty(locales, tag, { configurable: true, enumerable: true, get: () => pack(name) });
 }
+
+// 原版单元测试以英文词典为基准，中文用例自行选择简中或直接走产品启动流程。
+setLocale("en");

@@ -105,6 +105,17 @@ describe("the Settings window", () => {
     expect(render("app")).not.toContain('data-settings-block="typing"');
   });
 
+  it.each([false, true])("只读显示简体中文，高级模式为 %s", (advanced) => {
+    fixture.advanced = advanced;
+    fixture.config = { language: "en" };
+    setLocale("zh");
+    const html = render(advanced ? "general" : "app");
+    expect(html).toContain("语言");
+    expect(html).toMatch(/<span[^>]*lang="zh-CN"[^>]*>简体中文<\/span>/);
+    expect(html).not.toContain('aria-label="应用语言"');
+    expect(html).not.toContain(">繁體中文（台灣）<");
+  });
+
   it("lands a link to a page Simple doesn't list there, marked as an Advanced setting, and stays in Simple", () => {
     fixture.advanced = false;
     const general = render("general");

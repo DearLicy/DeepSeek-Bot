@@ -32,7 +32,8 @@ describe("resolveLocale", () => {
 });
 
 describe("t", () => {
-  it("returns the English catalog value by default", () => {
+  it("显式选择英文词典时返回原版英文值", () => {
+    setLocale("en");
     expect(t("engines.cloud")).toBe("Cloud");
   });
 
@@ -112,7 +113,7 @@ describe("t", () => {
     }
   });
 
-  it("ships exactly one JSON catalog for every picker language", () => {
+  it("每个保留的词典都有且只有一个 JSON 文件", () => {
     const files = Object.keys(import.meta.glob("../locales/*.json", { eager: true }))
       .map((path) => path.split("/").at(-1))
       .filter((file) => file !== "source-hashes.json")
@@ -214,15 +215,19 @@ describe("loading a language", () => {
     vi.resetModules();
   });
 
-  it("starts with English alone and shows another language only once its pack is here", async () => {
+  it("首屏同步显示简体中文，其他词典按需加载", async () => {
     vi.resetModules();
     const page = await import("./i18n");
     const packs = await import("@/locales");
-    expect(Object.keys(packs.locales)).toEqual(["en"]);
+    expect(Object.keys(packs.locales)).toEqual(["en", "zh"]);
+    expect(page.activeLocale()).toBe("zh");
+    expect(page.t("engines.local")).toBe("本地");
+    expect(page.intlLocale("en-US")).toBe("zh-CN");
+    expect(page.intlLocale("zh-TW")).toBe("zh-CN");
     expect(page.setLocale("de")).toBe("en");
     expect(await page.loadLocale("de-AT")).toBe("de");
     expect(page.t("engines.local")).toBe("Lokal");
-    expect(Object.keys(packs.locales)).toEqual(["en", "de"]);
+    expect(Object.keys(packs.locales)).toEqual(["en", "zh", "de"]);
     expect(await page.loadLocale("pt")).toBe("pt");
     expect(packs.locales["pt-br"]).toBe(packs.locales.pt);
     expect(page.setLocale("de")).toBe("de");
@@ -261,9 +266,9 @@ describe("page language", () => {
     vi.unstubAllGlobals();
   });
 
-  it("names every picker language with a valid BCP-47 tag", () => {
+  it("每个词典对应有效的 BCP-47 标签", () => {
     expect(localeChoices.map(({ code }) => documentLanguage(code))).toEqual([
-      "en", "de", "es", "fr", "hi", "id", "ja", "pt-BR", "zh", "zh-TW", "uk", "vi", "tr", "pl", "ru", "it", "ko", "th", "fa",
+      "en", "de", "es", "fr", "hi", "id", "ja", "pt-BR", "zh-CN", "zh-TW", "uk", "vi", "tr", "pl", "ru", "it", "ko", "th", "fa",
     ]);
     for (const { code } of localeChoices) {
       expect(Intl.getCanonicalLocales(documentLanguage(code))).toEqual([documentLanguage(code)]);

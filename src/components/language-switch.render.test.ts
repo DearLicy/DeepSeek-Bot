@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
-// The real provider and live stream behind a parent that switches the page's language as App does: Settings, the
-// routines calendar, a bot's settings, the command palette and the Inbox draw again in the new language, though App's
-// redraws pass them by.
+// 用显式选词典的测试夹具核对原版界面重绘能力，产品界面只显示简体中文。
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -56,8 +54,8 @@ const answers: Record<string, unknown> = {
 const missing = () => Promise.resolve(new Response(JSON.stringify({ error: "not in this fixture" }), { status: 404 }));
 
 const { StoreProvider, useStore } = await import("@/state/store");
-const { effectiveLanguage, useLanguageChoice, usePageLanguage, setLanguageChoice } = await import("@/lib/language-preference");
-const { activeLocale, t } = await import("@/lib/i18n");
+const { useActiveLocale } = await import("@/lib/use-active-locale");
+const { activeLocale, setLocale, t } = await import("@/lib/i18n");
 const { SettingsModal, TriggersPage, BotSettingsDialog } = await import("./lazy-screens");
 await Promise.all([SettingsModal.preload(), TriggersPage.preload(), BotSettingsDialog.preload()]);
 const { CommandPalette, openCommandPalette } = await import("./CommandPalette");
@@ -70,7 +68,7 @@ const onBack = () => {}, onOpenRoom = () => {}, onOpenChange = () => {};
 function App() {
   const { state, dispatch: storeDispatch } = useStore();
   dispatch = storeDispatch;
-  usePageLanguage(effectiveLanguage(useLanguageChoice(), state.config?.language), true);
+  useActiveLocale();
   const bot = state.bots.find((candidate) => candidate.id === state.selectedId);
   if (surface === "settings") return createElement(SettingsModal);
   if (surface === "calendar") return createElement(TriggersPage, { onBack, onOpenRoom });
@@ -84,7 +82,7 @@ const task = () => new Promise((resolve) => setTimeout(resolve, 0));
 const settle = async () => { for (let i = 0; i < 60; i++) await task(); };
 /** Brazilian Portuguese has every English string, so each surface's text changes. */
 const speak = async (language: "en" | "pt-br") => {
-  setLanguageChoice(language);
+  setLocale(language);
   await vi.waitFor(() => expect(activeLocale()).toBe(language));
   await settle();
 };

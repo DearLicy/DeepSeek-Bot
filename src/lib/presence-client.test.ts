@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { setLanguageChoice } from "./language-preference";
 import { composerKey, duePing, dueTyping, openTarget, PRESENCE_MIN_INTERVAL_MS, presenceBody, shownLanguage } from "./presence-client";
 
 describe("presence client", () => {
@@ -10,10 +9,10 @@ describe("presence client", () => {
     expect(presenceBody("UTC", "en", "thread-1")).toEqual({ source: "desktop", timeZone: "UTC", language: "en", threadId: "thread-1" });
   });
 
-  it("names the pack the app shows: the device's pick, else the server's language", () => {
-    expect(shownLanguage("pt-BR")).toBe("pt-br");
-    setLanguageChoice("es");
-    expect(shownLanguage("pt-br")).toBe("es");
+  it("在线状态默认上报简体中文，测试夹具可以显式传入其他词典", () => {
+    expect(shownLanguage("pt-BR")).toBe("zh");
+    expect(shownLanguage(undefined)).toBe("zh");
+    expect(shownLanguage("pt-br", "es")).toBe("es");
   });
 
   it("pings once a minute at most, and at once the first time", () => {

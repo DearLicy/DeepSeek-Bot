@@ -83,10 +83,9 @@ function parse(raw) {
     ...(Object.keys(quickAsks).length ? { quickAsks } : {}) };
 }
 
-/** Main's own words in the language this desktop's record keeps, with that record as `prefs`. Electron knows the
- * system's language only once the app is ready. */
+/** 启动、菜单、托盘和对话框使用简体中文，保留旧偏好以便恢复。 */
 export function createDesktopText(app, prefs = createDesktopPrefs(jsonFile(path.join(app.getPath("userData"), "desktop-prefs.json")))) {
-  return Object.assign(nativeText.createNativeText({ saved: prefs.language(), system: () => (app.isReady() ? app.getLocale() : "") }), { prefs });
+  return Object.assign(nativeText.createNativeText({ saved: "zh", system: () => "zh-CN" }), { prefs });
 }
 
 export function relabelDesktop({ menu, trays, window, title, badge }) {

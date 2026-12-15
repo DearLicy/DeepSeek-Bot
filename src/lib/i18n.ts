@@ -1,5 +1,5 @@
 import { productName } from "@/lib/brand";
-import { en, loadLocalePack, localeChoices, localePacks, locales, type LocaleKey, type LocalePack } from "@/locales";
+import { appLanguage, en, loadLocalePack, localeChoices, localePacks, locales, zh, type LocaleKey, type LocalePack } from "@/locales";
 
 export function resolveLocale(tag: string | undefined, available: ReadonlySet<string>): string {
   if (!tag) return "en";
@@ -39,7 +39,7 @@ function show(resolved: string): string {
   activePack = locales[resolved] ?? en;
   active = resolved;
   if (changed) for (const listener of localeListeners) listener();
-  // Screen readers choose pronunciation from <html lang>, and index.html ships "en".
+  // 屏幕阅读器根据页面语言选择读音。
   const root = typeof document === "undefined" ? undefined : document?.documentElement;
   if (root) {
     root.lang = documentLanguage(resolved);
@@ -50,6 +50,7 @@ function show(resolved: string): string {
 
 export function documentLanguage(code: string): string {
   const pack = localePacks[code];
+  if (pack === appLanguage.code) return appLanguage.tag;
   const shown = (pack && localeChoices.find((choice) => localePacks[choice.code] === pack)?.code) || code;
   return shown
     .split("-")
@@ -86,8 +87,8 @@ export function intlLocale(system: string | undefined = globalThis.navigator?.la
   return canonical?.toLowerCase().split("-")[0] === tag ? canonical : tag;
 }
 
-let active = "en";
-let activePack: LocalePack = en;
+let active: string = appLanguage.code;
+let activePack: LocalePack = zh;
 let switches = 0;
 
 export function tFromServer(key: string | undefined, fallback: string, params?: Record<string, string | number>): string;

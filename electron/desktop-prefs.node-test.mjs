@@ -288,17 +288,17 @@ test("the app language picked on any page of the window is the one every page re
   assert.equal(broken.language("local"), null);
 });
 
-test("main's own words read this desktop's record from its userData folder, and follow the system's language until a pick", () => {
+test("系统语言和原有语言偏好不会改变桌面端简体中文", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "omb-desktop-text-"));
   try {
     const app = { getPath: name => (name === "userData" ? dir : "/elsewhere"), isReady: () => true, getLocale: () => "pt-BR" };
     const text = createDesktopText(app);
     assert.equal(text.prefs.language(), null);
-    assert.equal(text.language(), "pt-br", "the system's language");
+    assert.equal(text.language(), "zh");
     text.prefs.setLanguage("en");
     assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "desktop-prefs.json"), "utf8")).language, "en");
-    assert.equal(createDesktopText(app).language(), "en", "a pick made before this launch");
-    assert.equal(createDesktopText({ ...app, isReady: () => false }, createDesktopPrefs({ read: () => null, write: () => {} })).language(), "en", "no system language before the app is ready");
+    assert.equal(createDesktopText(app).language(), "zh");
+    assert.equal(createDesktopText({ ...app, isReady: () => false }, createDesktopPrefs({ read: () => null, write: () => {} })).language(), "zh");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

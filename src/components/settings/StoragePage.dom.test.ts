@@ -49,6 +49,7 @@ async function openSettings({ storage, sessionAnswer = ADMIN, config = CONFIG, s
   storage: unknown; sessionAnswer?: object; config?: object; section?: string; bots?: object[];
 }) {
   vi.resetModules();
+  (await import("@/lib/i18n")).setLocale("en");
   requests.length = 0;
   FixtureEventSource.opened = [];
   const answers: Record<string, unknown> = {

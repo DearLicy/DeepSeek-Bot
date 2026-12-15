@@ -46,6 +46,7 @@ describe("Mac local computer status", () => {
 
   it("hides the card after Not now until the app starts again", async () => {
     vi.resetModules();
+    (await import("@/lib/i18n")).setLocale("en");
     const isolated = await import("./MacLocalControl");
     fixture.localComputer = { available: false, message: "Accessibility required; grant access in System Settings" } as DesktopCapabilities["localComputer"];
     expect(renderToStaticMarkup(createElement(isolated.MacLocalControl))).toContain("Allow control of this computer");

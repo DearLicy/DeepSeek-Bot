@@ -1,6 +1,8 @@
 import en from "./en.json";
+import zh from "./zh.json";
 
-export { en };
+export { en, zh };
+export const appLanguage = { code: "zh", label: "简体中文", tag: "zh-CN" } as const;
 export type LocaleKey = keyof typeof en;
 export type LocalePack = Partial<Record<LocaleKey, string>>;
 
@@ -12,7 +14,6 @@ const packLoaders = {
   id: () => import("./id.json"),
   ja: () => import("./ja.json"),
   "pt-br": () => import("./pt-br.json"),
-  zh: () => import("./zh.json"),
   "zh-tw": () => import("./zh-tw.json"),
   uk: () => import("./uk.json"),
   vi: () => import("./vi.json"),
@@ -25,7 +26,7 @@ const packLoaders = {
   fa: () => import("./fa.json"),
 } satisfies Record<string, () => Promise<{ default: LocalePack }>>;
 
-export type PackName = "en" | keyof typeof packLoaders;
+export type PackName = "en" | "zh" | keyof typeof packLoaders;
 
 /** Every language tag the app answers to, and the pack it shows. */
 export const localePacks: Readonly<Record<string, PackName>> = {
@@ -54,12 +55,12 @@ export const localePacks: Readonly<Record<string, PackName>> = {
   fa: "fa",
 };
 
-/** The packs this page has loaded, under every tag that shows them: English, and each one loadLocalePack fetched. */
-export const locales: Record<string, LocalePack> = { en };
+/** 首屏直接使用简体中文。保留完整英文词典作为键名和缺词回退的依据。 */
+export const locales: Record<string, LocalePack> = { en, zh };
 
 export async function loadLocalePack(tag: string): Promise<LocalePack | undefined> {
   const name = localePacks[tag];
-  if (locales[tag] || !name || name === "en") return locales[tag];
+  if (locales[tag] || !name || name === "en" || name === "zh") return locales[tag];
   const pack: LocalePack = (await packLoaders[name]()).default;
   for (const [alias, shown] of Object.entries(localePacks)) if (shown === name) locales[alias] ??= pack;
   return pack;
@@ -74,7 +75,7 @@ export const localeChoices: ReadonlyArray<{ code: string; label: string }> = [
   { code: "id", label: "Bahasa Indonesia" },
   { code: "ja", label: "日本語" },
   { code: "pt-br", label: "Português (Brasil)" },
-  { code: "zh", label: "简体中文" },
+  appLanguage,
   { code: "zh-tw", label: "繁體中文（台灣）" },
   { code: "uk", label: "Українська" },
   { code: "vi", label: "Tiếng Việt" },
