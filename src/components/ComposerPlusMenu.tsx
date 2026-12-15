@@ -18,6 +18,7 @@ import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
 import { useStoreSelector } from "@/state/store-select";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useDeepSeekOcrMenuItem } from "./DeepSeekOcr";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
 import { liveLineHeldElsewhere } from "./LiveCallBar";
 import { useMenuMotion } from "./MenuMotion";
@@ -161,7 +162,7 @@ export function ComposerPlusMenu({ onAttach, goal, showAndTellBotId, approval, c
   const storedMode = useCallMode();
   const onCall = useOnCall();
   const media = useLiveMedia();
-  const turnsCanRun = !ready || capabilities.dictation.available;
+  const turnsCanRun = !ready || capabilities.dictation.available || listensHere(capabilities, config);
   const callMode = effectiveCallMode(storedMode, { turnsCanRun, canLive: true });
   const turnsHelp = !ready || listensHere(capabilities, config) ? null : callCapabilityHelp(capabilities, Boolean(speechBridge(config)?.speechStart), missingListenKey(capabilities, config));
   // As the call button, which hides while Live is the mode and its line is held on another device.
@@ -169,8 +170,10 @@ export function ComposerPlusMenu({ onAttach, goal, showAndTellBotId, approval, c
   const calling = callBotId !== undefined && (onCall === callBotId || isLiveCallRunning(media.phase) || lineHeldElsewhere);
   const simple = !useAdvancedMode();
   const showAndTell = useShowAndTell(showAndTellBotId);
+  const ocr = useDeepSeekOcrMenuItem();
   const items: SidebarMenuItem[] = [
     { key: "attach", label: t("composer.attachFiles"), icon: <Paperclip size={16} />, onSelect: onAttach },
+    ...(ocr ? [ocr] : []),
     ...(goal ? [{
       key: "goal",
       label: t(goal.solo ? "composer.goal.soloAria" : "composer.goal.aria"),

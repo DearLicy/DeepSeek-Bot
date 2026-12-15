@@ -23,6 +23,9 @@ export interface DefaultSelectionContext {
  * OpenCode's free backup comes in only once every other AI didn't answer. */
 const best = (instances: readonly SelectableInstance[], context: DefaultSelectionContext) => {
   const ranked = rankAis(instances);
+  const official = ranked.find(item => item.instanceId === "deepseekOfficial" && item.driverKind === "deepseekOfficial"
+    && readyToRun(item, context) && context.answered?.(item) !== false);
+  if (official) return official;
   const usable = (list: readonly SelectableInstance[]) => list.find((instance) => context.answered?.(instance) === true)
     ?? list.find((instance) => context.answered?.(instance) !== false);
   return usable(ranked.filter((instance) => !freeFallback(instance))) ?? usable(ranked) ?? ranked[0];

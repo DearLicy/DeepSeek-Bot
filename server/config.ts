@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { ImageGenerationConfig } from "../shared/image-generation.ts"; import type { PrivacyConfig } from "../shared/privacy.ts";
 import { videoGenConfigSchema, videoGenPatchSchema, type VideoGenerationConfig } from "./video-generation-config.ts";
+import { sameCompatibleEndpoint } from "../shared/compatible-endpoint.ts";
 import { imageGenConfigSchema, imageGenPatchSchema, imageGenWithEnv, keepKeysOutOfImageModels, type ImageGenCredentialPatch } from "./image-generation-config.ts";
 import { botAvatarUrlSchema } from "../shared/bot-avatar.ts";
 import { writeFileAtomic } from "./atomic.ts";
@@ -20,7 +21,7 @@ import { newBotDefaultsSchema, type NewBotDefaults } from "./new-bot-defaults.ts
 import { replaySettings } from "./replay-settings.ts";
 import { EFFORT_LEVELS, type EffortLevel } from "../shared/wire.ts";
 import { isModelVariant, type InstanceConfigMap, type McpServerSpec, type ModelSelection } from "./contracts.ts";
-import { API_KEY_FLEET, DEFAULT_FLEET, OPENAI_API_INSTANCE, OPENROUTER_API_INSTANCE, CLAUDE_API_INSTANCE, PRODUCT_FLEET_ADDITIONS, withChatGptPlanDefaults } from "./instance-fleets.ts";
+import { API_KEY_FLEET, DEEPSEEK_API_INSTANCE, DEFAULT_FLEET, OPENAI_API_INSTANCE, OPENROUTER_API_INSTANCE, CLAUDE_API_INSTANCE, PRODUCT_FLEET_ADDITIONS, withChatGptPlanDefaults } from "./instance-fleets.ts";
 export { CLAUDE_API_INSTANCE, OPENAI_API_INSTANCE, OPENROUTER_API_INSTANCE, XAI_API_INSTANCE } from "./instance-fleets.ts";
 import { DEFAULT_WINDOW_MINUTES, MAX_WINDOW_MINUTES } from "./cache-keepwarm.ts";
 import { PROVIDER_ICON_PRESETS, providerIconError } from "../shared/provider-icon.ts";
@@ -240,7 +241,9 @@ const defaultModelSelectionSchema = z.object({
   model: z.string().trim().min(1).max(500),
   effort: z.enum(EFFORT_LEVELS).optional(),
   variant: z.string().refine(isModelVariant, "invalid model variant").optional(),
-}).refine((selection) => selection.variant === undefined || selection.effort === undefined,
+  webSearch: z.boolean().optional(),
+}).refine(selection => !selection.webSearch || selection.instanceId === DEEPSEEK_API_INSTANCE, "联网搜索仅限官方渠道")
+  .refine((selection) => selection.variant === undefined || selection.effort === undefined,
   "choose either a model variant or an effort level");
 const automaticRecoverySchema = z.object({
   enabled: z.boolean(),
@@ -686,7 +689,9 @@ export function loadConfig(): AppConfig {
   if (process.env.OMB_OPENAI_API_KEY !== undefined) cfg.openai.key = process.env.OMB_OPENAI_API_KEY;
   cfg.openrouter = { ...cfg.openrouter };
   if (process.env.OMB_OPENROUTER_API_KEY !== undefined) cfg.openrouter.key = process.env.OMB_OPENROUTER_API_KEY;
-  cfg.openaiCompat = { ...cfg.openaiCompat };
+  const endpointOverride = process.env.OPENAI_COMPAT_URL;
+  cfg.openaiCompat = endpointOverride !== undefined && !sameCompatibleEndpoint(cfg.openaiCompat?.url, endpointOverride)
+    ? {} : { ...cfg.openaiCompat };
   if (process.env.OPENAI_COMPAT_API_KEY !== undefined) cfg.openaiCompat.key = process.env.OPENAI_COMPAT_API_KEY;
   if (process.env.OPENAI_COMPAT_URL !== undefined) cfg.openaiCompat.url = process.env.OPENAI_COMPAT_URL;
   if (process.env.OPENAI_COMPAT_MODEL !== undefined) cfg.openaiCompat.model = process.env.OPENAI_COMPAT_MODEL;
@@ -843,6 +848,9 @@ export function saveConfig(
   const checkedPatch = appConfigSchema.partial().extend({ threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional() }).parse(patch);
   const before = configSaveListeners.size ? structuredClone(disk) : disk;
   const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen);
+  const oldEndpoint = jsonObjectSchema.safeParse(disk.openaiCompat).data?.url;
+  const endpointChanged = checkedPatch.openaiCompat?.url !== undefined
+    && !sameCompatibleEndpoint(typeof oldEndpoint === "string" ? oldEndpoint : undefined, checkedPatch.openaiCompat.url);
   const storedProfiles = storedBrowserProfilesSchema.safeParse(disk.browserProfiles);
   if (storedProfiles.success) disk.browserProfiles = storedProfiles.data;
   for (const key of ["xai", "anthropic", "mistral", "minimax", "cerebras", "treg", "postiz", "groq", "greenference", "modelgo", "meta", "deepseek", "openai", "openrouter", "openaiCompat", "composio", "box", "opencodeGo", "tts", "decider", "imageGen", "videoGen", "live", "profile", "rooms", "mcp", "threads", "threadTitles", "context", "memory", "localVm", "vpsIdle", "features", "budgets", "billing", "decisions", "loopGuard", "onboarding", "browserEngine", "newBots", "safetyFloor", "privacy"] as const) {
@@ -850,6 +858,12 @@ export function saveConfig(
     if (!section) continue;
     const current = jsonObjectSchema.safeParse(disk[key]);
     const merged: JsonObject = current.success ? { ...current.data } : {};
+    if (key === "openaiCompat" && endpointChanged) {
+      delete merged.key;
+      delete merged.customHeaders;
+      delete merged.model;
+      delete merged.provider;
+    }
     if (key === "threads" && !current.success) merged.maxConcurrentPerBot = defaultBotThreads();
     Object.assign(merged, section, key === "browserEngine" && checkedPatch.browserEngine?.egress ? { egress: { ...jsonObjectSchema.safeParse(merged.egress).data, ...checkedPatch.browserEngine.egress } } : {}); // a partial egress patch keeps the stored allow-list
     for (const [sectionKey, sectionValue] of Object.entries(section as Record<string, unknown>)) {
@@ -938,6 +952,11 @@ export function saveConfig(
       && (!config.data.apiKeyEnv || config.data.apiKeyEnv === "OPENAI_COMPAT_API_KEY")
       && !(environment.success && Object.hasOwn(environment.data, "OPENAI_COMPAT_API_KEY"))) {
       const nextConfig = { ...config.data };
+      if (endpointChanged || (typeof nextConfig.url === "string" && !sameCompatibleEndpoint(nextConfig.url, checkedPatch.openaiCompat.url))) {
+        delete nextConfig.customHeaders;
+        delete nextConfig.model;
+        delete nextConfig.provider;
+      }
       delete nextConfig.url;
       (disk.instances as JsonObject).openaiCompat = { ...entry.data, config: nextConfig };
     }
@@ -1070,7 +1089,7 @@ function injectedEnvironment(cfg: AppConfig, instanceId: string, driver: string)
   if (driver === "groq" && cfg.groq?.key) environment.set("GROQ_API_KEY", cfg.groq.key);
   if (driver === "greenference" && cfg.greenference?.key) environment.set("GREENFERENCE_API_KEY", cfg.greenference.key); if (driver === "modelgo" && cfg.modelgo?.key) environment.set("MODELGO_API_KEY", cfg.modelgo.key);
   if (driver === "meta" && cfg.meta?.key) environment.set("META_API_KEY", cfg.meta.key);
-  if (driver === "deepseekAgent" && cfg.deepseek?.key) environment.set("DEEPSEEK_API_KEY", cfg.deepseek.key);
+  if ((driver === "deepseekAgent" || (driver === "deepseekOfficial" && instanceId === DEEPSEEK_API_INSTANCE)) && cfg.deepseek?.key) environment.set("DEEPSEEK_API_KEY", cfg.deepseek.key);
   if (driver === "grok" && cfg.xai?.key) environment.set("XAI_API_KEY", cfg.xai.key);
   if (driver === "claudeAgent") for (const [name, value] of Object.entries(anthropicKeyEnv(cfg.anthropic, instanceId === CLAUDE_API_INSTANCE))) environment.set(name, value);
   if (driver === "openai-compat" && instanceId === OPENAI_API_INSTANCE) {

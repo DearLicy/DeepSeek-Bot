@@ -5,7 +5,7 @@ import { signInReasonOf } from "../../shared/sign-in-outcome.ts";
 import { modelManifest } from "../model-manifest/manifest.ts";
 import { randomUUID } from "node:crypto";
 import { providerIconError } from "../../shared/provider-icon.ts";
-import { isGlmOrigin } from "../../shared/glm-provider.ts";
+import { compatibleModelText } from "../../shared/compatible-endpoint.ts";
 import {
   assertSeparateClaudeAccount,
   configuredAccountDirectory,
@@ -272,7 +272,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           const added = addEndpoint(instances, parsed.data);
           if ("error" in added) return json(res, 400, { error: added.error });
           await persistProviderInstance(added.instanceId, instances);
-          if (isGlmOrigin(parsed.data.url)) await registry.refreshModels(added.instanceId).catch(() => false);
+          if (!parsed.data.models?.length && !parsed.data.catalog) await registry?.refreshModels(added.instanceId).catch(() => false);
           return json(res, 201, { instanceId: added.instanceId, instances: await describeInstances() });
         } catch (error) {
           if (error instanceof CustomHeaderValidationError) return json(res, 400, { error: error.message });
@@ -668,11 +668,15 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           if (!isAddedEndpoint(instanceId, entry)) return json(res, 400, { ...userError("serverError.instance.modelsUnsupported") });
           const { managedModels: _previous, ...rest } = (entry.config ?? {}) as Record<string, unknown>;
           const models = [...new Set(body.models)];
+          const key = typeof rest.key === "string" ? rest.key : "";
+          if (models.some((id) => !compatibleModelText(id, key))) return json(res, 400, { error: "请检查模型标识，移除控制字符。" });
           const defaultModel = cfg.defaultModelSelection?.instanceId === instanceId ? cfg.defaultModelSelection.model : undefined;
           if (models.length && defaultModel && !models.includes(defaultModel)) {
             return json(res, 409, { ...userError("serverError.instance.defaultModelRemoved", { model: defaultModel }) });
           }
           entry.config = models.length ? { ...rest, managedModels: models } : rest;
+          if (models.length) detect = null;
+          else if (typeof rest.url === "string" && key) detect = { url: rest.url, key, catalog: rest.catalog };
         }
         if (body.displayName !== undefined) entry.displayName = body.displayName;
         if (body.configDir !== undefined) {

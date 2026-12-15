@@ -5,6 +5,7 @@ import { useStoreActions, useStoreSelector } from "@/state/store-select";
 import { t } from "@/lib/i18n";
 import { keySaved } from "@/lib/product-events";
 import { addedServers } from "@/lib/openai-compat-endpoints";
+import { compatibleEndpoint, compatibleModelText, sameCompatibleEndpoint } from "../../shared/compatible-endpoint";
 import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { KEY_FIELD } from "./keys/KeyRow";
@@ -32,10 +33,9 @@ const withinModelIdLimits = (ids: string[]) => ids.length <= MODEL_ID_LIMITS.cou
 const saveSettings = (instanceId: string, settings: { replyWaitMinutes?: number | null; models?: string[]; url?: string; apiKey?: string }): Promise<{ instances?: unknown; warning?: unknown }> =>
   api(`/api/instances/${encodeURIComponent(instanceId)}`, { method: "PATCH", body: JSON.stringify(settings) });
 
-/** The server keeps a saved key only for the origin (scheme, host and port) it was entered for
- * (server/openai-compat-endpoints.ts), so https to http counts as a change. */
+/** 网关可按路径区分租户，只有末尾的斜杠变化时无需重填。 */
 export function originChanged(saved: string | undefined, next: string): boolean {
-  try { return !saved || new URL(next.trim()).origin !== new URL(saved).origin; } catch { return false; }
+  return compatibleEndpoint(next) !== null && (!saved || !sameCompatibleEndpoint(saved, next));
 }
 
 function ReplyWaitSelect({ server, disabled, onPick }: { server: InstanceInfo; disabled: boolean; onPick: (minutes: number | null) => void }) {
@@ -100,7 +100,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
   /** The server serves a local model from a tunnel, VPN or reverse-proxy address. A technical choice, so Advanced only. */
   const [local, setLocal] = useState(false);
   const advanced = useAdvancedMode();
-  const [busy, setBusy] = useState<"add" | "other" | null>(null);
+  const [busy, setBusy] = useState<"add" | "other" | "preview" | null>(null);
   /** The last failure, and the server whose model-ID editor it belongs to (shown there instead of below the add form). */
   const [error, setError] = useState<{ text: string; at?: string } | null>(null);
   /** The server whose model IDs are open for editing, and the text being edited. */
@@ -111,7 +111,43 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
   const [editKey, setEditKey] = useState("");
   /** The server saved at an address whose model list could not be read: the open editor says so in one line. */
   const [unreadable, setUnreadable] = useState<string | null>(null);
-  const ready = Boolean(name.trim() && url.trim() && key.trim());
+  const [preview, setPreview] = useState<string[] | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const address = compatibleEndpoint(url);
+  const canCheck = Boolean(address && address.length <= 512 && key.trim() && !/^https?:\/\//i.test(key.trim()));
+  const ready = Boolean(name.trim() && canCheck && withinModelIdLimits(modelIds(models)));
+
+  const changeAddress = (next: string) => {
+    if (!sameCompatibleEndpoint(url, next)) setKey("");
+    setUrl(next);
+    setPreview(null);
+    setAuthenticated(false);
+    setError(null);
+  };
+
+  const previewModels = async () => {
+    if (busy || !canCheck) return;
+    setBusy("preview");
+    setError(null);
+    setPreview(null);
+    setAuthenticated(false);
+    try {
+      const result = await api("/api/keys/test", {
+        method: "POST", body: JSON.stringify({ provider: "openaiCompat", url: address, key: key.trim() }),
+      });
+      if (result.ok && result.check === "authentication") setAuthenticated(true);
+      else if (result.ok && Array.isArray(result.models)) {
+        const safe = result.models.filter((id: unknown) => compatibleModelText(id, key.trim())).slice(0, 5);
+        setPreview(safe);
+      } else {
+        setError({ text: result.reason === "rejected" ? "密钥未通过验证，请检查厂商与权限。" : "无法读取模型目录，请检查地址，或手动填写模型标识。" });
+      }
+    } catch {
+      setError({ text: "连接失败，请检查地址与密钥，或手动填写模型标识。" });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = (kind: "add" | "other", request: () => Promise<{ instances?: unknown; warning?: unknown }>, onDone?: (warned: boolean) => void, at?: string) => {
     if (busy) return;
@@ -124,7 +160,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
         else await refreshInstances({ reportErrors: true });
         onDone?.(Boolean(warning));
       })
-      .catch((e: Error) => setError({ text: e.message || t("apiInstances.failed"), at }))
+      .catch(() => setError({ text: t("apiInstances.failed"), at }))
       .finally(() => setBusy(null));
   };
 
@@ -137,7 +173,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
       (added) => { keySaved("custom_endpoint", "settings", "unverified"); return added; },
       (cause: unknown) => { keySaved("custom_endpoint", "settings", "error"); throw cause; },
     ),
-    () => { setName(""); setUrl(""); setKey(""); setModels(""); setLocal(false); },
+    () => { setName(""); setUrl(""); setKey(""); setModels(""); setLocal(false); setPreview(null); setAuthenticated(false); },
   );
 
   return (
@@ -156,6 +192,10 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] leading-5 text-ink">{server.displayName}</div>
               {server.url && <div className="truncate text-[12px] leading-4 text-ink-secondary">{server.url}</div>}
+              <div className="truncate text-[12px] leading-4 text-ink-secondary">
+                {server.managedModels?.length ? `已手动指定 ${server.managedModels.length} 个模型`
+                  : server.models?.options?.length ? `已获取 ${server.models.options.length} 个模型` : "暂无模型，可刷新或手动填写"}
+              </div>
             </div>
             <ReplyWaitSelect
               server={server}
@@ -205,7 +245,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
             <div className="mt-1.5 flex flex-col gap-1.5">
               <label className={EDIT_LABEL}>
                 {t("apiInstances.url")}
-                <input type="url" value={editUrl} onChange={(e) => setEditUrl(e.target.value)} placeholder="https://api.example.com/v1"
+                <input type="url" value={editUrl} onChange={(e) => { if (!sameCompatibleEndpoint(editUrl, e.target.value)) setEditKey(""); setEditUrl(e.target.value); }} placeholder="https://api.example.com/v1"
                   aria-label={t("apiInstances.urlFor", { name: server.displayName })} spellCheck={false} disabled={busy !== null} className={INPUT} />
               </label>
               <label className={EDIT_LABEL}>
@@ -213,7 +253,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
                 <input type="password" value={editKey} onChange={(e) => setEditKey(e.target.value)} placeholder={t("apiInstances.keepKey")}
                   aria-label={t("apiInstances.keyFor", { name: server.displayName })} autoComplete="off" disabled={busy !== null} className={INPUT} />
               </label>
-              {needsKey && <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.newHostKey")}</p>}
+              {needsKey && <p className="text-[12px] leading-4 text-ink-secondary">地址或路径已变更，请重新输入对应密钥。</p>}
               <input value={editText} onChange={(e) => setEditText(e.target.value)} placeholder={t("apiInstances.models")}
                 aria-label={t("apiInstances.modelsFor", { name: server.displayName })} spellCheck={false} disabled={busy !== null} className={INPUT} />
               <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.editModelsHint")}</p>
@@ -221,6 +261,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
                 <button
                   type="button"
                   onClick={() => {
+                    if (needsKey || !compatibleEndpoint(newUrl)) return;
                     const ids = modelIds(editText);
                     if (!withinModelIdLimits(ids)) {
                       setError({ text: t("apiInstances.modelsLimit", MODEL_ID_LIMITS), at: server.instanceId });
@@ -234,7 +275,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
                       else setEditing(null);
                     }, server.instanceId);
                   }}
-                  disabled={busy !== null || needsKey}
+                  disabled={busy !== null || needsKey || !compatibleEndpoint(newUrl)}
                   className="ui-button"
                 >
                   {t("common.save")}
@@ -252,7 +293,7 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
       <div className="mt-2 flex flex-col gap-1.5">
         <button
           type="button"
-          onClick={() => { setName(GEMINI_PRESET.name); setUrl(GEMINI_PRESET.url); }}
+          onClick={() => { setName(GEMINI_PRESET.name); changeAddress(GEMINI_PRESET.url); }}
           disabled={busy !== null}
           className="ui-button self-end"
         >
@@ -261,13 +302,26 @@ function AddedServers({ servers }: { servers: ReturnType<typeof addedServers> })
         {url.trim() === GEMINI_PRESET.url && <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.geminiKeyHint")}</p>}
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("apiInstances.name")} aria-label={t("apiInstances.name")}
           spellCheck={false} disabled={busy !== null} className={INPUT} />
-        <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.example.com/v1" aria-label={t("apiInstances.url")}
+        <input type="url" value={url} onChange={(e) => changeAddress(e.target.value)} placeholder="https://api.example.com/v1" aria-label={t("apiInstances.url")}
           spellCheck={false} disabled={busy !== null} className={INPUT} />
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("apiInstances.key")} aria-label={t("apiInstances.key")}
+        <input type="password" value={key} onChange={(e) => { setKey(e.target.value); setPreview(null); setAuthenticated(false); setError(null); }} placeholder={t("apiInstances.key")} aria-label={t("apiInstances.key")}
           autoComplete="off" disabled={busy !== null} className={INPUT} />
+        {url.trim() && !address && <p role="alert" className="text-[12px] leading-4 text-danger">请输入完整地址，去掉用户名、密码、查询参数和片段。</p>}
+        <button type="button" className="ui-button self-end" onClick={previewModels} disabled={busy !== null || !canCheck}>
+          {busy === "preview" ? "正在拉取模型…" : "测试连接并拉取模型"}
+        </button>
+        {authenticated && <p role="status" className="text-[12px] leading-4 text-ink-secondary">密钥验证通过，保存后将拉取模型目录。</p>}
+        {preview && <div role="status" className="text-[12px] leading-4 text-ink-secondary">
+          {preview.length ? "模型预览，最多显示五个。点击可手动指定，留空将自动同步完整目录。" : "目录为空，可手动填写模型标识。"}
+          <div className="mt-1 flex flex-wrap gap-1">
+            {preview.map((id) => <button type="button" key={id} disabled={busy !== null} className="ui-button max-w-full truncate"
+              onClick={() => setModels([...new Set([...modelIds(models), id])].join(", "))}>{id}</button>)}
+          </div>
+        </div>}
         <input value={models} onChange={(e) => setModels(e.target.value)} placeholder={t("apiInstances.models")} aria-label={t("apiInstances.models")}
           spellCheck={false} disabled={busy !== null} className={INPUT} />
         <p className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.modelsHint")}</p>
+        {!withinModelIdLimits(modelIds(models)) && <p role="alert" className="text-[12px] leading-4 text-danger">{t("apiInstances.modelsLimit", MODEL_ID_LIMITS)}</p>}
         {advanced && <label className="flex items-start gap-2 text-[13px]">
           <input className="mt-1 accent-accent" type="checkbox" checked={local} onChange={(e) => setLocal(e.target.checked)} disabled={busy !== null} />
           <span className="text-ink">

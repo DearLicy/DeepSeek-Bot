@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { compatibleEndpoint, compatibleModelRows, compatibleModelText } from "../shared/compatible-endpoint.ts";
+import { readDeepSeekJson } from "../shared/deepseek/json.ts";
 import type { InstanceConfig, InstanceConfigMap } from "./contracts.ts";
 import { customHeadersPatchSchema, decodeCustomHeaders, stripSensitiveCustomHeaders, summarizeCustomHeaders } from "./drivers/openai-compat-headers.ts";
 import { isOllamaServer, OLLAMA_PLACEHOLDER_KEY, probeOllama } from "./drivers/ollama.ts";
@@ -9,13 +11,7 @@ export { summarizeCustomHeaders };
 export const ADDED_ENDPOINT_PREFIX = "openai-compat-";
 
 /** Origin and path only. The driver appends /models and /chat/completions, and fetch refuses URLs with credentials. */
-export function endpointBaseUrl(raw: string): string | null {
-  let url: URL;
-  try { url = new URL(raw.trim()); } catch { return null; }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  if (url.username || url.password || url.search || url.hash) return null;
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
-}
+export const endpointBaseUrl = compatibleEndpoint;
 
 /** What the instance list shows: never userinfo, query or fragment, even from a hand-edited config.json. */
 export function endpointDisplayUrl(config: unknown): string | undefined {
@@ -58,6 +54,9 @@ export function addEndpoint(instances: InstanceConfigMap, body: AddEndpoint): { 
   if (/^https?:\/\//i.test(body.key)) return { error: "That API key looks like a URL. Paste the secret key itself, not a web address." };
   const instanceId = `${ADDED_ENDPOINT_PREFIX}${randomUUID()}`;
   const models = [...new Set(body.models ?? [])];
+  if (/[\p{Cc}]/u.test(body.key) || models.some((id) => !compatibleModelText(id, body.key))) {
+    return { error: "请检查密钥和模型标识，移除控制字符。" };
+  }
   const customHeaders = body.customHeaders !== undefined ? decodeCustomHeaders(body.customHeaders) : undefined;
   instances[instanceId] = {
     driver: "openai-compat", displayName: body.displayName, access: "api",
@@ -66,9 +65,7 @@ export function addEndpoint(instances: InstanceConfigMap, body: AddEndpoint): { 
   return { instanceId };
 }
 
-/** A new base URL and, optionally, a new key for an added server, in place: its id, models and bots stay. A saved key is
- * only sent on to the origin (scheme, host and port) it was entered for, so a move to another origin, or from https to
- * http, needs the key again. Ollama's placeholder key is no secret and moves with it. */
+/** 同一个网关可按路径区分租户，换地址时也要更换凭据。只有明确标记为 Ollama 的占位符可复用。 */
 export function changeEndpointAddress(
   instances: InstanceConfigMap, instanceId: string, change: { url?: string; apiKey?: string },
 ): { addressChanged: boolean } | { error: string; status: 400 | 409 } {
@@ -80,8 +77,12 @@ export function changeEndpointAddress(
   if (change.apiKey !== undefined && /^https?:\/\//i.test(change.apiKey)) {
     return { status: 400, error: "That API key looks like a URL. Paste the secret key itself, not a web address." };
   }
-  const originChanged = !saved || new URL(url).origin !== new URL(saved).origin;
-  if (change.apiKey === undefined && config.key !== OLLAMA_PLACEHOLDER_KEY && originChanged) {
+  if (change.apiKey !== undefined && (!change.apiKey.trim() || /[\p{Cc}]/u.test(change.apiKey))) {
+    return { status: 400, error: "请检查密钥，移除控制字符。" };
+  }
+  const addressChanged = url !== saved;
+  const placeholder = config.catalog === "ollama" && config.key === OLLAMA_PLACEHOLDER_KEY;
+  if (change.apiKey === undefined && !placeholder && addressChanged) {
     return { status: 400, error: "Enter the API key again: a saved key is only sent to the server it was entered for." };
   }
   if (config.catalog && url !== saved) {
@@ -90,7 +91,7 @@ export function changeEndpointAddress(
     if (duplicate) return { status: 409, error: duplicate };
   }
   const { customHeaders: priorHeaders, ...restConfig } = config;
-  const nextHeaders = originChanged && priorHeaders !== undefined ? stripSensitiveCustomHeaders(priorHeaders) : priorHeaders;
+  const nextHeaders = addressChanged && priorHeaders !== undefined ? stripSensitiveCustomHeaders(priorHeaders) : priorHeaders;
   entry.config = { ...restConfig, url, ...(change.apiKey !== undefined ? { key: change.apiKey } : {}), ...(nextHeaders !== undefined ? { customHeaders: nextHeaders } : {}) };
   return { addressChanged: url !== saved };
 }
@@ -99,12 +100,17 @@ export function changeEndpointAddress(
 export async function endpointModelsReadable(config: { url: string; key: string; catalog?: unknown }, timeoutMs = 8_000): Promise<boolean> {
   if (isOllamaServer(config)) return ["ready", "no-models"].includes((await probeOllama(config.url, { key: config.key, timeoutMs })).state);
   try {
-    const response = await fetch(`${config.url}/models`, {
-      headers: { authorization: `Bearer ${config.key}` }, redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+    const url = compatibleEndpoint(config.url);
+    if (!url) return false;
+    const signal = AbortSignal.timeout(timeoutMs);
+    const response = await fetch(`${url}/models`, {
+      headers: { authorization: `Bearer ${config.key}` }, redirect: "error", credentials: "omit", cache: "no-store", signal,
     });
-    if (!response.ok) return false;
-    const body = await response.json() as { data?: unknown } | unknown[];
-    return Array.isArray(body) || Array.isArray((body as { data?: unknown }).data);
+    if (!response.ok || response.redirected) {
+      void response.body?.cancel().catch(() => {});
+      return false;
+    }
+    return compatibleModelRows(await readDeepSeekJson(response, 8 * 1024 * 1024, signal), config.key) !== null;
   } catch {
     return false;
   }
@@ -132,7 +138,8 @@ export function withEndpointUrls(described: unknown, configs: InstanceConfigMap)
     }
     const url = endpointDisplayUrl(entry.config);
     const managedModels = (entry.config as { managedModels?: unknown } | undefined)?.managedModels;
-    const placeholderKey = (entry.config as { key?: unknown } | undefined)?.key === OLLAMA_PLACEHOLDER_KEY;
+    const saved = entry.config as { key?: unknown; catalog?: unknown } | undefined;
+    const placeholderKey = saved?.catalog === "ollama" && saved.key === OLLAMA_PLACEHOLDER_KEY;
     return { ...instance, ...compat, ...(url ? { url } : {}), ...(Array.isArray(managedModels) ? { managedModels } : {}), ...(placeholderKey ? { placeholderKey } : {}) };
   });
 }

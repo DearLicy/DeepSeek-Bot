@@ -1,3 +1,4 @@
+import { compatibleEndpoint, compatibleModelText, sameCompatibleEndpoint } from "../../shared/compatible-endpoint.ts";
 import { liveSavePatch } from "../live-config.ts";
 import { DISPLAY_NAME_MAX } from "../host/person-names.ts";
 import { ABOUT_ME_MAX, normalizeAboutMe } from "../people-about.ts";
@@ -268,6 +269,30 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       }
       if (changingVoiceProvider && patch.tts?.model === undefined) patch.tts = { ...patch.tts, model: "" };
       if (providerConfigBusy.get()) return json(res, 409, { error: "provider settings are already being updated" });
+      if (patch.openaiCompat) {
+        const request = patch.openaiCompat;
+        if (request.key && (request.key.length > 4096 || /^https?:\/\//i.test(request.key) || /[\p{Cc}]/u.test(request.key))) {
+          return json(res, 400, { error: "请填写有效的厂商密钥。" });
+        }
+        if (request.model && !compatibleModelText(request.model, request.key ?? cfg.openaiCompat?.key ?? "")) {
+          return json(res, 400, { error: "请检查模型标识，移除控制字符。" });
+        }
+        if (request.url !== undefined) {
+          const address = request.url.trim() ? compatibleEndpoint(request.url) : "";
+          if (address === null || address.length > 2048) return json(res, 400, { error: "请填写不包含用户名、密码、查询参数和片段的厂商地址。" });
+          request.url = address;
+          if (!sameCompatibleEndpoint(cfg.openaiCompat?.url, address)) {
+            if (cfg.openaiCompat?.key && request.key === undefined) {
+              return json(res, 400, { error: "切换厂商地址或路径前，请重新输入该地址的密钥。" });
+            }
+            if (process.env.OMB_DESKTOP_PARENT === "1" && cfg.openaiCompat?.key && (pairedDevice || url.searchParams.get("secretStorage") !== "external")) {
+              return json(res, 400, { error: "请在桌面端同时更新厂商地址与密钥。" });
+            }
+            request.model ??= "";
+            request.provider ??= "";
+          }
+        }
+      }
       if (patch.vps !== undefined || patch.vpsServers !== undefined) {
         providerConfigBusy.set(true);
         const overHost = await vpsHostLimitProblem(cfg, patch).finally(() => providerConfigBusy.set(false));

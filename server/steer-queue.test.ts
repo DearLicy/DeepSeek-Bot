@@ -23,6 +23,7 @@ import {
   queueSteeredMessage,
   restoreHeldSteeredQueue,
   restoreSteeredMessages,
+  withQueuedSelection,
   settleHeldSteeredQueue,
   _queuedCount,
   type SteerStore,
@@ -72,6 +73,33 @@ function fakeStore(bots: BotRecord[]): SteerStore & { messages: Message[] } {
 }
 
 describe("steer-queue module", () => {
+  it("恢复后按提交时的思考和搜索选项逐条执行，切换账户、渠道或模型不会转发旧消息", () => {
+    const bot = fakeBot("bot-account", "thread-account", true);
+    const store = fakeStore([bot]);
+    const chosen = { instanceId: "deepseekOfficial", model: "deepseek-flash", effort: "high" as const };
+    const options = { ...chosen, webSearch: true, other: "只留在调用方" };
+    const run = vi.fn();
+    queueSteeredMessage(bot.id, bot.threadId, "联网", { selection: options, selectionRevision: "first" });
+    options.webSearch = false;
+    queueSteeredMessage(bot.id, bot.threadId, "关闭搜索", { selection: options, selectionRevision: "first" });
+    queueSteeredMessage(bot.id, bot.threadId, "更换账户", { selection: options, selectionRevision: "second" });
+    restoreSteeredMessages();
+    bot.busy = false;
+    bot.modelSelection = { ...chosen, effort: "none" };
+    for (let i = 0; i < 3; i++) drainSteeredMessages(store, run);
+    expect(run.mock.calls.map(call => call[2])).toEqual(["联网", "关闭搜索", "更换账户"]);
+    const first = run.mock.calls[0][6];
+    expect(first.selection).toEqual({ ...chosen, webSearch: true });
+    expect(run.mock.calls[1][6].selection).toEqual(chosen);
+    expect(run.mock.calls[2][6].selectionRevision).toBe("second");
+    expect(withQueuedSelection(bot, first.selection, first.selectionRevision, "first").modelSelection).toEqual(first.selection);
+    expect(bot.modelSelection.effort).toBe("none");
+    expect(() => withQueuedSelection(bot, first.selection, "first", "second")).toThrow("确认后重新发送");
+    expect(() => withQueuedSelection(bot, { ...chosen, instanceId: "other" })).toThrow("确认后重新发送");
+    expect(() => withQueuedSelection(bot, { ...chosen, model: "other" })).toThrow("确认后重新发送");
+    expect(withQueuedSelection(bot)).toBe(bot);
+  });
+
   it("keeps readable citation prompts byte-for-byte through queue, hold, and drain", () => {
     const bot = fakeBot("bot-citation-queue", "thread-citation-queue", true);
     const store = fakeStore([bot]);

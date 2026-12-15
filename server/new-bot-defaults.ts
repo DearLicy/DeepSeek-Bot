@@ -17,7 +17,9 @@ export const botDefaultModelSchema = z.object({
   model: z.string().trim().min(1).max(500),
   effort: z.enum(EFFORT_LEVELS).optional(),
   variant: z.string().refine(isModelVariant, "invalid model variant").optional(),
-}).strict().refine(value => value.effort === undefined || value.variant === undefined,
+  webSearch: z.boolean().optional(),
+}).strict().refine(value => !value.webSearch || value.instanceId === "deepseekOfficial",
+  "仅 DeepSeek 官方聊天支持联网搜索").refine(value => value.effort === undefined || value.variant === undefined,
   "choose either a model variant or an effort level");
 
 /** Saved defaults may still carry fields no bot has any more; they read as if absent. */

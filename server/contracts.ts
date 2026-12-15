@@ -152,6 +152,9 @@ export interface SendTurnInput {
   confinedWhy?: string;
   /** Images for this user turn only; kept out of replay transcripts. */
   images?: TurnImageInput[];
+  /** 仅官方聊天驱动可以接收经过附件仓库核验的文件和本轮搜索、思考选择。 */
+  documents?: Array<{ path: string; name: string; mime: string; bytes: number }>;
+  deepseek?: { thinking?: boolean; search?: boolean; readUrls?: boolean };
   /** Video clips for this user turn only, sent as they are; set only for a driver with `capabilities.nativeVideoBytes`. */
   videos?: TurnVideoInput[];
   model?: string;

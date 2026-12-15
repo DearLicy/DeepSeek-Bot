@@ -13,7 +13,8 @@ import { fleetAvailable, fleetRequest, fleetSocketPath } from "../fleet-client.t
 import { noteKeyAccepted, noteKeyRejected } from "../key-rejections.ts";
 import { loadPlanUsage, planAccountsFromInstances, type PlanUsageReport } from "../plan-usage.ts";
 import { tregProviderApi } from "../included-services.ts";
-import { checkProviderKey, isPhoneProviderUrl, PROVIDER_KEY_KINDS, providerBaseUrl, type ProviderKeyKind } from "../provider-key-check.ts";
+import { sameCompatibleEndpoint } from "../../shared/compatible-endpoint.ts";
+import { checkDeepSeekKey, checkProviderKey, isPhoneProviderUrl, PROVIDER_KEY_KINDS, providerBaseUrl, type ProviderKeyKind } from "../provider-key-check.ts";
 import { checkTregKey } from "../research.ts";
 import type { Store } from "../store.ts";
 import { readThreadEvents } from "../thread-events.ts";
@@ -157,6 +158,15 @@ export function createStatusRoutes(deps: StatusRouteDeps): RouteHandler {
       // where the computer sends it.
       const pairedDevice = fromPairedDevice(req, auth);
       if (pairedDevice && typeof body?.key !== "string") return json(res, 400, { error: "Paste a key to test." });
+      if (provider === "deepseek") {
+        if (body?.url !== undefined || (body?.key !== undefined && typeof body.key !== "string")) {
+          return json(res, 400, { error: "请仅填写 DeepSeek 官方密钥。" });
+        }
+        const key = (typeof body?.key === "string" ? body.key : cfg.deepseek?.key)?.trim();
+        if (!key || key.length > 512) return json(res, 400, { error: "请填写有效的 DeepSeek 官方密钥。" });
+        res.setHeader("cache-control", "no-store");
+        return json(res, 200, await checkDeepSeekKey(key));
+      }
       if (provider === "treg") {
         if (body?.key !== undefined && typeof body.key !== "string") return json(res, 400, { error: "key must be a string" });
         const key = typeof body?.key === "string" ? body.key.trim() : cfg.treg?.key?.trim() || "";
@@ -177,6 +187,13 @@ export function createStatusRoutes(deps: StatusRouteDeps): RouteHandler {
       if (!key) return json(res, 400, { error: "No key to test. Paste one or save one first." });
       if (key.length > 512) return json(res, 400, { error: "That does not look like an API key." });
       const asked = typeof body?.url === "string" ? body.url.trim() : "";
+      // 自定义服务器的已存密钥只用于保存时的完整地址。切换厂商需另填密钥。
+      if (kind === "openaiCompat" && body?.url !== undefined && (!asked || (pairedDevice && !isPhoneProviderUrl(asked)))) {
+        return json(res, 400, { error: "请填写有效的厂商地址，配对设备仅支持 HTTPS。" });
+      }
+      if (kind === "openaiCompat" && asked && body?.key === undefined && !sameCompatibleEndpoint(cfg.openaiCompat?.url, asked)) {
+        return json(res, 400, { error: "测试新地址前，请重新填写该厂商的密钥。" });
+      }
       const url = asked && (!pairedDevice || (kind === "openaiCompat" && isPhoneProviderUrl(asked))) ? asked : (saved && "url" in saved ? saved.url : undefined);
       res.setHeader("cache-control", "no-store");
       const verdict = await checkProviderKey({ provider: kind, key, url });

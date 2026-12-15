@@ -153,12 +153,18 @@ interface AiChoice {
   snapshot?: { freeFallback?: boolean };
 }
 
-/** The one way the welcome recommends to connect an AI, in the new-bot default's own order (shared/ai-ranking.ts: a Claude
- * account first, then a ChatGPT plan), and every other way. */
+export const DEEPSEEK_OFFICIAL = "deepseekOfficial";
+
+/** 聊天渠道独立于工作引擎。首屏只推荐官方渠道或用户接入的兼容厂商。 */
+export function chatChannel(instance: { driverKind: string; instanceId?: string }): boolean {
+  return (instance.driverKind === DEEPSEEK_OFFICIAL && (!instance.instanceId || instance.instanceId === DEEPSEEK_OFFICIAL))
+    || instance.driverKind === "openai-compat";
+}
+
 export function aiChoices<Instance extends AiChoice>(instances: readonly Instance[]): { recommended?: Instance; others: Instance[] } {
-  const plan = (instance: Instance) => !instance.readOnly && instance.access !== "api" && instance.access !== "custom";
-  const recommended = rankAis(instances.filter(plan))[0] ?? instances.find((instance) => !instance.readOnly);
-  return { recommended, others: instances.filter((instance) => instance !== recommended) };
+  const channels = instances.filter((instance) => !instance.readOnly && chatChannel(instance));
+  const recommended = channels.find((instance) => instance.driverKind === DEEPSEEK_OFFICIAL) ?? channels[0];
+  return { recommended, others: channels.filter((instance) => instance !== recommended) };
 }
 
 export type FirstAiKind = "claude" | "chatgpt" | "opencode";

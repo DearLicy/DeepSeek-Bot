@@ -1,5 +1,6 @@
 import type { ModelRequestCardData } from "../shared/model-request.ts";
 import type { ModelSelection } from "../shared/wire.ts";
+import { sameModelSelection as sameSelection } from "../shared/thread-model.ts";
 import { harnessCapabilityLines, type DriverCapabilities } from "./harness-capabilities.ts";
 import { newId } from "./contracts.ts";
 import { UNDO_STALE, type DirectApply, type DirectApplyCheck } from "./direct-apply.ts";
@@ -73,9 +74,6 @@ export type UndoModelRequestResult =
   | { claimed: true; state: "already_undone" }
   | { claimed: true; state: "invalid"; error: string; status: number; stale?: true }
   | { claimed: true; state: "undone"; targetBotId: string };
-
-const sameSelection = (a: ModelSelection, b: ModelSelection) =>
-  a.instanceId === b.instanceId && a.model === b.model && a.effort === b.effort && a.variant === b.variant;
 
 function reasonText(value: unknown): string {
   if (typeof value !== "string") throw new ModelRequestError("reason is required");

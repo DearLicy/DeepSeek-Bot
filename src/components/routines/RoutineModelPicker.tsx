@@ -6,10 +6,10 @@ import { BotEditorStore, type AppState, type Bot, type ModelSelection } from "@/
 import { StoreSourceContext, type StoreSource } from "@/state/store-context";
 import { StoreRefContext } from "@/state/store-ref-context";
 import { useStoreSource } from "@/state/store-select";
+import { sameModelSelection } from "../../../shared/thread-model";
 
 export function sameRoutineModel(a: ModelSelection | null | undefined, b: ModelSelection | null | undefined): boolean {
-  if (!a || !b) return !a && !b;
-  return a.instanceId === b.instanceId && a.model === b.model && a.effort === b.effort && a.variant === b.variant;
+  return sameModelSelection(a ?? undefined, b ?? undefined);
 }
 
 export function RoutineModelPicker({ bot, value, onChange }: {

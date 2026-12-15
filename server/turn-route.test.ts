@@ -244,3 +244,16 @@ describe("routeDirectTurn", () => {
     });
   });
 });
+
+it("DeepSeek 简短请求也锁定模型和思考档位，关闭思考不会自动调为低档", () => {
+  const instance = {
+    models: { default: "deepseek-flash", options: [{ id: "deepseek-flash", label: "Flash" }, { id: "deepseek-v4-pro", label: "Pro" }] },
+    adapter: { capabilities: { effortLevels: ["none", "low", "high", "max"] as const } },
+  };
+  for (const model of ["deepseek-flash", "deepseek-v4-pro"]) {
+    for (const effort of ["none", "max"] as const) {
+      const bot = { replyStyle: "conversational" as const, modelSelection: { instanceId: "deepseekOfficial", model, effort, webSearch: true } };
+      expect(routeDirectTurn(bot, {}, [], { text: "你好", images: [] }, instance, false)).toMatchObject({ tier: null, model, effort });
+    }
+  }
+});

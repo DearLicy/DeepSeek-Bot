@@ -82,7 +82,7 @@ function attachmentTagCandidates(text: string): TagCandidate[] {
   return candidates;
 }
 
-function ownedAttachment<Mime extends string>(
+export function ownedAttachment<Mime extends string>(
   path: string,
   attachmentsDir: string,
   nameFormat: RegExp,

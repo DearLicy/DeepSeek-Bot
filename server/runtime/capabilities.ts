@@ -30,6 +30,7 @@ const ENGINES: Readonly<Record<string, EngineRow>> = {
   opencodeGo: { resume: true },
   qwenAgent: { resume: true },
   hermesAgent: { resume: true },
+  deepseekOfficial: CHAT_ROW,
   deepseekAgent: { resume: true },
   clineAgent: { resume: true },
   copilotAgent: { resume: true },

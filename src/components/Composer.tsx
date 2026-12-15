@@ -50,6 +50,8 @@ import { picturesForSend, takeAllPointed, usePickPictureIntake } from "@/lib/bro
 import { openPageFor } from "@/lib/open-page";
 import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
 import { ComposerAdvancedTools } from "./ComposerAdvancedTools";
+import { DeepSeekOcr } from "./DeepSeekOcr";
+import { DeepSeekChatControls } from "./DeepSeekChatControls";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { useOnCall } from "@/lib/call";
 import { isLiveCallRunning, useLiveMedia } from "@/lib/live-call-media";
@@ -162,7 +164,8 @@ export function Composer({
   const steerInstanceId = group
     ? members?.find((member) => member.id === groupBusyBotId)?.modelSelection.instanceId
     : bot?.modelSelection.instanceId;
-  const steerCapabilities = state.instances.find((i) => i.instanceId === steerInstanceId)?.capabilities;
+  const selectedInstance = state.instances.find((i) => i.instanceId === steerInstanceId);
+  const steerCapabilities = selectedInstance?.capabilities;
   const canSteer = steerCapabilities?.queueing === true;
   const composerTask = profile?.tasks?.find((task) => task.threadId === threadId);
   // Visible branch only: an approval left on an abandoned branch must not block the composer.
@@ -719,6 +722,10 @@ export function Composer({
   };
   const goal = !group?.dm ? { on: effectiveChannelMode === "goal", onToggle: toggleGoal, solo: !group } : undefined;
   const showAndTellBotId = bot && !group && !isPlaceId(bot.id) ? bot.id : undefined;
+  const deepSeekControls = !group && !locked && !placed && !blocking && bot && (
+    <DeepSeekChatControls bot={bot} instance={selectedInstance} phone={singleRow}
+      onPick={(selection) => dispatch({ type: "setModel", botId: bot.id, threadId, updateBotDefault: false, selection })} />
+  );
 
   return (
     <div className={cn("pointer-events-none relative px-4", simpleDock ? "pb-4" : "pb-3")}>
@@ -772,6 +779,7 @@ export function Composer({
           }}
           onEdit={locked ? undefined : editQueued}
         /><FollowConversationSide bot={bot} group={group} />
+        {singleRow && deepSeekControls}
         <div className="relative">
           {/* Plain canvas from the composer's middle down, so the transcript wraps the corners of its top half. The
               phone row starts it at the top in both modes: its + stands apart from the pill. */}
@@ -780,6 +788,16 @@ export function Composer({
             data-composer-backdrop
             className={cn("pointer-events-none absolute -left-4 -right-4 bg-app", singleRow ? "top-0" : "top-1/2", simpleDock ? "-bottom-4" : "-bottom-3")}
           />
+        <DeepSeekOcr
+          draftId={draftId}
+          enabled={!locked && !blocking && !placed && !group && bot?.modelSelection?.instanceId === "deepseekOfficial"}
+          onText={(value) => {
+            const next = appendPastedText(text, value);
+            editText(next);
+            setCaret(next.length);
+            inputRef.current?.focus();
+          }}
+        >
         <div ref={shellRef} data-tour="composer" data-look="composer" data-multiline={multiline ? "" : undefined} className={cn("@container/composer relative z-[1]", singleRow ? "flex items-end gap-2" : simpleDock ? cn(SIMPLE_COMPOSER, multiline ? "rounded-[18px]" : "rounded-[22px]") : cn("rounded-[18px] px-2 pb-2 pt-2.5", ELEVATED_COMPOSER))}>
         {singleRow && !locked && (
           <div className="flex shrink-0 items-center">
@@ -809,6 +827,7 @@ export function Composer({
           {!locked && simpleDock && (
             <div className="flex items-center gap-1 shrink-0">
               <ComposerPlusMenu onAttach={() => fileInput.current?.click()} goal={goal} showAndTellBotId={showAndTellBotId} />
+              {deepSeekControls}
               {/* Simple mode shows a mode's chip only while it is on, so a choice made in the + menu or the bot panel stays in view. */}
               {goal?.on && <GoalToggle {...goal} />}
               {approvalChoice && profile && bot && approvalModeFor(bot) !== approvalModeFor(profile) && <ApprovalChip choice={approvalChoice} />}
@@ -934,6 +953,7 @@ export function Composer({
               callBotId={callShown && bot && !group && !placed ? bot.id : undefined}
               onPin={pinPlace} />
           )}
+          {stacked && deepSeekControls}
           <div data-composer-actions style={composerOrderStyle(composerLayout.order)} className={cn("flex items-center", simpleDock ? "gap-2" : "gap-1", stacked && "ms-auto")}>
           {(simpleDock ? stoppable : busy && mayStop) && !locked && (
           <button
@@ -980,6 +1000,7 @@ export function Composer({
         </div>
         </div>
         </div>
+        </DeepSeekOcr>
         </div>
       </div>
       <div className="pointer-events-auto">{approvalDialogs}</div>{threadCommandDialog}{scheduleOpen && group && createPortal(<Suspense fallback={null}><RoomMessageSchedule group={group} members={members ?? []} bots={bots} description={typedScheduleText ?? ""} mentions={picks.ids(typedScheduleText ?? "")} onClose={() => setScheduleOpen(false)} onSaved={() => { editText(""); picks.clear(); setScheduleOpen(false); }} /></Suspense>, document.body)}

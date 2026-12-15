@@ -61,6 +61,8 @@ export interface ModelSelection {
   effort?: EffortLevel;
   /** Explicit model-specific variant. Omitted leaves the native session alone. */
   variant?: string;
+  /** 仅限 DeepSeek 官方聊天。缺省时不启用联网搜索。 */
+  webSearch?: boolean;
 }
 
 /** Which cloud computer backs computer: "cloud"; absent means Boat. */

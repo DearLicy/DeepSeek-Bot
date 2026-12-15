@@ -317,20 +317,6 @@ describe("API onboarding", () => {
       processEnvironment: { OMB_SETUP_TEST_CUSTOM_KEY: "process-custom-key", OPENAI_COMPAT_API_KEY: "process-default-key" },
       expected: "instance-custom-key",
     },
-    {
-      label: "standard instance environment fallback",
-      environment: { OPENAI_COMPAT_API_KEY: "instance-default-key" },
-      processEnvironment: { OMB_SETUP_TEST_CUSTOM_KEY: "process-custom-key" },
-      expected: "instance-default-key",
-    },
-    {
-      label: "custom process environment fallback",
-      processEnvironment: { OMB_SETUP_TEST_CUSTOM_KEY: "process-custom-key" }, expected: "process-custom-key",
-    },
-    {
-      label: "standard process environment fallback",
-      processEnvironment: { OPENAI_COMPAT_API_KEY: "process-default-key" }, expected: "process-default-key",
-    },
   ])("uses the driver's $label precedence for existing API setup", async ({ configKey, environment, processEnvironment, expected }) => {
     for (const [name, value] of Object.entries(processEnvironment)) vi.stubEnv(name, value);
     const original = {
@@ -345,6 +331,21 @@ describe("API onboarding", () => {
     expect(deps.verify).toHaveBeenCalledWith("https://api.example.test/v1", expected, "fixture-default");
     expect(ui.io.secret).not.toHaveBeenCalled();
     expect(loadConfig().instances?.existing).toEqual({ ...original, config: { ...original.config, model: "fixture-default" } });
+    ui.assertConsumed();
+  });
+
+  it("指定了自己的变量时，不借用宿主或默认渠道密钥", async () => {
+    vi.stubEnv("OMB_SETUP_TEST_CUSTOM_KEY", "host-key");
+    vi.stubEnv("OPENAI_COMPAT_API_KEY", "workspace-key");
+    const original = { driver: "openai-compat", environment: { OPENAI_COMPAT_API_KEY: "instance-default" },
+      config: { url: "https://api.example.test/v1", apiKeyEnv: "OMB_SETUP_TEST_CUSTOM_KEY" } };
+    persist({ instances: { existing: original } });
+    const deps = dependencies();
+    const ui = prompts({ choices: [6, 0], secrets: ["fixture-new-key"], confirms: [true, true] });
+    expect(await runSetup(options, ui.io, deps)).toBe(true);
+    expect(deps.models).toHaveBeenCalledWith(original.config.url, "fixture-new-key");
+    expect(deps.verify).toHaveBeenCalledExactlyOnceWith(original.config.url, "fixture-new-key", "fixture-default");
+    expect(loadConfig().instances?.existing).toEqual(original);
     ui.assertConsumed();
   });
 

@@ -17,6 +17,7 @@ import { dirname } from "node:path";
 import { AI_TEST_REASONS, aiSignInKey, rankAis, type AiTestReason, type AiTestState } from "../shared/ai-ranking.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import type { ModelSelection, ProviderSnapshot } from "./contracts.ts";
+import { sameModelSelection as exactly } from "../shared/thread-model.ts";
 import { readyToRun, signedOut, type DefaultSelectionContext, type SelectableInstance } from "./default-model-selection.ts";
 import { checkEngine, type CheckableEngine, type EngineCheck } from "./engine-check.ts";
 import type { Store } from "./store.ts";
@@ -78,7 +79,6 @@ type Follower = { botId: string; selection: ModelSelection };
 type Saved = { results: Record<string, Result>; follower?: Follower };
 
 const same = (a: ModelSelection, b: ModelSelection) => a.instanceId === b.instanceId && a.model === b.model;
-const exactly = (a: ModelSelection, b: ModelSelection) => same(a, b) && a.effort === b.effort && a.variant === b.variant;
 const empty = (selection: ModelSelection | undefined) => !selection?.instanceId && !selection?.model;
 const hasModel = (instance: SelectableInstance) =>
   Boolean(instance.models.default.trim() || instance.models.options.some((option) => option.id.trim()));

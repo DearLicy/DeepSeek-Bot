@@ -3,7 +3,10 @@ import { isIP } from "node:net";
 // Transcript-replay driver for OpenRouter, Groq, Together, llama.cpp, and
 // other endpoints that speak the OpenAI chat-completions contract.
 import { titleCaseModelId, type ModelCatalog, type ProviderDriver } from "../contracts.ts";
-import { onWorkspaceServer, operatorEnvKey } from "../credential-env.ts";
+import { onWorkspaceServer } from "../credential-env.ts";
+import { compatibleCredential } from "../compatible-credential.ts";
+import { compatibleEndpoint, compatibleModelRows, compatibleModelText, DEFAULT_COMPATIBLE_ENDPOINT } from "../../shared/compatible-endpoint.ts";
+import { readDeepSeekJson } from "../../shared/deepseek/json.ts";
 import { isLoopback } from "../provider-key-check.ts";
 import { isGlmOrigin } from "../../shared/glm-provider.ts";
 import { lmStudioV1Catalog } from "./local-inject.ts";
@@ -182,12 +185,19 @@ function loopbackLmStudioV1Url(baseUrl: string): string | null {
   }
 }
 
+function requiredEndpoint(raw: string): string {
+  const url = compatibleEndpoint(raw);
+  if (!url) throw new Error("请填写有效的模型服务地址，去掉用户名、密码、查询参数和片段。");
+  return url;
+}
+
 function decodeConfig(raw: unknown): OpenAICompatConfig {
   const config = (raw ?? {}) as Record<string, unknown>;
   const reasoningEfforts = decodeReasoningEfforts(config.reasoningEfforts);
   const localConcurrency = positiveTokens(config.localConcurrency);
   if (config.tools !== undefined && typeof config.tools !== "boolean") throw new Error("tools must be a boolean");
-  if (config.managedModels !== undefined && (!Array.isArray(config.managedModels) || !config.managedModels.length || config.managedModels.some(model => typeof model !== "string" || !model.trim()))) throw new Error("Invalid managed models.");
+  if (config.managedModels !== undefined && (!Array.isArray(config.managedModels) || !config.managedModels.length || config.managedModels.some(model => !compatibleModelText(model, typeof config.key === "string" ? config.key : "")))) throw new Error("Invalid managed models.");
+  if (config.url !== undefined && typeof config.url !== "string") throw new Error("模型服务地址格式无效。");
   const ownKey = typeof config.apiKeyEnv === "string" && OWN_KEY_ENVS.has(config.apiKeyEnv);
   if (config.catalog !== undefined && !CATALOGS.includes(config.catalog as never)) throw new Error("catalog must be \"openai\", \"lmstudio\" or \"ollama\"");
   if (config.replyWaitMinutes !== undefined && !isReplyWait(config.replyWaitMinutes)) throw new Error(`replyWaitMinutes must be a whole number from 1 to ${MAX_REPLY_WAIT_MINUTES}`);
@@ -196,14 +206,13 @@ function decodeConfig(raw: unknown): OpenAICompatConfig {
   const inherits = !ownKey && onWorkspaceServer(config.url, envUrl);
   return {
     ...(config.tools !== undefined ? { tools: config.tools as boolean } : {}),
-    ...(config.managedModels ? { managedModels: config.managedModels as string[] } : {}),
+    ...(config.managedModels ? { managedModels: [...new Set((config.managedModels as string[]).map((model) => model.trim()))] } : {}),
     ...(reasoningEfforts ? { reasoningEfforts } : {}),
     ...(isReplyWait(config.replyWaitMinutes) ? { replyWaitMinutes: config.replyWaitMinutes } : {}),
     ...(config.local === true ? { local: true } : {}),
     ...(localConcurrency !== undefined ? { localConcurrency } : {}),
     ...(config.customHeaders !== undefined ? { customHeaders: decodeCustomHeaders(config.customHeaders) } : {}),
-    url: (typeof config.url === "string" && config.url ? config.url : envUrl || "https://openrouter.ai/api/v1")
-      .replace(/\/+$/, ""),
+    url: requiredEndpoint(typeof config.url === "string" && config.url.trim() ? config.url : envUrl || DEFAULT_COMPATIBLE_ENDPOINT),
     apiKeyEnv: typeof config.apiKeyEnv === "string" && config.apiKeyEnv
       ? config.apiKeyEnv
       : DEFAULT_KEY_ENV,
@@ -236,16 +245,9 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
   defaultConfig: () => decodeConfig({}),
 
   async create(input) {
-    const { config } = input;
-    // An instance naming its own key variable reads only that one: the workspace key must not reach its host.
+    const config = { ...input.config, url: requiredEndpoint(input.config.url) };
     const ownKeyVariable = config.apiKeyEnv !== DEFAULT_KEY_ENV;
-    const savedKey =
-      config.key ??
-      input.environment[config.apiKeyEnv] ??
-      (ownKeyVariable ? undefined : input.environment[DEFAULT_KEY_ENV]) ??
-      operatorEnvKey(config.apiKeyEnv) ??
-      (ownKeyVariable ? undefined : operatorEnvKey(DEFAULT_KEY_ENV)) ??
-      "";
+    const savedKey = compatibleCredential(config, input.environment, input.instanceId);
     // A server someone gave a fixed model list to is not asked what else it might be, unless it is on Ollama's own port.
     const ollamaCandidate = config.catalog === "ollama" || (config.catalog === undefined && (onOllamaPort(config.url) || (onThisNetwork(config.url) && !config.managedModels)));
     // Another server on this network is only asked for Ollama's model list once it has answered Ollama's version route.
@@ -256,7 +258,7 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       ? "No API key — open Settings → AI → Providers."
       : `no API key — set ${config.apiKeyEnv} or add it to the instance config`;
     const glm = isGlmOrigin(config.url);
-    const seeded = config.catalog === "openai" ? OPENAI_MODELS : isOllamaServer(config) || glm ? NO_MODELS : DEFAULT_MODELS;
+    const seeded = config.catalog === "openai" ? OPENAI_MODELS : isOpenRouterOrigin(config.url) ? DEFAULT_MODELS : NO_MODELS;
     let catalog: ModelCatalog = config.managedModels
       ? { default: config.managedModels[0], options: config.managedModels.map(id => ({ id, label: id })) }
       : config.model
@@ -273,6 +275,7 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
 
     const facts = new Map<string, OllamaModel>();
     let textOnly = new Set<string>();
+    let withoutTools = new Set<string>();
     const reasoningMetadata = new Map<string, ReasoningChoices>();
     const reasoningFor = (model: string) => reasoningChoices({
       model, catalog, metadata: reasoningMetadata, configured: config.reasoningEfforts,
@@ -315,6 +318,18 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       return config.catalog === "openai" ? { reasoning_effort: variant } : openRouter ? { reasoning: { effort: variant } } : {};
     };
 
+    const readCatalog = async (url: string) => {
+      const signal = AbortSignal.timeout(8_000);
+      const response = await fetch(url, {
+        headers: { authorization: `Bearer ${apiKey}` },
+        redirect: "error", credentials: "omit", cache: "no-store", signal,
+      });
+      if (!response.ok || response.redirected) {
+        void response.body?.cancel().catch(() => {});
+        return null;
+      }
+      return readDeepSeekJson(response, 8 * 1024 * 1024, signal);
+    };
     const fetchModels = async () => {
       if (!apiKey) return;
       if (ollamaCandidate && await listOllama()) return;
@@ -324,25 +339,18 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
         const nativeUrl = config.catalog === "lmstudio" ? loopbackLmStudioV1Url(config.url) : null;
         if (nativeUrl) {
           try {
-            const native = await fetch(nativeUrl, {
-              headers: { authorization: `Bearer ${apiKey}` },
-              signal: AbortSignal.timeout(8_000),
-            });
-            if (native.ok) {
-              let parsed: ReturnType<typeof lmStudioV1Catalog> = null;
-              try {
-                parsed = lmStudioV1Catalog(await native.json());
-              } catch {
-                parsed = null;
-              }
+            const native = await readCatalog(nativeUrl);
+            if (native) {
+              const parsed = lmStudioV1Catalog(native);
               if (parsed?.ids.length) {
-                const options: ModelCatalog["options"] = parsed.ids.map((id) => {
+                const options: ModelCatalog["options"] = parsed.ids.filter((id) => compatibleModelText(id, apiKey)).map((id) => {
                   const contextWindow = positiveTokens(parsed.windows.get(id));
                   return { id, label: id, custom: true, ...(contextWindow ? { contextWindow } : {}) };
                 });
                 if (config.model && !options.some((model) => model.id === config.model)) {
                   options.unshift({ id: config.model, label: config.model, custom: true });
                 }
+                if (!options.length) return;
                 catalog = {
                   default: config.model ?? options[0]!.id,
                   options,
@@ -354,14 +362,9 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
             // Native LM Studio catalog unavailable; try OpenAI-compatible /models below.
           }
         }
-        const response = await fetch(`${config.url}/models`, {
-          headers: { authorization: `Bearer ${apiKey}` },
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!response.ok) return;
-        type Row = OpenRouterModelRow & Record<string, unknown> & { name?: unknown; created?: unknown; owned_by?: unknown };
-        const json = await response.json() as { data?: Row[] } | Row[];
-        let rows = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : [];
+        const rowsFromServer = compatibleModelRows(await readCatalog(`${config.url}/models`), apiKey);
+        if (!rowsFromServer?.length) return;
+        let rows: (OpenRouterModelRow & Record<string, unknown> & { id: string; name?: string })[] = rowsFromServer;
         rememberReasoning(reasoningMetadata, rows, (id) => gemini ? geminiChatModelId(id) : id);
         // OpenAI lists its catalog unordered and mixed with non-chat models.
         if (config.catalog === "openai") {
@@ -387,7 +390,16 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
           });
         }
         if (!options.length) return;
-        if (openRouter) textOnly = new Set(textOnlyModels(rows));
+        textOnly = new Set(textOnlyModels(rows));
+        withoutTools = new Set();
+        for (const row of rows) {
+          const id = gemini ? geminiChatModelId(row.id) : row.id;
+          if (!id) continue;
+          const capabilities = row.capabilities as { tools?: unknown; vision?: unknown } | undefined;
+          if ((Array.isArray(row.input_modalities) && !row.input_modalities.includes("image")) || capabilities?.vision === false) textOnly.add(id);
+          if ((Array.isArray(row.supported_parameters) && !row.supported_parameters.includes("tools")) ||
+              row.tools === false || capabilities?.tools === false) withoutTools.add(id);
+        }
         // llama.cpp serves its configured slot size, which can be below the model's training window; never autoload.
         const servingWindows = new Map<string, number>();
         for (const selected of rows.filter((row) => row.owned_by === "llamacpp" && typeof row.id === "string")) {
@@ -435,7 +447,8 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
 
     // The first list says which models can call tools, and is what the engine list shows right after adding Ollama.
     if (loading && isOllamaServer(config)) await Promise.race([loading, new Promise((done) => { setTimeout(done, OLLAMA_FIRST_LIST_MS).unref(); })]);
-    let firstGlmList: Promise<unknown> | null = glm && loading ? loading.finally(() => { firstGlmList = null; }) : null;
+    // 新增服务时注册表会立即请求刷新，复用正在读取的目录。
+    let firstList: Promise<unknown> | null = loading ? loading.finally(() => { firstList = null; }) : null;
 
     const runtime = createOpenAIChatRuntime({
       input,
@@ -447,16 +460,18 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       computerUse: true,
       nudgeAnnouncedAction: true,
       models: () => reasoningCatalog(catalog, reasoningFor),
-      prepareTurn: (turn, signal) => loading && (turn.variant || isOllamaServer(config)) ? waitForCatalog(loading, signal) : undefined,
+      prepareTurn: (turn, signal) => firstList && (turn.variant || isOllamaServer(config) || input.instanceId.startsWith("openai-compat-")) ? waitForCatalog(firstList, signal) : undefined,
       selectedReasoning: (model, variant) => Boolean(variant && fact(model)?.thinking?.choices.includes(variant)),
-      refreshModels: async () => { if (firstGlmList) {
-          await firstGlmList;
-          if (catalog !== seeded) return;
+      refreshModels: async () => {
+        if (firstList) {
+          await firstList;
+          if (!glm || catalog !== seeded) return;
         }
-        await fetchModels(); },
+        await fetchModels();
+      },
       imageInput: (model) => fact(model)?.vision ?? !textOnly.has(model),
       ...(gemini ? { videoBytes: GEMINI_VIDEO_BYTES } : {}),
-      toolUse: (model) => fact(model)?.tools ?? true,
+      toolUse: (model) => fact(model)?.tools ?? !withoutTools.has(model),
       ...(ollamaCandidate ? {
         serverUnavailable: async () => {
           if (!isOllamaServer(config)) return null;

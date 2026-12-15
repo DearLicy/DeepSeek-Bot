@@ -298,7 +298,7 @@ describe("OpenAICompatDriver", () => {
   });
 
   it.each([
-    ["its own URL", { url: "https://third-party.example.test/v1" }, ["WORKSPACE"]],
+    ["its own URL", { url: "https://third-party.example.test/v1" }, ["WORKSPACE", "OPERATOR"]],
     ["its own key variable", { url: "https://third-party.example.test/v1", apiKeyEnv: "THIRD_PARTY_KEY" }, ["WORKSPACE", "OPERATOR"]],
   ])("sends the workspace key nowhere near an instance with %s", async (_label, config, absent) => {
     process.env.OPENAI_COMPAT_API_KEY = "sk-or-OPERATOR";
@@ -1508,7 +1508,7 @@ describe("opt-in custom OpenAI-compatible request headers", () => {
       await offInst.adapter.sendTurn({ threadId: "t-off", botId: "b1", text: "hi" });
       await recOff.until((e) => e.type === "turn.completed");
       expect(seenRequests[0]!.headers["x-maus-thread-id"]).toBeUndefined();
-      expect(seenRequests[0]!.redirect).toBeUndefined();
+      expect(seenRequests[0]!.redirect).toBe("manual");
       recOff.stop();
       await offInst.dispose();
 
@@ -1544,7 +1544,7 @@ describe("opt-in custom OpenAI-compatible request headers", () => {
       expect(chatReqs[0]!.headers["x-maus-bot-id"]).toBe("bot-one");
       expect(chatReqs[0]!.headers["x-provider-id"]).toBe("gw-on");
       expect(chatReqs[0]!.headers["x-gateway-token"]).toBe("gw-secret-token-xyz");
-      expect(chatReqs[0]!.redirect).toBe("error");
+      expect(chatReqs[0]!.redirect).toBe("manual");
       expect(chatReqs[1]!.headers["x-maus-thread-id"]).toBe("thread-beta");
       // chatAttempt === 4 was truncated, so retried once on attempt 5 for thread-alpha: same turnId!
       expect(chatReqs[2]!.headers["x-maus-thread-id"]).toBe("thread-alpha");
@@ -1581,7 +1581,7 @@ describe("opt-in custom OpenAI-compatible request headers", () => {
       const nonStreamReq = seenRequests.at(-1)!;
       expect(nonStreamReq.headers["x-gateway-client"]).toBe("maus");
       expect(nonStreamReq.headers["x-maus-thread-id"]).toBeUndefined();
-      expect(nonStreamReq.redirect).toBe("error");
+      expect(nonStreamReq.redirect).toBe("manual");
       await optInst.dispose();
       recOn.stop();
       await onInst.dispose();

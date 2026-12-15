@@ -2,11 +2,16 @@
 // instanceConfigs (config.ts) copies every entry before it changes one.
 import type { InstanceConfig, InstanceConfigMap } from "./contracts.ts";
 
+export const DEEPSEEK_API_INSTANCE = "deepseekOfficial";
 export const OPENAI_API_INSTANCE = "openai";
 export const OPENROUTER_API_INSTANCE = "openrouter";
 export const XAI_API_INSTANCE = "xaiApi";
 export const CLAUDE_API_INSTANCE = "claudeApi";
 export const API_KEY_FLEET: InstanceConfigMap = {
+  [DEEPSEEK_API_INSTANCE]: {
+    driver: "deepseekOfficial", displayName: "DeepSeek 官方", access: "api", icon: { kind: "preset", preset: "deepseek" },
+    config: {},
+  },
   [OPENAI_API_INSTANCE]: {
     driver: "openai-compat", displayName: "OpenAI", access: "api", icon: { kind: "preset", preset: "openai" },
     config: { url: "https://api.openai.com/v1", apiKeyEnv: "OMB_OPENAI_API_KEY", catalog: "openai" },

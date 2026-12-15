@@ -4,10 +4,11 @@
 // app and the phones read one effective model either way.
 import type { ModelSelection } from "./wire.ts";
 
-/** The same engine, model, effort and variant. */
+/** 关闭搜索的旧会话没有 webSearch 字段，与显式关闭等价。 */
 export function sameModelSelection(a: ModelSelection | undefined, b: ModelSelection | undefined): boolean {
   if (!a || !b) return a === b;
-  return a.instanceId === b.instanceId && a.model === b.model && a.effort === b.effort && a.variant === b.variant;
+  return a.instanceId === b.instanceId && a.model === b.model && a.effort === b.effort && a.variant === b.variant
+    && (a.webSearch === true) === (b.webSearch === true);
 }
 
 /** A bot's threads that run on a model of their own, different from the

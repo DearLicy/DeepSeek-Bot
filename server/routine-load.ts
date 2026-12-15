@@ -111,11 +111,13 @@ function withoutUndefined<T extends object>(record: T, keys: ReadonlyArray<keyof
 /** Null when its schedule cannot load: the caller keeps it on disk, unscheduled. */
 export function loadModelSelection(value: unknown): ModelSelection | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const { instanceId, model, effort, variant } = value as Record<keyof ModelSelection, unknown>;
+  const { instanceId, model, effort, variant, webSearch } = value as Record<keyof ModelSelection, unknown>;
   if (typeof instanceId !== "string" || !instanceId.trim() || typeof model !== "string" || !model.trim()) return undefined;
   if (effort !== undefined && (!isEffortLevel(effort) || variant !== undefined)) return undefined;
   if (variant !== undefined && !isModelVariant(variant)) return undefined;
-  return { instanceId: instanceId.trim(), model: model.trim(), ...(effort === undefined ? {} : { effort }), ...(variant === undefined ? {} : { variant }) };
+  if (webSearch !== undefined && typeof webSearch !== "boolean") return undefined;
+  return { instanceId: instanceId.trim(), model: model.trim(), ...(effort === undefined ? {} : { effort }), ...(variant === undefined ? {} : { variant }),
+    ...(instanceId.trim() === "deepseekOfficial" && webSearch ? { webSearch: true } : {}) };
 }
 
 export function loadRoutine(routine: Routine, now: number): Routine | null {

@@ -12,6 +12,7 @@ import { OpenCodeDriver } from "./acp/opencode-go.ts";
 import { QwenAgentDriver } from "./acp/qwen.ts";
 import { CustomAcpDriver } from "./acp/custom.ts";
 import { HermesAgentDriver } from "./acp/hermes.ts";
+import { DeepSeekOfficialDriver } from "./deepseek-official.ts";
 import { DeepSeekAgentDriver } from "./acp/deepseek.ts";
 import { ClineAgentDriver } from "./acp/cline.ts";
 import { CopilotAgentDriver } from "./acp/copilot.ts";
@@ -66,5 +67,6 @@ export const BUILT_IN_DRIVERS: readonly AnyProviderDriver[] = [
   ModelgoDriver,
   MetaDriver,
   MuseCodeDriver,
+  DeepSeekOfficialDriver,
   DeepSeekAgentDriver,
 ];

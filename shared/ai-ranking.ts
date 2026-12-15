@@ -19,6 +19,7 @@ export const AI_TEST_REASONS = [
 export type AiTestReason = (typeof AI_TEST_REASONS)[number];
 
 const TIERS: Readonly<Record<string, number>> = {
+  deepseekOfficial: -1,
   claudeAgent: 0,
   codex: 1,
   geminiAgent: 2,

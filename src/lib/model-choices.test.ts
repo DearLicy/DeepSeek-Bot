@@ -112,3 +112,19 @@ describe("offeredEffortLevels", () => {
     expect(offeredEffortLevels(undefined, "gpt-5")).toEqual([]);
   });
 });
+
+describe("DeepSeek 官方模型切换", () => {
+  const official: InstanceInfo = {
+    instanceId: "deepseekOfficial", driverKind: "deepseekOfficial", displayName: "DeepSeek 官方",
+    snapshot: { state: "available" }, capabilities: { effortLevels: ["none", "low", "high", "max"] },
+    models: { default: "deepseek-flash", options: [{ id: "deepseek-v4-pro", label: "Pro" }] },
+  };
+  const selected: ModelSelection = { instanceId: official.instanceId, model: "deepseek-flash", effort: "max", webSearch: true };
+  it("同一官方渠道保留搜索和兼容的档位", () => {
+    expect(modelSelectionForPick(selected, official, "deepseek-v4-pro")).toEqual({ ...selected, model: "deepseek-v4-pro" });
+  });
+  it("第三方渠道同名模型没有原官方模型的搜索或思考设置", () => {
+    const custom = { ...official, driverKind: "openai-compat", instanceId: "自建" };
+    expect(modelSelectionForPick(selected, custom, selected.model)).toEqual({ instanceId: "自建", model: selected.model });
+  });
+});

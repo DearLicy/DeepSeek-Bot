@@ -29,3 +29,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: 核对中文分片、搜索引用、文件、模型和余额的协议夹具
         run: pnpm exec vitest run shared/deepseek/ server/routes/deepseek-balance.test.ts src/components/DeepSeekBalance.dom.test.ts
+      - name: 验证原版驱动、队列、模型、思考与会话恢复
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec vitest run server/drivers/deepseek-official.test.ts server/deepseek-turn.test.ts \
+            server/harness/bus.test.ts server/{steer-queue,turn-route,default-model-selection,new-bot-defaults,model-requests,tested-ai,thread-model}.test.ts shared/thread-model.test.ts \
+            src/components/{DeepSeekChatControls.dom,TurnPresence}.test.ts src/components/onboarding/{WelcomeFlow,ConnectAi}.test.ts \
+            src/lib/{model-choices,team-bulk-settings,onboarding,stream-pacer}.test.ts src/state/{live-reply,live-reply-pacing.dom,turn-status}.test.ts
+      - name: 在隔离进程验证语音与单密钥设置
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec vitest run server/tts/{deepseek,deepseek-compression,tts}.test.ts server/routes/tts.test.ts \
+            src/lib/{call-mode,fish-speech,speech}.test.ts src/components/{VoiceSettings,GroupCallView.header,CallView.journeys}.test.ts
+          pnpm exec vitest run scripts/testing/key-readback.e2e.test.ts -t '新用户只填写官方密钥|speaks and hears through DeepSeek'
+      - name: 检查自定义渠道的发现和凭据边界
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec vitest run server/{provider-key-check,phone-standalone-keys,cli-setup}.test.ts \
+            server/drivers/{openai-compat,openai-compat-isolation}.test.ts server/routes/openai-compat-endpoints.test.ts src/components/OpenAiCompatServers.test.ts

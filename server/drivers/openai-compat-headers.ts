@@ -304,12 +304,15 @@ export function scrubErrorSecrets(error: unknown, secrets: readonly string[]): u
   if (typeof error === "string") return maskCustomSecrets(error, secrets);
   if (!(error instanceof Error)) return error;
   const masked = maskCustomSecrets(error.message, secrets);
-  if (masked === error.message) return error;
+  const stack = error.stack && maskCustomSecrets(error.stack, secrets);
   try {
-    error.message = masked;
+    if (masked !== error.message) error.message = masked;
+    if (stack !== error.stack) error.stack = stack;
+    // 传输层的原始异常可能嵌有请求头，禁止再挂回已脱敏的错误。
+    if (error.cause !== undefined) delete error.cause;
     return error;
   } catch {
-    return new Error(masked, { cause: error });
+    return new Error(masked);
   }
 }
 

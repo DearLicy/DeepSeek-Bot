@@ -200,7 +200,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
   const watchServer = (everyMs: number, stop: (reason: Error) => void) => {
     let misses = 0;
     const timer = setInterval(() => {
-      fetch(`${options.apiUrl}/models`, { headers: { authorization: `Bearer ${options.apiKey}` }, signal: AbortSignal.timeout(everyMs) })
+      fetch(`${options.apiUrl}/models`, { redirect: "error", cache: "no-store", credentials: "omit", headers: { authorization: `Bearer ${options.apiKey}` }, signal: AbortSignal.timeout(everyMs) })
         .then((response) => { misses = 0; void response.body?.cancel(); })
         .catch(() => {
           if (++misses === LIVENESS_MISSES) stop(new RuntimeNoticeError(`The model server at ${new URL(options.apiUrl).host} stopped answering, so the reply was stopped.`, "chat.notice.modelServerStoppedAnswering", { host: new URL(options.apiUrl).host }));
@@ -253,12 +253,20 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
       const customHeaders = options.customHeaders ? resolveCustomHeaders(options.customHeaders, headerContext ?? { threadId, providerInstanceId: input.instanceId }) : undefined;
       const response = await send(`${options.apiUrl}/${route === "responses" ? "responses" : "chat/completions"}`, {
         method: "POST",
-        ...((Object.keys(customHeaders ?? {}).length || messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url"))) ? { redirect: "error" as const } : {}),
+        redirect: "manual", credentials: "omit", cache: "no-store",
         headers: { ...customHeaders, authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" },
         body: payload,
         signal: activeSignal,
       });
-      const failure = (status: number, body: string): Error => {
+      // 不让网关的 307/308 重放正文，也不将重定向当作断线再尝试一次。
+      if (response.redirected || (response.status >= 300 && response.status < 400)) {
+        void response.body?.cancel().catch(() => {});
+        throw new ChatProtocolError("模型请求遇到重定向，请使用厂商的直接地址。");
+      }
+      const failure = (status: number, rawBody: string): Error => {
+        const secrets = customHeaderSecrets(options.customHeaders, headerContext ?? { threadId, providerInstanceId: input.instanceId });
+        if (options.apiKey.length >= 8) secrets.push(options.apiKey);
+        const body = maskCustomSecrets(rawBody, secrets);
         const plain = options.plainRefusal?.(status, body); if (plain) return new Error(plain);
         const message = `${options.httpErrorLabel} HTTP ${status}${body ? `: ${httpErrorDetail(body)}` : ""}`;
         const refused = tools.length ? routeRefusal(route, status, body) : null;
@@ -974,7 +982,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
       signal?.throwIfAborted();
       checkModel?.(model);
       const headerContext: RuntimeHeaderContext = { ...(threadId ? { threadId } : {}), providerInstanceId: input.instanceId };
+      if (!options.apiKey) throw new Error(options.missingKeyError);
       const headerSecrets = customHeaderSecrets(options.customHeaders, headerContext);
+      if (options.apiKey.length >= 8) headerSecrets.push(options.apiKey);
       try {
         const route = finalTextOnly && routes.routeFor(model, true) === "responses" ? "responses" : "chat";
         const { text, reasoning, toolCalls, responseOutput } = await completeOn(route,

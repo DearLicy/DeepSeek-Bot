@@ -6,7 +6,8 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { Switch } from "../SettingsPrimitives";
 import { KEY_FIELD } from "./KeyRow";
-import { cleanKey, looksLikeKey } from "./key-save";
+import { cleanKey, desktopStore, looksLikeKey } from "./key-save";
+import { compatibleEndpoint, sameCompatibleEndpoint } from "../../../shared/compatible-endpoint";
 
 /** Security: write-only; the server returns names, never keys, and hands the keys to OpenCode alone. */
 export function OpenCodeProviderKeys() {
@@ -142,23 +143,34 @@ export function AnthropicEveryClaudeBot() {
 }
 
 export function OpenAiCompatUrl() {
-  const saved = useStoreSelector((s) => s.config?.openaiCompat?.url ?? "");
+  const current = useStoreSelector((s) => s.config?.openaiCompat);
+  const saved = current?.url ?? "";
+  const [newKey, setNewKey] = useState("");
   const dispatch = useStoreDispatch();
   const [value, setValue] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
-  useEffect(() => { setValue(saved); }, [saved]);
+  useEffect(() => { setValue(saved); setNewKey(""); setError(null); }, [saved]);
   const dirty = value.trim() !== saved;
+  const address = value.trim() ? compatibleEndpoint(value) : "";
+  const needsKey = Boolean(current?.configured && dirty && address !== null && !sameCompatibleEndpoint(saved, address));
 
   const save = () => {
     if (savingRef.current || !dirty) return;
+    if (address === null) { setError("请填写不含用户名、密码、查询参数和片段的有效地址。"); return; }
+    const key = cleanKey(newKey);
+    if (needsKey && !looksLikeKey(key)) return;
     savingRef.current = true;
     setSaving(true);
     setError(null);
-    api("/api/config", { method: "PUT", body: JSON.stringify({ openaiCompat: { url: value.trim() } }) })
-      .then((status: ConfigStatus) => dispatch({ type: "configStatus", config: status }))
-      .catch((e) => setError(e.message))
+    const store = needsKey ? desktopStore("openaiCompatApiKey") : undefined;
+    const saveAddress = store
+      ? store(key, { url: address })
+      : api("/api/config", { method: "PUT", body: JSON.stringify({ openaiCompat: { url: address, ...(needsKey ? { key } : {}) } }) });
+    saveAddress
+      .then((status: ConfigStatus) => { setNewKey(""); dispatch({ type: "configStatus", config: status }); })
+      .catch(() => setError("未能保存，请检查厂商地址与密钥。"))
       .finally(() => { savingRef.current = false; setSaving(false); });
   };
 
@@ -169,8 +181,9 @@ export function OpenAiCompatUrl() {
         <input
           type="url"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={save}
+          onChange={(e) => { setValue(e.target.value); setNewKey(""); setError(null); }}
+          disabled={saving}
+          onBlur={() => { if (!needsKey) save(); }}
           onKeyDown={(e) => e.key === "Enter" && save()}
           placeholder="https://api.groq.com/openai/v1"
           aria-label={t("keys.openaiCompat.url")}
@@ -179,6 +192,19 @@ export function OpenAiCompatUrl() {
         />
         {saving && <Loader2 size={13} aria-hidden="true" className="absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin text-ink-secondary" />}
       </div>
+      {needsKey && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-[12px] leading-4 text-ink-secondary">
+            {address ? "地址或路径已变更，请重新填入对应密钥。旧模型和请求头将一并清除。" : "清空地址将改用 OpenRouter，请填写对应密钥。"}
+          </p>
+          <input type="password" aria-label="新地址的密钥" autoComplete="off" value={newKey} disabled={saving}
+            onChange={(event) => setNewKey(event.target.value)} onKeyDown={(event) => event.key === "Enter" && save()} className={KEY_FIELD} />
+          <div className="flex gap-1.5">
+            <button type="button" className="ui-button" disabled={saving || !looksLikeKey(cleanKey(newKey))} onClick={save}>保存地址和密钥</button>
+            <button type="button" className="ui-button" disabled={saving} onClick={() => { setValue(saved); setNewKey(""); setError(null); }}>{t("common.cancel")}</button>
+          </div>
+        </div>
+      )}
       <p className="text-[12px] leading-4 text-ink-secondary">{t("keys.openaiCompat.urlHint")}</p>
       {error && <div role="alert" className="text-[12px] leading-4 text-danger">{error}</div>}
     </div>

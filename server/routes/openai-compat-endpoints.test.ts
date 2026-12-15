@@ -182,10 +182,11 @@ describe("changing an added server's base URL", () => {
     expect(requiredScope("PATCH", `/api/instances/${ID}`)).toBe("admin");
   });
 
-  it("changes the address in place, keeping the id, models, the bot using it and the saved key", async () => {
+  it("同主机切换路径需要重新填写密钥，保留实例、手输模型与已有机器人", async () => {
     const { cfg, refreshed, call } = await serve({ botInstance: ID });
     seed(cfg);
-    const changed = await call("PATCH", `/api/instances/${ID}`, { url: " https://old.example.com/api/v2/ " });
+    expect((await call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/api/v2" })).status).toBe(400);
+    const changed = await call("PATCH", `/api/instances/${ID}`, { url: " https://old.example.com/api/v2/ ", apiKey: SECRET });
     expect(changed.status, changed.text).toBe(200);
     expect(changed.text).not.toContain(SECRET);
     expect(cfg.instances?.[ID]).toEqual({
@@ -199,7 +200,7 @@ describe("changing an added server's base URL", () => {
   it("detects the models again when they came from the server's own list", async () => {
     const { cfg, refreshed, call } = await serve();
     seed(cfg, { key: SECRET, url: "https://old.example.com/v1" });
-    expect((await call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2" })).status).toBe(200);
+    expect((await call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2", apiKey: SECRET })).status).toBe(200);
     expect(refreshed).toEqual([ID]);
   });
 
@@ -261,9 +262,11 @@ describe("changing an added server's base URL", () => {
     };
     const same = await serve();
     seed(same.cfg, { key: SECRET, url: "https://old.example.com/v1", customHeaders: seededHeaders });
-    expect((await same.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2" })).status).toBe(200);
+    expect((await same.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v1/" })).status).toBe(200);
     expect(same.cfg.instances?.[ID]?.config).toMatchObject({ customHeaders: seededHeaders });
 
+    expect((await same.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2", apiKey: "other-tenant-key" })).status).toBe(200);
+    expect(JSON.stringify(same.cfg.instances?.[ID]?.config)).not.toContain("gw-secret-origin-123");
     const cross = await serve();
     seed(cross.cfg, { key: SECRET, url: "https://old.example.com/v1", customHeaders: seededHeaders });
     expect((await cross.call("PATCH", `/api/instances/${ID}`, { url: "https://new.example.com/v1", apiKey: "sk-new" })).status).toBe(200);
@@ -308,7 +311,7 @@ describe("changing an added server's base URL", () => {
     const asked: Array<{ url: string; key: string }> = [];
     const server = await serve({ readable: async (config) => { asked.push(config); busyWhileReading = server.busy(); return false; } });
     seed(server.cfg, { key: SECRET, url: "https://old.example.com/v1" });
-    const saved = await server.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2" });
+    const saved = await server.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2", apiKey: SECRET });
     expect(saved.status, saved.text).toBe(200);
     expect(saved.body.warning).toMatch(/model list could not be read/);
     expect(saved.text).not.toContain(SECRET);
@@ -318,7 +321,7 @@ describe("changing an added server's base URL", () => {
 
     const fine = await serve();
     seed(fine.cfg, { key: SECRET, url: "https://old.example.com/v1" });
-    const clean = await fine.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2" });
+    const clean = await fine.call("PATCH", `/api/instances/${ID}`, { url: "https://old.example.com/v2", apiKey: SECRET });
     expect(clean.status).toBe(200);
     expect(clean.body).not.toHaveProperty("warning");
   });

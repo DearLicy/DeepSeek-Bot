@@ -29,6 +29,7 @@ export function choiceIsSelected(choice: ModelChoice, selection: ModelSelection)
 export function modelSelectionForPick(selection: ModelSelection, instance: InstanceInfo, model: string): ModelSelection {
   const next: ModelSelection = { instanceId: instance.instanceId, model };
   if (instance.instanceId === selection.instanceId) {
+    if (instance.instanceId === "deepseekOfficial" && instance.driverKind === "deepseekOfficial" && selection.webSearch === true) next.webSearch = true;
     if (instance.capabilities?.modelVariants && model === selection.model && selection.variant !== undefined) next.variant = selection.variant;
     else if (!instance.capabilities?.modelVariants && selection.effort && offeredEffortLevels(instance, model).includes(selection.effort)) next.effort = selection.effort;
   }

@@ -211,12 +211,7 @@ export interface GroupTask {
   busyBotId?: string | null;
 }
 
-export interface ModelSelection {
-  instanceId: string;
-  model: string;
-  effort?: EffortLevel;
-  variant?: string;
-}
+export type ModelSelection = import("../../shared/wire").ModelSelection;
 
 export interface Task extends Pick<WireTask, "heldUnread" | "private" | "shared" | "sharedWith" | "setupRequest" | "inbox" | "openAsks" | "askedBy" | "handoff" | "sideOf" | "contextMode" | "machine"> {
   waitingForTeammates?: boolean; sharedChat?: true;
@@ -2115,10 +2110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (
           approvalModeFor(persisted) !== approvalModeFor(expected) ||
           (persisted.memoryEnabled !== false) !== (expected.memoryEnabled !== false) ||
-          persisted.modelSelection.instanceId !== expectedSelection.instanceId ||
-          persisted.modelSelection.model !== expectedSelection.model ||
-          persisted.modelSelection.effort !== expectedSelection.effort ||
-          persisted.modelSelection.variant !== expectedSelection.variant
+          !sameModelSelection(persisted.modelSelection, expectedSelection)
         ) {
           throw new Error(t("approvalMode.settingsNotSaved"));
         }

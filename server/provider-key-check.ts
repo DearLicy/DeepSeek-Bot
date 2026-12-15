@@ -1,5 +1,8 @@
 // OpenRouter's catalog is public, so /key proves the key there; elsewhere /models proves only catalog access. Keys go only over TLS (or loopback).
 import { isIP } from "node:net";
+import { compatibleEndpoint, compatibleModelRows } from "../shared/compatible-endpoint.ts";
+import { DeepSeekModelsError, fetchDeepSeekModels } from "../shared/deepseek/models.ts";
+import { readDeepSeekJson } from "../shared/deepseek/json.ts";
 
 export type ProviderKeyKind = "anthropic" | "openai" | "openrouter" | "openaiCompat" | "xai" | "mistral" | "cerebras" | "groq" | "greenference" | "modelgo" | "meta";
 
@@ -22,7 +25,7 @@ const PHONE_KEY_FIELDS: Readonly<Record<string, Readonly<Record<string, "string"
 /** An address a phone may name for a key: https only (as the phone sends it), so the computer reaches no plain-http
  * service on its own network on a phone's word. */
 export function isPhoneProviderUrl(url: string): boolean {
-  return /^https:\/\/[^/\s@?#]+(?:\/[^\s?#]*)?$/i.test(url) && url.length <= 2048;
+  return url.length <= 2048 && /^https:\/\//i.test(url) && compatibleEndpoint(url) !== null;
 }
 
 /** True when `body` sets only provider keys, so a paired phone's config write cannot widen into anything else. A phone
@@ -65,9 +68,11 @@ export function isLoopback(hostname: string): boolean {
 
 /** `{root}/{path}`, or null when a key must not be sent there: https anywhere, plain http only to this machine. */
 export function keySafeUrl(root: string, path: string): URL | null {
+  const base = compatibleEndpoint(root);
+  if (!base) return null;
   let url: URL;
   try {
-    url = new URL(`${root.trim().replace(/\/+$/, "")}/${path}`);
+    url = new URL(`${base}/${path}`);
   } catch {
     return null;
   }
@@ -86,18 +91,16 @@ export function providerModelsUrl(provider: ProviderKeyKind, base?: string | nul
   return `${root}/models`;
 }
 
-function modelIds(body: unknown): string[] | null {
-  const record = body && typeof body === "object" ? (body as { data?: unknown; models?: unknown }) : null;
-  const list = Array.isArray(body) ? body : Array.isArray(record?.data) ? record.data : Array.isArray(record?.models) ? record.models : null;
-  if (!list) return null;
-  const ids: string[] = [];
-  for (const entry of list) {
-    const item = entry && typeof entry === "object" ? (entry as { id?: unknown; name?: unknown }) : null;
-    const id = typeof item?.id === "string" ? item.id : typeof item?.name === "string" ? item.name : null;
-    if (id && id.length <= 120) ids.push(id);
-    if (ids.length === MAX_MODELS) break;
+/** 仅查询官方模型目录。任何调用方都无权在这里选择其他地址。 */
+export async function checkDeepSeekKey(key: string, fetcher: typeof fetch = fetch): Promise<ProviderKeyVerdict> {
+  try {
+    const models = await fetchDeepSeekModels({ key, fetcher });
+    return { ok: true, check: "models", models: models.map(({ id }) => id) };
+  } catch (error) {
+    const status = error instanceof DeepSeekModelsError ? error.status : 502;
+    const reason = status === 401 || status === 403 ? "rejected" : status === 502 || status === 504 ? "unreachable" : "unexpected";
+    return { ok: false, reason, status };
   }
-  return ids;
 }
 
 export async function checkProviderKey(
@@ -105,10 +108,12 @@ export async function checkProviderKey(
   fetchImpl: typeof fetch = fetch,
   timeoutMs = 10_000,
 ): Promise<ProviderKeyVerdict> {
-  if (!input.key.trim()) return { ok: false, reason: "rejected" };
+  if (!input.key.trim() || /[\p{Cc}]/u.test(input.key)) return { ok: false, reason: "rejected" };
+  const base = compatibleEndpoint(providerBaseUrl(input.provider, input.url));
+  if (!base) return { ok: false, reason: "unexpected" };
   let url: URL;
   try {
-    url = new URL(providerModelsUrl(input.provider, input.url));
+    url = new URL(providerModelsUrl(input.provider, base));
   } catch {
     return { ok: false, reason: "unexpected" };
   }
@@ -126,10 +131,12 @@ export async function checkProviderKey(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     // Never follow a redirect: the key must not be replayed to whichever host the front door points at.
-    const response = await fetchImpl(url, { headers, signal: controller.signal, redirect: "manual" });
+    const response = await fetchImpl(url, { headers, signal: controller.signal, redirect: "manual", credentials: "omit", cache: "no-store" });
+    if (!response.ok || response.redirected) void response.body?.cancel().catch(() => {});
+    if (response.redirected) return { ok: false, reason: "unexpected" };
     if (response.status === 401 || response.status === 403) return { ok: false, reason: "rejected", status: response.status };
     if (!response.ok) return { ok: false, reason: "unexpected", status: response.status };
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await readDeepSeekJson(response, 8 * 1024 * 1024, controller.signal).catch(() => null);
     if (!body || typeof body !== "object") return { ok: false, reason: "unexpected", status: response.status };
     if (authenticate) {
       const data = (body as { data?: unknown }).data;
@@ -137,7 +144,7 @@ export async function checkProviderKey(
       if (typeof freeTier !== "boolean") return { ok: false, reason: "unexpected", status: response.status };
       return { ok: true, check: "authentication", models: [], freeTier };
     }
-    const models = modelIds(body);
+    const models = compatibleModelRows(body, input.key, 120)?.slice(0, MAX_MODELS).map(({ id }) => id) ?? null;
     return models === null
       ? { ok: false, reason: "unexpected", status: response.status }
       : { ok: true, check: "models", models };

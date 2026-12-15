@@ -1,6 +1,6 @@
 // Mid-turn sends wait here off the transcript (else they become the active leaf mid-turn) and survive Stop: stop-then-steer is the feature.
 
-import { newId } from "./contracts.ts";
+import { newId, type ModelSelection } from "./contracts.ts";
 import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db.ts";
 import { drainCoalesceHead } from "./admission.ts";
 import { spokenLineFields } from "./live-call-record.ts";
@@ -17,9 +17,34 @@ export interface SteerStore {
   messagesFor?(threadId: string): Message[];
 }
 
+interface QueuedModel {
+  selection?: ModelSelection;
+  /** 宿主的临时账户版本。队列只记录随机编号。 */
+  selectionRevision?: string;
+}
+
+/** 只保留请求选项。原对象在排队后可能被模型菜单或服务端更新。 */
+function modelSnapshot({ instanceId, model, effort, variant, webSearch }: ModelSelection): ModelSelection {
+  return {
+    instanceId, model,
+    ...(effort !== undefined ? { effort } : {}),
+    ...(variant !== undefined ? { variant } : {}),
+    ...(instanceId === "deepseekOfficial" && webSearch === true ? { webSearch: true } : {}),
+  };
+}
+
+/** 本轮沿用发送时的模型选项。渠道、模型或账户已切换时不得把队列转发给新目标。 */
+export function withQueuedSelection(bot: BotRecord, selection?: ModelSelection, expectedRevision?: string, liveRevision?: string): BotRecord {
+  if (!selection) return bot;
+  if (selection.instanceId !== bot.modelSelection.instanceId || selection.model !== bot.modelSelection.model || expectedRevision !== liveRevision) {
+    throw Object.assign(new Error("排队期间模型、渠道或账户已变化，请确认后重新发送。"), { status: 409, code: "queued_model_changed" });
+  }
+  return { ...bot, modelSelection: modelSnapshot(selection) };
+}
+
 interface QueueEntry {
   botId: string;
-  items: Array<{
+  items: Array<QueuedModel & {
     messageId: string;
     text: string;
     prompt: string;
@@ -50,7 +75,7 @@ interface QueueEntry {
   }>;
 }
 
-export type SteerQueueHead = Pick<QueueEntry["items"][number], "trigger" | "sender" | "peerAsk" | "origin" | "mentions">;
+export type SteerQueueHead = QueuedModel & Pick<QueueEntry["items"][number], "trigger" | "sender" | "peerAsk" | "origin" | "mentions">;
 
 const queues = new Map<string, QueueEntry>();
 
@@ -61,7 +86,7 @@ export interface HeldSteerQueue {
 }
 
 /** Placement hints stored beside a follow-up payload; rows from older builds do not carry them. */
-type PlacedPayload = FollowupPayload & { first?: boolean; aheadOfOthers?: string };
+type PlacedPayload = FollowupPayload & QueuedModel & { first?: boolean; aheadOfOthers?: string };
 
 /** What a queued direct message pointed at or commented on, for its line when a restart cut its dispatch short. */
 export function queuedPointed(payload: FollowupPayload): { pointed?: Message["pointed"] } {
@@ -133,13 +158,14 @@ export function queueSteeredMessage(
   botId: string,
   threadId: string,
   text: string,
-  options: { prompt?: string; replyToId?: string; sendId?: string; blockedBy?: "images"; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; pointedRefs?: Message["pointed"]; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string } = {},
+  options: QueuedModel & { prompt?: string; replyToId?: string; sendId?: string; blockedBy?: "images"; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; pointedRefs?: Message["pointed"]; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string } = {},
 ): QueuedSteer {
   const id = newId();
   const entry = queues.get(threadId) ?? { botId, items: [] };
   if (entry.botId !== botId) throw new Error("queued task belongs to another bot");
   const item = {
     messageId: id,
+    ...(options.selection ? { selection: modelSnapshot(options.selection), selectionRevision: options.selectionRevision } : {}),
     text,
     prompt: options.prompt ?? text,
     replyToId: options.replyToId,
@@ -271,7 +297,11 @@ export function drainSteeredMessages(
         appended.map((message) => message.id),
         // One unattended line makes the turn unattended: a person's words in the group cannot re-attend a bot's own.
         group.some((item) => item.unattended === true),
-        { trigger: group[0].trigger, sender: group[0].sender, peerAsk: group[0].peerAsk, origin: group[0].origin, ...(mentions.length ? { mentions } : {}) },
+        {
+          trigger: group[0].trigger, sender: group[0].sender, peerAsk: group[0].peerAsk, origin: group[0].origin,
+          ...(mentions.length ? { mentions } : {}),
+          ...(group[0].selection ? { selection: group[0].selection, selectionRevision: group[0].selectionRevision } : {}),
+        },
       );
     } catch (error) { console.warn("steer-queue: queued dispatch threw", error); running = Promise.reject(error); }
     void Promise.resolve(running).then(
@@ -283,6 +313,11 @@ export function drainSteeredMessages(
 
 /** Who sent it, provenance included: a bot's own work never merges with a person's texts, nor a spoken line with a typed one. */
 function coalesceIdentity(item: QueueEntry["items"][number]): string {
+  // 同一人连续发送的消息也可能在中间改变联网或思考档位，不能合并为一次请求。
+  return JSON.stringify([senderIdentity(item), item.selection, item.selectionRevision]);
+}
+
+function senderIdentity(item: QueueEntry["items"][number]): string {
   if (item.peerAsk?.incident) return "incident";
   if (item.peerAsk) return `peer:${item.peerAsk.botId}:${item.unattended === true ? "unattended" : "attended"}:${JSON.stringify(item.origin ?? null)}`;
   if (item.unattended === true) return "unattended";

@@ -113,7 +113,8 @@ export function routeDirectTurn(
 ): RouteResult {
   const lastAsk = path.findLastIndex((m) => m.role === "user" && m.kind === "text");
   return routeTurn({
-    conversational: isConversational(bot.replyStyle),
+    // 官方聊天按发送时指定的模型和档位执行，短句也不能把关闭思考改成低档思考。
+    conversational: bot.modelSelection.instanceId !== "deepseekOfficial" && isConversational(bot.replyStyle),
     followsBotModel: task.modelSelection === undefined,
     automated,
     signals: {

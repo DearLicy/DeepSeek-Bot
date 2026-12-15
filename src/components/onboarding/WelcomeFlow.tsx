@@ -106,7 +106,7 @@ export function WelcomeFlow({ onDone, embedded = false, hosted = false }: {
   const connected = useCallback(() => finish("completed"), [finish]);
   const later = useCallback(() => finish("skipped"), [finish]);
 
-  // Escape sets up later; Enter on the screen itself presses its first sign-in.
+  // Esc 稍后设置。欢迎页自身收到回车时，优先把焦点交给密钥输入框。
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (screen !== "connect") return;
     if (event.key === "Escape") {
@@ -116,7 +116,9 @@ export function WelcomeFlow({ onDone, embedded = false, hosted = false }: {
     }
     if (event.key === "Enter" && event.target === root.current) {
       event.preventDefault();
-      root.current.querySelector<HTMLButtonElement>("[data-primary]:not([disabled])")?.click();
+      const key = root.current.querySelector<HTMLInputElement>("[data-deepseek-key]");
+      if (key && !key.value) key.focus();
+      else root.current.querySelector<HTMLButtonElement>("[data-primary]:not([disabled])")?.click();
       return;
     }
     trapTab(event, root.current);

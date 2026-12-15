@@ -108,6 +108,7 @@ export function planTeamChange(bots: readonly Bot[], instances: readonly Instanc
     const offered = model === engine.models.default || engine.models.options.some((option) => option.id === model && !option.orgBlocked && !option.needsCliUpdate);
     if (!offered) return { bot, status: "skip", reason: t("teamSettings.skip.modelUnsupported", { engine: engineName, model }) };
     const next: ModelSelection = { instanceId: current.instanceId, model };
+    if (current.instanceId === "deepseekOfficial" && current.webSearch) next.webSearch = true;
     if (current.variant && model === current.model) next.variant = current.variant;
     if (change.effort === undefined) {
       if (current.effort && offeredEffortLevels(engine, model).includes(current.effort)) next.effort = current.effort;

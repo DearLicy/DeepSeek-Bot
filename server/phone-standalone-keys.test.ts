@@ -37,10 +37,10 @@ it("a phone through the standalone companion changes only keys, keeps them in co
 
     expect(await send("PUT", "/api/config", { openaiCompat: { url: saved.url, key: "saved-key" } }, {})).toBe(200);
     expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", url: elsewhere.url })).toBe(400);
-    expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", key: "pasted-key", url: elsewhere.url })).toBe(200);
+    expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", key: "pasted-key", url: elsewhere.url })).toBe(400);
     expect(elsewhere.heard).toEqual([]);
-    // The server's own model discovery calls the saved address too, so this hears more than the test.
-    expect(saved.heard).toContain("Bearer pasted-key");
+    // 填错地址时，刚粘贴的凭据也不得送往之前保存的地址。
+    expect(saved.heard).not.toContain("Bearer pasted-key");
 
     // An https address the phone typed is tested with the key it pasted; nothing listens there, so the saved one was not used.
     expect(await (await fetch(`${fixture.info.url}/api/keys/test`, { method: "POST", headers: { "content-type": "application/json", ...PHONE },
@@ -54,9 +54,13 @@ it("a phone through the standalone companion changes only keys, keeps them in co
     expect(disk()).toMatchObject({ deepseek: { key: "phone-deepseek" }, opencodeGo: { apiKey: "phone-opencode" } });
     expect(await send("PUT", "/api/config", { openaiCompat: { url: saved.url, key: "saved-key" } }, {})).toBe(200);
 
-    // The computer itself still tests its saved key against an address it names.
-    expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", url: elsewhere.url }, {})).toBe(200);
-    expect(elsewhere.heard).toEqual(["Bearer saved-key"]);
+    // 桌面端也不得将保存的密钥测试到其他地址。
+    expect(await send("POST", "/api/keys/test", { provider: "openaiCompat", url: elsewhere.url }, {})).toBe(400);
+    expect(elsewhere.heard).toEqual([]);
+    expect(await send("PUT", "/api/config", { openaiCompat: { url: `${saved.url}/other` } }, {})).toBe(400);
+    expect(disk().openaiCompat.url).toBe(saved.url);
+    expect(await send("POST", "/api/keys/test", { provider: "deepseek", key: "official-key", url: elsewhere.url }, {})).toBe(400);
+    expect(elsewhere.heard).toEqual([]);
   } finally {
     await fixture.close();
     saved.server.close();

@@ -158,25 +158,20 @@ describe("connecting an AI in the welcome", () => {
   type Row = { id: string; driverKind: string; access?: string; readOnly?: boolean };
   const row = (id: string, driverKind: string, extra: Partial<Row> = {}): Row => ({ id, driverKind, ...extra });
 
-  it("recommends a Claude account first, then a ChatGPT plan, and folds every other way under it", () => {
-    const grok = row("grokBuild", "grokBuild");
-    const codex = row("codex", "codex");
-    const claudeKey = row("claude-api", "claudeAgent", { access: "api" });
-    const claude = row("claude", "claudeAgent");
-    expect(aiChoices([grok, codex, claudeKey, claude])).toEqual({ recommended: claude, others: [grok, codex, claudeKey] });
-    expect(aiChoices([grok, claudeKey, codex]).recommended).toBe(codex);
-    expect(aiChoices([grok, claudeKey]).recommended).toBe(grok);
-    expect(aiChoices([row("company", "claudeAgent", { readOnly: true }), grok]).recommended, "an organization's model is not a sign-in").toBe(grok);
+  it("最先提供官方 DeepSeek，随后保留接入的兼容模型渠道", () => {
+    const custom = row("local", "openai-compat", { access: "custom" });
+    const official = row("deepseekOfficial", "deepseekOfficial", { access: "api" });
+    const work = [row("claude", "claudeAgent"), row("codex", "codex"), row("deepseek", "deepseekAgent")];
+    expect(aiChoices([custom, ...work, official])).toEqual({ recommended: official, others: [custom] });
+    expect(aiChoices([custom, ...work])).toEqual({ recommended: custom, others: [] });
+    expect(aiChoices(work)).toEqual({ recommended: undefined, others: [] });
     expect(aiChoices([])).toEqual({ recommended: undefined, others: [] });
   });
 
-  it("recommends in the same order the new-bot default uses: then Gemini, then Grok, then the rest as listed", () => {
-    const kimi = row("kimi", "kimiAgent");
-    const grok = row("grokBuild", "grokBuild");
-    const antigravity = row("antigravity", "antigravityAgent");
-    expect(aiChoices([kimi, grok, antigravity]).recommended).toBe(antigravity);
-    expect(aiChoices([kimi, grok])).toEqual({ recommended: grok, others: [kimi] });
-    expect(aiChoices([kimi, row("droid", "droidAgent")]).recommended).toBe(kimi);
+  it("不推荐只读实例、广告或旧工作引擎", () => {
+    const unsupported = [row("modelgo", "modelgo"), row("grok", "grokAgent"), row("opencodeGo", "opencodeGo"),
+      row("company", "openai-compat", { readOnly: true })];
+    expect(aiChoices(unsupported)).toEqual({ recommended: undefined, others: [] });
   });
 });
 

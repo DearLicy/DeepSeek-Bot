@@ -9,6 +9,7 @@ import {
   stripCredentialEnv, stripWorkspaceCredentialEnv, PROVIDER_CREDENTIAL_ENV, type AppConfig,
 } from "./config.ts";
 import type { InstanceConfig, ModelCatalog, ProviderSnapshot } from "./contracts.ts";
+import { compatibleCredential } from "./compatible-credential.ts";
 import { acquireDataDirLease } from "./data-dir-lease.ts";
 import { augmentedPath, resetPathCache } from "./env-path.ts";
 import { resolveCli } from "./procs.ts";
@@ -259,9 +260,7 @@ export async function runSetup(
             const config = rawObject(prior[1].config);
             const decoded = BUILT_IN_DRIVERS.find((d) => d.driverKind === "openai-compat")!.decodeConfig(config);
             url = normalizeApiUrl(decoded.url);
-            key = decoded.key ?? prior[1].environment?.[decoded.apiKeyEnv]
-              ?? prior[1].environment?.OPENAI_COMPAT_API_KEY
-              ?? process.env[decoded.apiKeyEnv] ?? process.env.OPENAI_COMPAT_API_KEY ?? "";
+            key = compatibleCredential(decoded, prior[1].environment ?? {}, prior[0]);
             routingProvider = decoded.provider;
             label = prior[1].displayName ?? prior[0];
             reuse = !!key;
