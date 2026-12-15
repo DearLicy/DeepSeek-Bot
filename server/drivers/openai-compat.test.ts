@@ -1057,7 +1057,7 @@ describe("OpenAICompatDriver", () => {
       await done();
     });
 
-    it("replays each turn's automatic recall and changing context as sent, so every request starts with the last", async () => {
+    it("只发送本轮获准的记忆，回放时保留先前的用户消息、时间及上下文", async () => {
       const { send, done } = await fixture();
       const transcript: Array<{ role: "user" | "assistant"; text: string }> = [];
       let previous: any[] = [];
@@ -1071,9 +1071,15 @@ describe("OpenAICompatDriver", () => {
           volatile: `Recent work: ${"w".repeat(2000)} ${turn}`,
           transcript: [...transcript],
         });
-        expect(messages.at(-1).content).toContain(recalled);
+        const current = messages.at(-1);
+        expect(current.content).toContain(recalled);
+        expect(current.content).toContain(typed);
+        expect(JSON.stringify(messages.slice(0, -1))).not.toContain("<recalled");
         if (turn > 0) expect(messages.slice(0, previous.length)).toEqual(previous);
-        previous = messages;
+        previous = [...messages.slice(0, -1), {
+          ...current,
+          content: current.content.replace(recalled + "\n\n", ""),
+        }];
         transcript.push({ role: "user", text: typed }, { role: "assistant", text: "hi" });
       }
       await done();
