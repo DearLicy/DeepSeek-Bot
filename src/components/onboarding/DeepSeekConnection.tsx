@@ -11,6 +11,7 @@ import { relayLink } from "@/lib/relay-server";
 import { api, type ConfigStatus, type InstanceInfo } from "@/state/store";
 import { useStoreSource } from "@/state/store-select";
 import { DEFAULT_DEEPSEEK_MODEL } from "../../../shared/deepseek/models";
+import { NetworkHint, pageLocal } from "@/pages-local/model/network-hint";
 import { PILL } from "./SignInPill";
 import { aiRuns } from "./welcome-ai";
 
@@ -137,7 +138,9 @@ export function DeepSeekConnection({ onReady, onStatus }: {
         {busy && <LoaderCircle size={14} aria-hidden="true" className="shrink-0 animate-spin" />}
         {busy ? t("common.checking") : saved ? t("common.checkAgain") : t("onboarding.meet.connectNamed", { name: "DeepSeek" })}
       </button>
-      {failure && <p role="alert" className="text-center text-[13px] leading-[18px] text-danger">{failure}</p>}
+      {failure && <p role="alert" className="text-center text-[13px] leading-[18px] text-danger">
+        {pageLocal() && failure === t("keys.testUnreachable") ? <NetworkHint /> : failure}
+      </p>}
     </form>
   );
 }

@@ -78,9 +78,10 @@ async function request(task: SpeechTask, init: RequestInit, signal?: AbortSignal
 }
 
 async function readBounded(response: Response, max: number, task: SpeechTask, signal: AbortSignal): Promise<Uint8Array> {
-  // fetch 会解压响应体，只有未编码响应的长度才能与读到的字节数比较。
+  // 跨域响应可以只公开长度，不公开压缩方式。此时按解压后的字节数限流，避免误判为断流。
   const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
-  const declared = !encoding || encoding === "identity" ? Number(response.headers.get("content-length") ?? 0) : 0;
+  const plain = encoding === "identity" || (!encoding && response.type !== "cors");
+  const declared = plain ? Number(response.headers.get("content-length") ?? 0) : 0;
   const tooLarge = () => new DeepSeekSpeechError(`DeepSeek ${taskName[task]}响应过大。`);
   const interrupted = () => new DeepSeekSpeechError(`DeepSeek ${taskName[task]}中断，请重试。`);
   if (declared > max) {

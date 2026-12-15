@@ -11,6 +11,8 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { KEY_FIELD } from "./keys/KeyRow";
 import { OpenAiCompatCustomHeaders } from "./OpenAiCompatCustomHeaders";
 import { Select } from "./Select";
+import { NetworkHint, pageLocal } from "@/pages-local/model/network-hint";
+import { NETWORK } from "@/pages-local/model/types";
 import { useAddServer } from "./GlmServer";
 
 export function modelIds(text: string): string[] {
@@ -140,7 +142,8 @@ function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typ
         const safe = result.models.filter((id: unknown) => compatibleModelText(id, key.trim())).slice(0, 5);
         setPreview(safe);
       } else {
-        setError({ text: result.reason === "rejected" ? "密钥未通过验证，请检查厂商与权限。" : "无法读取模型目录，请检查地址，或手动填写模型标识。" });
+        setError({ text: result.reason === "rejected" ? "密钥未通过验证，请检查厂商与权限。" :
+          pageLocal() && result.reason === "unreachable" ? NETWORK : "无法读取模型目录，请检查地址，或手动填写模型标识。" });
       }
     } catch (error) {
       setError({ text: compatibleRequestFailure(error, "连接失败，请检查地址与密钥，或手动填写模型标识。") });
@@ -282,7 +285,7 @@ function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typ
                 </button>
                 <button type="button" onClick={() => { setEditing(null); setEditKey(""); }} disabled={busy !== null} className="ui-button">{t("common.cancel")}</button>
               </div>
-              {error?.at === server.instanceId && <div role="alert" className="text-[12px] leading-4 text-danger">{error.text}</div>}
+              {error?.at === server.instanceId && <div role="alert" className="text-[12px] leading-4 text-danger">{pageLocal() && error.text === NETWORK ? <NetworkHint /> : error.text}</div>}
               {unreadable === server.instanceId && <p role="status" className="text-[12px] leading-4 text-ink-secondary">{t("apiInstances.modelsUnreadable")}</p>}
               {advanced && <OpenAiCompatCustomHeaders server={server} disabled={busy !== null} />}
             </div>
@@ -338,7 +341,7 @@ function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typ
           {busy === "add" ? t("apiInstances.adding") : t("apiInstances.add")}
         </button>
       </div>
-      {error && !error.at && <div className="mt-1 text-[12px] text-danger">{error.text}</div>}
+      {error && !error.at && <div className="mt-1 text-[12px] text-danger">{pageLocal() && error.text === NETWORK ? <NetworkHint /> : error.text}</div>}
     </div>
   );
 }

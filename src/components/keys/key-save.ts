@@ -1,4 +1,6 @@
 // Security: secrets are write-only; GET /api/config returns configured flags and, for admins, the last four characters.
+import { NETWORK } from "@/pages-local/model/types";
+import { pageLocal } from "@/pages-local/model/network-hint";
 import { forgetConnectedApps } from "@/lib/connected-apps";
 import { api, type ConfigStatus } from "@/state/store";
 import { t } from "@/lib/i18n";
@@ -59,7 +61,7 @@ export async function checkKey(provider: TestableProvider): Promise<KeyCheck> {
   if (answer.check === "treg") return { result, ok: answer.ok === true, text: tregVerdict(answer) };
   if (!answer.ok) {
     const text = answer.reason === "rejected" ? t("keys.testRejected")
-      : answer.reason === "unreachable" ? t("keys.testUnreachable")
+      : answer.reason === "unreachable" ? (pageLocal() ? NETWORK : t("keys.testUnreachable"))
         : t("keys.testUnexpected", { status: String(answer.status ?? "?") });
     return { result, ok: false, text };
   }

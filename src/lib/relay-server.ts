@@ -5,6 +5,9 @@
 
 /** What this file uses of a RelayLink (src/lib/e2e/relay-link.ts). */
 export interface ServerLink {
+  /** 仅在独立网页使用本机浏览器存储时存在。配对连接不能读取本机附件。 */
+  readonly localPages?: boolean;
+  localMediaUrl?(path: string): string | undefined;
   fetch(path: string, request?: { method?: string; headers?: Headers | Record<string, string>; body?: Uint8Array | null; signal?: AbortSignal }): Promise<Response>;
   close(): void;
 }

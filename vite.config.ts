@@ -16,6 +16,9 @@ const { version } = JSON.parse(
 ) as { version: string };
 
 const root = fileURLToPath(new URL(".", import.meta.url));
+const pagesBuild = process.env.VITE_DEEPSEEK_PAGES === "1";
+const pagesBase = process.env.DEEPSEEK_PAGES_BASE || "/DeepSeek-Bot/";
+if (pagesBuild && !/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(pagesBase)) throw new Error("网页发布路径无效");
 const workers = Number(process.env.OMB_VITEST_WORKERS) || 1;
 const page = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 
@@ -47,10 +50,12 @@ const include = [
 ];
 
 export default defineConfig({
+  base: pagesBuild ? pagesBase : "/",
   plugins: [react(), tailwindcss(), entryPages()],
   build: {
+    outDir: pagesBuild ? "dist-pages" : "dist",
     rollupOptions: {
-      input: { index: page("./index.html"), ...Object.fromEntries(ENTRY_PAGES.map((name) => [name, page(`./${name}.html`)])) },
+      input: pagesBuild ? { index: page("./index.html") } : { index: page("./index.html"), ...Object.fromEntries(ENTRY_PAGES.map((name) => [name, page(`./${name}.html`)])) },
       output: {
         // A cold page fetched about 200 chunks before its first conversation, half of them under 5 KB: over HTTP/1.1
         // that is a queue of round trips six at a time. Chunks under this size join a chunk loaded with them.

@@ -1,7 +1,7 @@
 import { isCitationAttachment, serializeCitation, type CitationAttachment } from "./citations.ts";
 import { randomUuid } from "./random-uuid.ts";
 import { FILE_MAX_BYTES } from "../../shared/upload-limits.ts";
-import { serverFetch } from "./relay-server.ts";
+import { relayLink, serverFetch } from "./relay-server.ts";
 export { dataContextFor, type DataContext, type DataViewContext } from "../../shared/data-context.ts";
 
 export type PasteAttachment = {
@@ -841,12 +841,16 @@ export function attachmentImageUrl(path: string): string | null {
   if (local) return local.url;
   const name = attachmentBasename(path);
   if (!/^[A-Za-z0-9-]+\.(png|jpg|gif|webp)$/.test(name)) return null;
+  const link = relayLink();
+  if (link?.localPages) return link.localMediaUrl?.(name) ?? null;
   return `/api/attachments/${encodeURIComponent(name)}`;
 }
 
 export function attachmentAudioUrl(path: string): string | null {
   const name = attachmentBasename(path);
   if (!/^[A-Za-z0-9-]+\.(?:mp3|wav)$/.test(name)) return null;
+  const link = relayLink();
+  if (link?.localPages) return link.localMediaUrl?.(name) ?? null;
   return `/api/attachments/${encodeURIComponent(name)}`;
 }
 
