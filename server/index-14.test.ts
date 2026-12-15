@@ -359,11 +359,11 @@ describe("harness HTTP API", () => {
   it("stores a DeepSeek key write-only and reports it configured", async () => {
     const put = await api("PUT", "/api/config", { deepseek: { key: "ds-secret" } });
     expect(put.status).toBe(200);
-    expect(put.body.deepseek).toEqual({ configured: true });
+    expect(put.body.deepseek).toEqual({ configured: true, revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
     expect(JSON.stringify(put.body)).not.toContain("ds-secret");
 
     const after = await api("GET", "/api/config");
-    expect(after.body.deepseek).toEqual({ configured: true });
+    expect(after.body.deepseek).toEqual(put.body.deepseek);
     expect(JSON.stringify(after.body)).not.toContain("ds-secret");
   });
 

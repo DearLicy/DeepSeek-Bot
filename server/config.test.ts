@@ -2010,6 +2010,29 @@ describe("credential env preference", () => {
     expect(JSON.parse(readFileSync(path, "utf8")).instances).toEqual({});
   });
 
+  it("更换租户时不带入原来的密钥、请求头、模型和路由", () => {
+    const path = join(DATA_DIR, "config.json");
+    const url = "https://gateway.example.test/a/v1";
+    const next = "https://gateway.example.test/b/v1";
+    const old = {
+      url, key: "fixture-old-key", model: "old-model", provider: "old-provider",
+      customHeaders: { enabled: true, headers: [{ name: "X-Api-Token", value: "fixture-header", secret: true, required: true }] },
+    };
+    writeFileSync(path, JSON.stringify({ openaiCompat: old }));
+    saveConfig({ openaiCompat: { url: url + "/" } });
+    expect(JSON.parse(readFileSync(path, "utf8")).openaiCompat).toMatchObject({ key: old.key, provider: old.provider });
+    saveConfig({ openaiCompat: { url: next } });
+    expect(JSON.parse(readFileSync(path, "utf8")).openaiCompat).toEqual({ url: next });
+    writeFileSync(path, JSON.stringify({ openaiCompat: old }));
+    vi.stubEnv("OPENAI_COMPAT_URL", next);
+    vi.stubEnv("OPENAI_COMPAT_API_KEY", undefined);
+    vi.stubEnv("OPENAI_COMPAT_MODEL", undefined);
+    vi.stubEnv("OPENAI_COMPAT_PROVIDER", undefined);
+    try {
+      expect(loadConfig().openaiCompat).toEqual({ url: next });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it.each(["https://next.example.test/v1", ""])("an explicit workspace URL save (%s) repairs the shared default connection", (url) => {
     const path = join(DATA_DIR, "config.json");
     const instances = {
@@ -2020,12 +2043,12 @@ describe("credential env preference", () => {
     writeFileSync(path, JSON.stringify({ openaiCompat: { url, key: "fixture-shared" }, instances }));
     saveConfig({ openaiCompat: { url } });
     const disk = JSON.parse(readFileSync(path, "utf8"));
-    expect(disk.instances.openaiCompat.config).toEqual({ tools: false, model: "selected", provider: "" });
+    expect(disk.instances.openaiCompat.config).toEqual({ tools: false });
     expect(disk.instances.custom).toEqual(instances.custom);
     expect(disk.instances.customShared).toEqual(instances.customShared);
     expect(disk.openaiCompat).toEqual({ url, key: "fixture-shared" });
     expect(instanceConfigs(loadConfig()).openaiCompat.config).toEqual({
-      tools: false, model: "selected", provider: "", ...(url ? { url } : {}),
+      tools: false, ...(url ? { url } : {}),
     });
   });
 

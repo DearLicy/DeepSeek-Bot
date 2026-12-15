@@ -312,7 +312,7 @@ describe("the OpenAI-compatible server row", () => {
 });
 
 describe("the OpenAI-compatible key check", () => {
-  it("checks the saved key again at the base URL typed after it, such as Venice", async () => {
+  it("修改厂商地址先填新密钥，再校验新目录", async () => {
     fx.config = { ...fx.config, openaiCompat: { configured: true, last4: "1234" } };
     const tested: Array<string | undefined> = [];
     fx.api.mockImplementation(async (path: string, init: { body: string }) => {
@@ -327,6 +327,11 @@ describe("the OpenAI-compatible key check", () => {
     const url = row("openaiCompat")!.querySelector<HTMLInputElement>('input[aria-label="OpenAI-compatible base URL"]')!;
     type(url, "https://api.venice.ai/api/v1");
     flushSync(() => url.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(fx.api.mock.calls.map(([path]) => path)).not.toContain("/api/config");
+    const newKey = row("openaiCompat")!.querySelector<HTMLInputElement>('input[aria-label="新地址的密钥"]')!;
+    type(newKey, "fixture-new-key");
+    const save = [...row("openaiCompat")!.querySelectorAll("button")].find((button) => button.textContent === "保存地址和密钥")!;
+    flushSync(() => save.click());
     await vi.waitFor(() => expect(row("openaiCompat")!.textContent).toContain("venice-uncensored"));
     expect(tested).toEqual(["https://api.venice.ai/api/v1"]);
     expect(row("openaiCompat")!.textContent).not.toContain("Didn't work");

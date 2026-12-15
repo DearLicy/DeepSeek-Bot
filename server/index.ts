@@ -7044,7 +7044,7 @@ function drainQueuedSendsNow() {
         if (chief) incidentRefused(chief, threadId, store.activePath(threadId).filter(line => excludeIds.includes(line.id)).map(line => line.peerAsk), why);
         else store.appendMessage(threadId, {
           role: "bot", kind: "activity",
-          tool: failedTurnTool(`queued message could not start — ${why}`),
+          tool: failedTurnTool(head.selection ? `排队消息未发送。${why}` : `queued message could not start — ${why}`),
         });
         resolve();
           // A turn that never started publishes no completion to wake the groups behind it.
@@ -7063,7 +7063,9 @@ function queuedModelRevision(selection: ModelSelection | undefined): string | un
 
 function captureMessageModel(botId: string, threadId: string) {
   const selected = store.projectBotForTask(botId, threadId)?.modelSelection;
-  const selection = selected?.instanceId && selected.model ? { ...selected } : undefined;
+  // 官方和自定义 API 绑定本轮账户。CLI 继续沿用原来的模型修复与限额回退。
+  const api = selected?.instanceId === "deepseekOfficial" || (selected && registry.get(selected.instanceId)?.driverKind === "openai-compat");
+  const selection = api && selected?.model ? { ...selected } : undefined;
   return { selection, selectionRevision: queuedModelRevision(selection) };
 }
 
@@ -12218,7 +12220,10 @@ const postiz = createPostiz({ cfg: () => cfg, mcpOAuth, persistMcpServers: persi
   ...(CLOUD_TEAM ? { ownProfile: (auth: RequestAuth, profile: { name?: string; avatarUrl?: string; aboutMe?: string }) => auth.kind === "session" ? () => { teamHost.saveMemberProfile(auth.session, profile); } : false, ownHints: (auth: RequestAuth, hints: string[]) => auth.kind === "session" ? (teamWelcome.save(personKey(auth.session), { hints }), true) : false } : { ownProfile: (auth: RequestAuth, profile: { name?: string; avatarUrl?: string; aboutMe?: string }) => { if (auth.kind !== "session" || !teamHost.hasOwnProfile(auth.session)) return "server" as const; const name = profile.name === undefined ? undefined : profile.name.trim() ? cleanDisplayName(profile.name) : null; if (name === null && profile.name!.trim()) return "bad-name" as const; const session = auth.session; return () => { if (name !== undefined) personNames.save(session, name); teamHost.saveOwnProfile(session, profile); }; } }),
   resyncOpenCodeProviderKeys, revokeEngineCapabilities, reloadProviders, broadcast, drainQueuedSends, postiz,
 }); const configReloadDeps = { cfg, file: join(DATA_DIR, "config.json"), load: loadConfig, engines: (config: typeof cfg) => engineLaunches(hostedModels ? hostedModels.configs() : instanceConfigs(config)), changed: () => { registry.forgetSnapshots(); desktopViewer.recheck(); broadcast({ kind: "config", ...configStatus() }); } }; ROUTES.push(createPostizRoutes({ postiz }), configRoutes, createConfigReloadRoutes({ ...configReloadDeps, allowed: (auth) => desktopMainMover(auth, { desktopManaged: DESKTOP_MANAGED, managed: Boolean(CLOUD_HOME || HOSTED_WORKSPACE) }) })); if (!CLOUD_HOME && !HOSTED_WORKSPACE) installConfigReloadSignal(configReloadDeps);
-const deepSeekAccess = { key: () => cfg.deepseek?.key, allowed: ownerOrAdmin };
+const deepSeekAccess = {
+  key: () => cfg.deepseek?.key,
+  allowed: (auth: RequestAuth) => ownerOrAdmin(auth) && (auth.kind !== "session" || sessions.isLive(auth.session.id)),
+};
 ROUTES.push(createDeepSeekBalanceRoutes(deepSeekAccess), createDeepSeekOcrRoutes(deepSeekAccess));
 const instanceRoutes = createInstanceRoutes({
   store, cfg, registry, sessions, providerAuthSessions,

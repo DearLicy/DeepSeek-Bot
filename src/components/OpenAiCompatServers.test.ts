@@ -100,6 +100,29 @@ describe("adding another OpenAI-compatible server", () => {
     await flush();
   }
 
+  it("预览只请求模型目录，可手动选择，并在更改地址后清除临时密钥和预览", async () => {
+    fixture.values = [];
+    fixture.api.mockReset();
+    fixture.api.mockResolvedValueOnce({ ok: true, check: "models", models: ["model-a", KEY, "model-b"] });
+    const field = (label: string) => form().find((node) => node.props["aria-label"] === label)!;
+    const button = (label: string) => form().find((node) => node.type === "button" && node.props.children === label);
+    field("Display name").props.onChange!({ target: { value: "自定义" } });
+    field("Base URL").props.onChange!({ target: { value: "https://gateway.example.test/one/v1" } });
+    field("API key").props.onChange!({ target: { value: KEY } });
+    button("测试连接并拉取模型")!.props.onClick!();
+    await flush();
+    expect(fixture.api).toHaveBeenCalledExactlyOnceWith("/api/keys/test", {
+      method: "POST", body: JSON.stringify({ provider: "openaiCompat", url: "https://gateway.example.test/one/v1", key: KEY }),
+    });
+    expect(button(KEY)).toBeUndefined();
+    button("model-b")!.props.onClick!();
+    expect((form().find((node) => (node.props as { value?: string }).value === "model-b"))).toBeDefined();
+    field("Base URL").props.onChange!({ target: { value: "https://gateway.example.test/two/v1" } });
+    expect(button("model-a")).toBeUndefined();
+    expect((field("API key").props as { value?: string }).value).toBe("");
+    expect(fixture.api).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["unverified", () => fixture.api.mockResolvedValueOnce({ instances: [] })],
     ["error", () => fixture.api.mockRejectedValueOnce(new store.ApiError(`unreachable https://ada.example.com/v1 ${KEY}`, 502, {}))],
@@ -379,7 +402,7 @@ describe("changing an added server's model IDs", () => {
     expect(alert?.props.children).toBe("Use at most 64 model IDs, each up to 200 characters.");
   });
 
-  it("opens with the saved base URL and an empty key, and sends a new path on the same host without a key", async () => {
+  it("同一主机切换路径，需要重新填写密钥", async () => {
     fixture.values = [];
     fixture.api.mockReset();
     fixture.api.mockResolvedValue({ instances: [] });
@@ -388,10 +411,12 @@ describe("changing an added server's model IDs", () => {
     expect(address.props.value).toBe("https://open.bigmodel.cn/api/paas/v4");
     expect(labelled(row(["glm-5"]), "New API key for Zhipu")!.props.value).toBe("");
     address.props.onChange!({ target: { value: "https://open.bigmodel.cn/api/coding/paas/v4/" } });
+    expect((save(row(["glm-5"])).props as { disabled?: boolean }).disabled).toBe(true);
+    labelled(row(["glm-5"]), "New API key for Zhipu")!.props.onChange!({ target: { value: "tenant-key" } });
     save(row(["glm-5"])).props.onClick!();
     await flush();
     expect(fixture.api).toHaveBeenCalledExactlyOnceWith("/api/instances/openai-compat-1", {
-      method: "PATCH", body: JSON.stringify({ models: ["glm-5"], url: "https://open.bigmodel.cn/api/coding/paas/v4" }),
+      method: "PATCH", body: JSON.stringify({ models: ["glm-5"], url: "https://open.bigmodel.cn/api/coding/paas/v4", apiKey: "tenant-key" }),
     });
   });
 
@@ -402,7 +427,7 @@ describe("changing an added server's model IDs", () => {
     labelled(row(["glm-5"]), "Edit Zhipu")!.props.onClick!();
     labelled(row(["glm-5"]), "Base URL for Zhipu")!.props.onChange!({ target: { value: "https://api.z.ai/api/paas/v4" } });
     expect((save(row(["glm-5"])).props as { disabled?: boolean }).disabled).toBe(true);
-    expect(JSON.stringify(row(["glm-5"]).map((node) => node.props.children))).toContain("This address is on another server or protocol.");
+    expect(JSON.stringify(row(["glm-5"]).map((node) => node.props.children))).toContain("地址或路径已变更，请重新输入对应密钥。");
     labelled(row(["glm-5"]), "New API key for Zhipu")!.props.onChange!({ target: { value: " sk-new " } });
     expect((save(row(["glm-5"])).props as { disabled?: boolean }).disabled).toBe(false);
     save(row(["glm-5"])).props.onClick!();
@@ -418,7 +443,7 @@ describe("changing an added server's model IDs", () => {
     labelled(row(["glm-5"]), "Edit Zhipu")!.props.onClick!();
     labelled(row(["glm-5"]), "Base URL for Zhipu")!.props.onChange!({ target: { value: "http://open.bigmodel.cn/api/paas/v4" } });
     expect((save(row(["glm-5"])).props as { disabled?: boolean }).disabled).toBe(true);
-    expect(JSON.stringify(row(["glm-5"]).map((node) => node.props.children))).toContain("This address is on another server or protocol.");
+    expect(JSON.stringify(row(["glm-5"]).map((node) => node.props.children))).toContain("地址或路径已变更，请重新输入对应密钥。");
   });
 
   it("moves a server with Ollama's placeholder key to another host without asking for a key", async () => {
@@ -442,6 +467,7 @@ describe("changing an added server's model IDs", () => {
     fixture.api.mockResolvedValue({ instances: [], warning: "Saved. The model list could not be read" });
     labelled(row(), "Edit Zhipu")!.props.onClick!();
     labelled(row(), "Base URL for Zhipu")!.props.onChange!({ target: { value: "https://open.bigmodel.cn/api/v5" } });
+    labelled(row(), "New API key for Zhipu")!.props.onChange!({ target: { value: "new-key" } });
     save(row()).props.onClick!();
     await flush();
     const status = row().find((node) => (node.props as { role?: string }).role === "status");
@@ -452,7 +478,8 @@ describe("changing an added server's model IDs", () => {
 
 describe("originChanged", () => {
   it("compares scheme, host and port", () => {
-    expect(originChanged("https://a.example/v1", "https://a.example/v2")).toBe(false);
+    expect(originChanged("https://a.example/v1", "https://a.example/v2")).toBe(true);
+    expect(originChanged("https://a.example/v1", "https://A.example:443/v1/")).toBe(false);
     expect(originChanged("https://a.example/v1", "https://b.example/v1")).toBe(true);
     expect(originChanged("https://a.example/v1", "https://a.example:8443/v1")).toBe(true);
     expect(originChanged("https://a.example/v1", "http://a.example/v1")).toBe(true);

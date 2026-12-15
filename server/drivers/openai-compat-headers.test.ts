@@ -167,8 +167,13 @@ describe("OpenAI-compatible custom headers config & resolution", () => {
     });
     expect(stripSensitiveCustomHeaders(dynamicSecrets)).toBeUndefined();
     expect(maskCustomSecrets("err tok-thread-99", ["tok-thread-99"])).toBe("err [redacted]");
-    const err = new Error("http 500: tok-thread-99");
+    const err = new Error("http 500: tok-thread-99", { cause: new Error("tok-thread-99") });
+    expect(err.stack).toContain("tok-thread-99");
     expect(scrubErrorSecrets(err, ["tok-thread-99"])).toBe(err);
     expect(err.message).toBe("http 500: [redacted]");
+    expect(err.stack).not.toContain("tok-thread-99");
+    expect(err.cause).toBeUndefined();
+    const frozen = Object.freeze(new Error("tok-thread-99"));
+    expect(scrubErrorSecrets(frozen, ["tok-thread-99"])).toMatchObject({ message: "[redacted]" });
   });
 });

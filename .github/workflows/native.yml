@@ -40,6 +40,8 @@ jobs:
           node migration/first.mjs
       - name: Launch the original Electron bootstrap on Linux
         run: xvfb-run -a node migration/desktop.mjs
+      - name: Chromium 验证单密钥、余额、思考、搜索引用、文件与停止
+        run: node migration/official.mjs
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

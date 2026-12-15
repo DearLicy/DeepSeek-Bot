@@ -28,7 +28,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: 核对中文分片、搜索引用、文件、模型和余额的协议夹具
-        run: pnpm exec vitest run shared/deepseek/ server/routes/deepseek-balance.test.ts src/components/DeepSeekBalance.dom.test.ts
+        run: pnpm exec vitest run shared/deepseek/ server/routes/deepseek-{balance,ocr}.test.ts src/components/DeepSeek{Balance,Ocr}.dom.test.ts
       - name: 验证原版驱动、队列、模型、思考与会话恢复
         if: ${{ !cancelled() }}
         run: |
@@ -46,4 +46,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           pnpm exec vitest run server/{provider-key-check,phone-standalone-keys,cli-setup}.test.ts \
-            server/drivers/{openai-compat,openai-compat-isolation}.test.ts server/routes/openai-compat-endpoints.test.ts src/components/OpenAiCompatServers.test.ts
+            server/drivers/openai-compat*.test.ts server/routes/openai-compat-endpoints.test.ts src/components/OpenAiCompatServers.test.ts src/components/keys/KeysPage.dom.test.ts
+      - name: 保存后只返回状态，切换租户清理密钥
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run server/config.test.ts server/index-14.test.ts -t '更换租户|explicit workspace URL save|stores a DeepSeek key'

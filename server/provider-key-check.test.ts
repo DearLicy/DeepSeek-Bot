@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkProviderKey, isLoopback, providerModelsUrl } from "./provider-key-check.ts";
+import { checkDeepSeekKey, checkProviderKey, isLoopback, providerModelsUrl } from "./provider-key-check.ts";
 
 describe("loopback hosts for HTTP key checks", () => {
   it.each(["localhost", "127.0.0.1", "127.0.0.2", "127.255.255.255", "::1", "[::1]"])("accepts the local host %s", host => {
@@ -252,5 +252,46 @@ describe("provider key check", () => {
     expect(await checkProviderKey({ provider: "openaiCompat", key: "good-key", url: "http://models.example.test/v1" }, spy)).toEqual({ ok: false, reason: "unexpected" });
     expect(await checkProviderKey({ provider: "openaiCompat", key: "good-key", url: "not a url" }, spy)).toEqual({ ok: false, reason: "unexpected" });
     expect(called).toBe(false);
+  });
+});
+
+
+describe("官方及兼容厂商的只读连接测试", () => {
+  it("只访问固定的 DeepSeek 官方目录，拒绝跳转并省略浏览器身份", async () => {
+    const requests: string[] = [];
+    const provider: typeof fetch = async (url, init) => {
+      requests.push(String(url));
+      expect(init).toMatchObject({ method: "GET", credentials: "omit", cache: "no-store", redirect: "error" });
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fixture-official-key");
+      return Response.json({ data: [{ id: "deepseek-flash" }] });
+    };
+    expect(await checkDeepSeekKey("fixture-official-key", provider)).toEqual({ ok: true, check: "models", models: ["deepseek-flash"] });
+    expect(requests).toEqual(["https://api.deepseek.com/models"]);
+  });
+
+  it("不回显官方错误、目录中的凭据或异常正文", async () => {
+    const key = "fixture-official-key";
+    const rejected = await checkDeepSeekKey(key, async () => new Response(key, { status: 401 }));
+    expect(rejected).toEqual({ ok: false, reason: "rejected", status: 401 });
+    for (const provider of [async () => Response.json({ data: [{ id: key }] }), async () => { throw new Error(key); }]) {
+      const result = await checkDeepSeekKey(key, provider);
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(key);
+    }
+  });
+
+  it.each(["https://a.example/v1?", "https://a.example/v1#", "https://@a.example/v1", "https://a.example\\other/v1", "https://a.example/\nv1"])(
+    "错误地址不发送凭据 %s", async url => {
+      let sent = false;
+      const provider: typeof fetch = async () => { sent = true; return Response.json({ data: [] }); };
+      expect((await checkProviderKey({ provider: "openaiCompat", key: "fixture-secret", url }, provider)).ok).toBe(false);
+      expect(sent).toBe(false);
+    });
+
+  it("模型预览按 ID 去重并过滤凭据回显和控制字符", async () => {
+    const key = "fixture-secret";
+    const provider: typeof fetch = async () => Response.json({ models: ["vendor/one", "vendor/one", { id: "v-" + key }, { id: "bad\nmodel" }, { name: "vendor/two" }] });
+    expect(await checkProviderKey({ provider: "openaiCompat", key, url: "https://a.example/v1" }, provider))
+      .toEqual({ ok: true, check: "models", models: ["vendor/one", "vendor/two"] });
   });
 });
