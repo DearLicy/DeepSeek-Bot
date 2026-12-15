@@ -19,7 +19,7 @@ import {
 
 export type { WorkEngine, WorkSession } from "./sessions.ts";
 
-type WorkFiles = Pick<WorkSession, "botId" | "threadId" | "turnId" | "workspace"> & { paths: string[] };
+export type WorkFiles = Pick<WorkSession, "botId" | "threadId" | "turnId" | "workspace"> & { paths: string[]; grant?: string };
 export type WorkDriverOptions = {
   dataDir: string;
   runtime: (engine: WorkEngine) => ManagedEngine | Promise<ManagedEngine>;
@@ -38,6 +38,7 @@ export type WorkTurnOptions = {
   /** 已授权的连接只跟踪现有请求。宿主启动单独执行离线核对，不会走此入口。 */
   reconnect?: boolean;
   origin?: () => WorkOrigin | undefined;
+  grant?: string;
   claimDelegation?: () => DelegationPlan | undefined;
 };
 type Body<T = RuntimeEvent> = T extends RuntimeEvent
@@ -315,7 +316,8 @@ export function createWorkDriver(options: WorkDriverOptions) {
         if (!paths.length) return;
         if (options.onFiles) {
           try {
-            await options.onFiles({ botId: row.botId, threadId, turnId, workspace, paths });
+            await options.onFiles({ botId: row.botId, threadId, turnId, workspace, paths,
+              ...(selection.grant ? { grant: selection.grant } : {}) });
           } catch {
             if (!done()) emit({ type: "runtime.notice", message: "成果文件未能附加，请在工作区查看。" });
           }
@@ -369,7 +371,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
             emit({ type: "item.started", itemType: "tool", itemId,
               title: ev.kind === "workspace/changes" ? "工作区变更" : "工作成果" });
             emit({ type: "item.completed", itemType: "tool", itemId, ok: ev.ok !== false, output: text.slice(0, 8192) });
-            if (ev.ok !== false) await forwardFiles(ev);
+            if (ev.kind === "deliverables/presented" && ev.ok !== false && !stopped && activeTarget(target)) await forwardFiles(ev);
             break;
         }
       }

@@ -59,7 +59,12 @@ export type {
 export type { GroupTask as GroupTaskRecord, BotProject as BotProjectRecord } from "../shared/wire.ts";
 export type { InstalledPlaybook, InstalledPackageMetadata, MausColor, MausExpression } from "../shared/wire.ts";
 
-export type Message = WireMessage & { /** The turn an attach_file line was sent in; never makes it that turn's reply. */ sentInTurn?: string };
+export type Message = WireMessage & {
+  /** The turn an attach_file line was sent in; never makes it that turn's reply. */
+  sentInTurn?: string;
+  /** 仅存放主动交付副本与原工作区授权的绑定摘要。 */
+  workDelivery?: string;
+};
 
 export interface GroupPackageStamp {
   installId: string;
@@ -1103,9 +1108,13 @@ export class Store {
     return null;
   }
 
-  appendMessage(threadId: string, message: Omit<Message, "id" | "at"> & { at?: number }, command?: Command): Message {
+  appendMessage(threadId: string, message: Omit<Message, "id" | "at"> & { at?: number }, command?: Command,
+    bindWorkFile?: (line: Message) => string): Message {
     const t = this.thread(threadId);
     const full: Message = { id: newId(), at: Date.now(), parentId: t.activeLeafId, ...redactBotAuthored(message, message.role === "bot" ? message.from?.botId ?? this.botByThread(threadId)?.id : undefined) };
+    // 先生成消息编号，再绑定交付副本。复制或导入旧记录不会继承有效的下载授权。
+    if (bindWorkFile) full.workDelivery = bindWorkFile(full);
+    else delete full.workDelivery;
     const persist = () => { mdb.appendMessage(threadId, full); return full; };
     const committed = command ? runCommand(command, persist) : persist();
     if (committed.id !== full.id) return committed;

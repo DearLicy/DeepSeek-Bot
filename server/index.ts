@@ -100,6 +100,7 @@ import { createWorkModels } from "./work/model-target.ts";
 import { WorkSettings } from "./work/preferences.ts";
 import { getManagedEngine } from "./work/installer.ts";
 import { modelChannels } from "./work/model-fleet.ts";
+import { deliverWorkFiles } from "./work/delivery.ts";
 import { createWorkRoutes } from "./routes/work.ts";
 import { createPluginRoutes } from "./plugins/routes.ts";
 import { createChatTransferRoutes } from "./chat-transfer/routes.ts";
@@ -1529,6 +1530,12 @@ const workModels = createWorkModels({ officialKey: () => cfg.deepseek?.key, inst
 const workDriver = createWorkDriver({
   dataDir: DATA_DIR,
   publish: event => bus.publish(event),
+  onFiles: async (files): Promise<void> => deliverWorkFiles(files, {
+    store, settings: workSettings, limit: MAX_ATTACHED_FILES_PER_TURN,
+    current: () => workDriver.current(files.botId, files.threadId),
+    live: () => liveTurnByThread.get(files.threadId) === files.turnId &&
+      store.botByThread(files.threadId)?.id === files.botId && !cloudGuestDriven(files.threadId) && !botApiThread(files.threadId),
+  }),
   runtime: id => {
     const runtime = getManagedEngine(id);
     if (!runtime) throw new Error("请先安装所选的工作引擎。");
@@ -7605,6 +7612,7 @@ async function beginTurn(
   const workTurnId = opts?.userMessage?.id ?? opts?.sendId ?? randomUUID();
   const instance = workChoice && selectedInstance ? workDriver.forTurn(selectedInstance, {
     engine: workChoice.engine, turnId: workTurnId, workspace: workChoice.workspace,
+    grant: workChoice.grant,
     target: currentWorkTarget(botId, threadId, workTurnId, turnSelection, workChoice.grant),
     origin: () => {
       const id = directRequestOwners.get(threadId)?.messageId;
