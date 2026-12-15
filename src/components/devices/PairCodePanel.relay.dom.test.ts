@@ -6,7 +6,7 @@ import { setLocale } from "@/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const RELAY_INVITE = "openmausbot://pair?address=relay-only.invalid%3A443&token=t0k&name=VPS&e2e=eyJoIjoiaCJ9";
+const RELAY_INVITE = "deepseek-bot://pair?address=relay-only.invalid%3A443&token=t0k&name=VPS&e2e=eyJoIjoiaCJ9";
 let offer: Record<string, unknown> = {};
 vi.mock("@/state/api", () => ({
   api: async (path: string, init?: { method?: string }) => path === "/api/auth/pairing" && init?.method === "POST" ? offer

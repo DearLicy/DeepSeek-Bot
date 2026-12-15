@@ -433,7 +433,7 @@ test("a capture lands in the input under it in the app's own session; more captu
   assert.equal(JSON.parse(h.helper().written.at(-1)).accent, "#ff0000");
   card.webContents.emit("ipc-message", {}, "point-card:open-in-app", { botId: "scout", threadId: "t-1" });
   card.webContents.emit("ipc-message", {}, "point-card:open-in-app", { botId: "../x", threadId: "t-1" });
-  assert.deepEqual(h.links, ["openmausbot://thread/t-1?bot=scout"]);
+  assert.deepEqual(h.links, ["deepseek-bot://thread/t-1?bot=scout"]);
 
   card.webContents.emit("ipc-message", {}, "point-card:allow-screen");
   assert.deepEqual(JSON.parse(h.helper().written.at(-1)), { type: "ask-screen-access" });

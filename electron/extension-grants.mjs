@@ -12,7 +12,7 @@ export const MAUSBOT_PRODUCTION_ID = null;
 export const MAUSBOT_LABEL = "MausBot (Chrome)";
 export const GATHER_MS = 20_000;
 export const ISSUER_MS = 10_000;
-/** What main asks an OpenMausBot place for: a code lives three minutes (a place's minimum is one). */
+/** What main asks a DeepSeek Bot place for: a code lives three minutes (a place's minimum is one). */
 export const CODE_TTL_MS = 180_000;
 const LOGIN = "/api/auth/extension-login";
 const INSTALLATION = /^mbx_[A-Za-z0-9_-]{22}$/;
@@ -280,7 +280,7 @@ export function createGrantIssuers({ fetch: plainFetch, cookieFetch, account, as
     async identity(place) {
       const described = await json(await plainFetch(`${place.origin}/.well-known/openmausbot/environment`, { cache: "no-store", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(ISSUER_MS) }));
       const id = described.ok ? described.body?.environmentId : null;
-      if (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id)) throw new Error("not an OpenMausBot place");
+      if (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id)) throw new Error("not a DeepSeek Bot place");
       return { environmentId: id, binds: described.body?.capabilities?.extension?.bind === true };
     },
     async pair(place, { installation, renewal }) {

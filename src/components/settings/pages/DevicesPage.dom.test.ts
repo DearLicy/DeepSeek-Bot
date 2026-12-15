@@ -229,7 +229,7 @@ describe("the Devices page", () => {
   it("names a phone's way in only while that way is on", async () => {
     companion = { ...companion, routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
     await render();
-    expect($("[data-device-row='phone:iphone'] [data-device-route]")?.textContent).toBe("Anywhere, through MausBot");
+    expect($("[data-device-row='phone:iphone'] [data-device-route]")?.textContent).toBe("Anywhere, through DeepSeek Bot");
   });
 
   it("names no way for a phone kept to home whose ways are off, while Anywhere is on, and asks nothing of the person", async () => {
@@ -286,14 +286,14 @@ describe("the Devices page", () => {
   });
 
   it("asks before Uninstall on a server set up over ssh, and uninstalls only on yes", async () => {
-    saved = [...saved, { id: "garage", kind: "remote", name: "Garage NUC", origin: "http://127.0.0.1:47011", ssh: { target: "ada@192.168.1.40", remotePort: 8799, localPort: 47011, folder: ".openmausbot-server" } } as (typeof saved)[number]];
+    saved = [...saved, { id: "garage", kind: "remote", name: "Garage NUC", origin: "http://127.0.0.1:47011", ssh: { target: "ada@192.168.1.40", remotePort: 8799, localPort: 47011, folder: ".deepseek-bot-server" } } as (typeof saved)[number]];
     const uninstall = vi.fn(async () => ({ ok: true as const }));
     (window as unknown as { ogb: Record<string, unknown> }).ogb.serverInstall = { uninstall, onTunnels: (cb: (view: unknown) => void) => { cb({ garage: { state: "up" } }); return () => {}; } };
     await render({ here: true });
     await click("[data-device-node='place:garage']");
     await click("[data-device-details='place:garage'] [data-device-action=uninstall]");
     const dialog = $("[role=alertdialog]");
-    expect(dialog?.querySelector("h2")?.textContent).toBe("Uninstall MausBot from Garage NUC?");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Uninstall DeepSeek Bot from Garage NUC?");
     expect(dialog?.textContent).toContain("This stops it and removes the program. Your bots and data on that machine are kept.");
     const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")];
     expect(buttons().map((button) => button.textContent)).toEqual(["Cancel", "Uninstall"]);
@@ -778,10 +778,10 @@ describe("Add a device, in the page", () => {
     await click("[data-add-device]");
     await click("[data-add-kind=server]");
     expect([...document.querySelectorAll("[data-server-command]")].map((line) => line.textContent)).toEqual([
-      "npx openmausbot account login && npx openmausbot serve --tunnel", "npx openmausbot serve --tailscale",
+      "deepseek-bot account login && deepseek-bot serve --tunnel", "deepseek-bot serve --tailscale",
     ]);
     const why = $("[data-add-server-why]")!;
-    expect(why.textContent).toBe("These start MausBot on that machine. They need Node.js 24 or later; a terminal is the window where you type commands.");
+    expect(why.textContent).toBe("These start DeepSeek Bot on that machine. They need Node.js 24 or later; a terminal is the window where you type commands.");
     expect(why.compareDocumentPosition($("[data-server-command]")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect($("[data-add-panel] [data-place-add=own-server]")).not.toBeNull();
     expect(layers()).toBe(0);
@@ -1267,7 +1267,7 @@ describe("Add a computer's words", () => {
     await click("[data-add-group=computers]");
     await openShareComputerStep();
     expect([...document.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step-state"))).toEqual(["done", "now", "now"]);
-    expect($("[data-step='2']")?.textContent).toContain("On the other computer, install MausBot and Tailscale");
+    expect($("[data-step='2']")?.textContent).toContain("On the other computer, install DeepSeek Bot and Tailscale");
     expect($("[data-add-install-why]")?.textContent).toContain("another computer reaches this one only through Tailscale");
     expect($("[data-add-network-why]")).toBeNull();
     expect($("[data-step='3'] [data-copy-link]")?.className).toContain("ui-button-primary");

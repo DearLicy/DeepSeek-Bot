@@ -33,7 +33,7 @@ it("opening My Cloud from the app needs no click and no code to type", async () 
   vi.stubGlobal("window", { ogb: { workspaces: {} } });
   f.pair.mockResolvedValue({ ok: true });
   const html = render(code);
-  expect(html).toContain("Connecting to this MausBot…");
+  expect(html).toContain("Connecting to this DeepSeek Bot…");
   expect(html).not.toContain("Pairing code"); expect(html).not.toContain("<form");
   f.effects[0](); await flush();
   expect(f.pair).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code }));
@@ -77,7 +77,7 @@ it("a browser keeps the code in the form for the person to confirm", () => {
 
 it("My Cloud says where its connection starts, never 'the code shown on the server'", () => {
   const cloud = pairIntro({ mode: "code", sent: false, email: "", cloudHome: true });
-  expect(cloud).toContain(`choose ${en["cloudHome.connect"]} in the MausBot app`);
+  expect(cloud).toContain(`choose ${en["cloudHome.connect"]} in the DeepSeek Bot app`);
   expect(cloud).toContain(`Settings → ${en["settings.section.cloudAccount"]}`);
   expect(cloud).toContain("on your Plan page");
   expect(cloud).not.toContain("from the server");
@@ -90,7 +90,7 @@ it("a team's Cloud is called by the team's name, a person's own Cloud My Cloud",
   expect(pairTitle(descriptor({ cloudHome: true, cloudTeam: true }), "code")).toBe("Acme Labs");
   expect(pairTitle(descriptor({ cloudHome: true }), "code")).toBe("My Cloud");
   expect(pairTitle(descriptor({}), "email")).toBe("Sign in to Acme Labs");
-  expect(pairTitle(null, "code")).toBe("Connect to this MausBot");
+  expect(pairTitle(null, "code")).toBe("Connect to this DeepSeek Bot");
 });
 
 it("without a code: the command where it works, the app's Settings where the app runs the server, never a command it refuses", () => {
@@ -104,7 +104,7 @@ it("without a code: the command where it works, the app's Settings where the app
   expect(noCodeHint(descriptor("operator", { cloudHome: true }), false)).toBeNull();
   expect(noCodeHint(descriptor("operator", { cloudHome: true, cloudTeam: true }), false)).toBeNull();
   expect(en["pair.noCode.app"]).toContain("Settings → Devices");
-  expect(en["pair.noCode.app"]).not.toContain("openmausbot pair");
+  expect(en["pair.noCode.app"]).not.toContain("deepseek-bot pair");
   expect(en["pair.noCode.reopen"]).toContain("{app}");
 });
 
@@ -118,8 +118,8 @@ it("names a wrong kind of code instead of letting it be sent as a wrong one", ()
 });
 
 it("opens the phone app at this server with the code filled in", () => {
-  expect(openInAppLink("https://maus.example.com", "7kq2m9xdh4tp")).toBe("openmausbot://pair?address=https%3A%2F%2Fmaus.example.com&code=7KQ2-M9XD-H4TP");
-  expect(openInAppLink("http://192.168.1.20:8799", "")).toBe("openmausbot://pair?address=http%3A%2F%2F192.168.1.20%3A8799");
+  expect(openInAppLink("https://maus.example.com", "7kq2m9xdh4tp")).toBe("deepseek-bot://pair?address=https%3A%2F%2Fmaus.example.com&code=7KQ2-M9XD-H4TP");
+  expect(openInAppLink("http://192.168.1.20:8799", "")).toBe("deepseek-bot://pair?address=http%3A%2F%2F192.168.1.20%3A8799");
 });
 
 it("warns only on plain http across the open internet", () => {
@@ -136,8 +136,8 @@ it("asks for the code first, with email sign-in as a link below, and says how to
   const html = render(code);
   expect(html).toContain(en["pair.notEncrypted"].replace("'", "&#x27;"));
   expect(html).toContain(en["pair.fromLink"]);
-  expect(html).toContain("openmausbot://pair?address=http%3A%2F%2F203.0.113.9%3A8799&amp;code=ABCD-EFGH-JK23");
-  expect(html).toContain("npx openmausbot pair");
+  expect(html).toContain("deepseek-bot://pair?address=http%3A%2F%2F203.0.113.9%3A8799&amp;code=ABCD-EFGH-JK23");
+  expect(html).toContain("deepseek-bot pair");
   expect(html.indexOf("<form")).toBeLessThan(html.indexOf(en["pair.code"]));
 });
 
@@ -174,7 +174,7 @@ it("Chrome on Windows sees the pairing form without the phone app's line", () =>
   const html = render(null);
   expect(html).toContain(">Connect</button>");
   expect(html).not.toContain(en["pair.onPhone"]);
-  expect(html).not.toContain("openmausbot://pair");
+  expect(html).not.toContain("deepseek-bot://pair");
 });
 
 it("in the app, a saved server's sign-in page has a way back to This computer that goes there on click; this computer's own page and a browser don't", async () => {

@@ -10,7 +10,7 @@ test("a started program is kept under a fixed name: never its folder, its argume
   assert.equal(programName("C:\\Windows\\System32\\reg.exe"), "reg");
   assert.equal(programName("scutil --proxy", { shell: true }), "scutil");
   assert.equal(programName("scutil --proxy"), "other");
-  assert.equal(programName("/Users/ada/Library/Application Support/OpenMausBot/bin/cua-driver"), "cua-driver");
+  assert.equal(programName("/Users/ada/Library/Application Support/DeepSeek Bot/bin/cua-driver"), "cua-driver");
   assert.equal(programName("/Users/ada/Library/Application Support/ioreg helper/tool", { shell: true }), "other");
   assert.equal(programName("/Users/ada/Projects/acme-merger/bin/lookup_customer"), "other");
   assert.equal(programName("/Users/ada/ioreg-secrets/tool"), "other");
@@ -24,7 +24,7 @@ test("a request is kept as the kind of its host; this computer is not a request 
   assert.equal(hostKind("https://accounts.openmausbot.com/token?code=abc"), "accounts");
   assert.equal(hostKind("https://omb-u-1.fly.dev/api/bots"), "cloud");
   assert.equal(hostKind(new URL("https://c-opaque.openmausbot.com/x")), "cloud");
-  assert.equal(hostKind({ url: "https://github.com/milind-soni/OpenMausBot/releases" }), "updates");
+  assert.equal(hostKind({ url: "https://github.com/DearLicy/DeepSeek-Bot/releases" }), "updates");
   assert.equal(hostKind("https://raw.githubusercontent.com/x/y"), "updates");
   assert.equal(hostKind("https://intranet.acme.test/q?token=abc"), "other");
   assert.equal(hostKind("https://github.com.evil.test/"), "other");

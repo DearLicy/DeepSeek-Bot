@@ -98,8 +98,8 @@ test("a fresh Linux machine: install, start, tunnel, pair, then saved with its s
   assert.deepEqual(view.notes, ["linger"]);
   assert.equal(view.machine.user, "maus");
   assert.deepEqual(client.runs.map((run) => run.target), Array(4).fill("maus@10.0.0.5"));
-  assert.deepEqual(tunnels.opened.get("new-id"), { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_001, folder: ".openmausbot-server" });
-  assert.deepEqual(saved, [{ id: "new-id", origin: "http://127.0.0.1:47001", name: "Box", ssh: { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_001, folder: ".openmausbot-server" } }]);
+  assert.deepEqual(tunnels.opened.get("new-id"), { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_001, folder: ".deepseek-bot-server" });
+  assert.deepEqual(saved, [{ id: "new-id", origin: "http://127.0.0.1:47001", name: "Box", ssh: { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_001, folder: ".deepseek-bot-server" } }]);
   const mint = net.calls.find((call) => call.url.endsWith("/api/auth/pairing"));
   assert.equal(mint.session, undefined, "minted with a plain fetch, never the window's session");
   const redeem = net.calls.find((call) => call.url.endsWith("/api/auth/pair"));
@@ -120,7 +120,7 @@ test("a server picked by its Host name is called that; one typed as an address, 
 });
 
 test("running it again on a server already up to date skips the restart and keeps the saved entry and port", async () => {
-  const environments = [{ id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8801, localPort: 47_555, folder: ".openmausbot-server" } }];
+  const environments = [{ id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8801, localPort: 47_555, folder: ".deepseek-bot-server" } }];
   const facts = LINUX.map((fact) => (fact === "installed=none" ? "installed=0.1.193" : fact === "running=no" ? "running=yes" : fact === "port=none" ? "port=8801" : fact));
   const { install, client, saved, net, settled } = setup({ environments, net: fakeFetch({ signedIn: true }), client: fakeClient({ facts, install: ["@@fact port=8801", "@@fact version=0.1.193", "@@done"] }) });
   install.start({ target: "box" });
@@ -221,7 +221,7 @@ test("tunnels: up once the server answers, down with a reason and opened again, 
     fetch: async () => (answering ? json(200, { app: "openmausbot" }) : json(502, {})),
     timers,
   });
-  const ssh = { target: "box", remotePort: 8799, localPort: 47_100, folder: ".openmausbot-server" };
+  const ssh = { target: "box", remotePort: 8799, localPort: 47_100, folder: ".deepseek-bot-server" };
   tunnels.sync([{ id: "a", ssh }, { id: "plain", origin: "https://x" }]);
   assert.equal(await tunnels.ready("a", 500), true);
   assert.deepEqual(tunnels.view(), { a: { state: "up" } });
@@ -278,7 +278,7 @@ test("one install reached by another name is the entry already saved; template c
   const ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
   const installing = (id) => ["@@step package", ...(id ? [`@@fact install_id=${id}`] : []), "@@fact port=8799", "@@fact version=0.1.193", "@@done"];
   const key = installKey({ install_id: ID, user: "maus" });
-  const saved0 = { id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8799, localPort: 47_555, folder: ".openmausbot-server", install: key } };
+  const saved0 = { id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8799, localPort: 47_555, folder: ".deepseek-bot-server", install: key } };
   // Machines cloned from one template share the machine id, host keys, host name, user and folder: only the id each
   // install wrote tells them apart.
   const template = { machine_id: "4c4c4544004d3510804bb4c04f4e3732", hostname: "ubuntu" };
@@ -286,7 +286,7 @@ test("one install reached by another name is the entry already saved; template c
   const same = setup({ environments: [saved0], net: fakeFetch({ signedIn: true }), client: fakeClient({ facts: withFacts(template), install: installing(ID) }) });
   same.install.start({ target: "maus@10.0.0.5" });
   assert.equal((await same.settled()).status, "done");
-  assert.deepEqual(same.saved, [{ id: "kept", origin: "http://127.0.0.1:47555", name: "Box", ssh: { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_555, folder: ".openmausbot-server", install: key } }]);
+  assert.deepEqual(same.saved, [{ id: "kept", origin: "http://127.0.0.1:47555", name: "Box", ssh: { target: "maus@10.0.0.5", remotePort: 8799, localPort: 47_555, folder: ".deepseek-bot-server", install: key } }]);
   assert.deepEqual([...same.tunnels.opened.keys()], ["kept"]);
   assert.equal(same.net.calls.some((call) => call.url.endsWith("/api/auth/pairing")), false, "still signed in: no second sign-in");
 
@@ -367,7 +367,7 @@ test("a home that can't run programs stops at the check, with its own reason", a
 
 test("uninstall while a setup still runs there says busy and forgets nothing", async () => {
   const client = { runs: [], async run(_target, _script, { onLine }) { onLine?.("@@fail busy Another setup is running there"); return { code: 1, stderr: "" }; } };
-  const environments = [{ id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8799, localPort: 47_555, folder: ".openmausbot-server" } }];
+  const environments = [{ id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8799, localPort: 47_555, folder: ".deepseek-bot-server" } }];
   const { install, tunnels } = setup({ client, environments });
   assert.deepEqual(await install.uninstall("kept"), { ok: false, problem: "busy" });
   assert.deepEqual(tunnels.stopped, []);

@@ -148,7 +148,7 @@ it("makes clips with a ModelGo connection: the key's priced models, its key row,
   expect([...select("Model").options].map((option) => option.textContent)).toEqual(["Google: Veo 3.1 Lite · $0.05/s", "HeyGen: HeyGen Video · $0.04/s"]);
   expect(container.querySelector('[data-media-connection="modelgo"]')?.textContent).toContain("Uses your ModelGo connection");
   await act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Test")!.click(); });
-  expect(container.textContent).toContain("ModelGo has veo-3.1-lite, but not on an API MausBot can make clips with (it needs ModelGo's task API). Pick another model.");
+  expect(container.textContent).toContain("ModelGo has veo-3.1-lite, but not on an API DeepSeek Bot can make clips with (it needs ModelGo's task API). Pick another model.");
   await act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Change key")!.click(); });
   expect(fixture.go).toHaveBeenCalledWith("ai", "ai-keys");
   await act(async () => { root!.render(createElement(KeyFocusProbe)); });

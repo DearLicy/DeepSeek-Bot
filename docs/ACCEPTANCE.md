@@ -5,7 +5,7 @@
 | 阶段 | 可复核的验收证据 | 状态 |
 |---|---|---|
 | P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
-| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | 待验证 |
+| P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | 已分离应用身份，等候品牌版 CI 与逐屏验收 |
 | P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | 待验证 |
 | P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
 | P4 协作 | 授权、记忆隔离、定时与多 Bot 交接 | 待验证 |
@@ -20,6 +20,12 @@
 - 旧站首页在迁移前返回 HTTP 200，版本为 0.1.4。未切换 Pages 发布源。
 
 - [6bb3226 原版回归](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) 全部通过。Chromium 141 通过一次性码实际配对，验证 /api/bots 和 /api/config 均为 200，46 次成功 API 请求，未记录页面异常或 5xx。已人工查看 1280×778 的欢迎页、侧栏主页和 Bot 菜单，焦点及菜单开关断言通过。[下载原版截图、脱敏 DOM 与 first.json](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676/artifacts/16876497484)，归档 SHA-256 为 `4f694b620708c48608209878d27411c4948f5bcf5e7de6cffdc7931054880f86`。
+
+## P1 对照办法
+
+用导入提交和当前分支分别构建同一份原版入口，以固定浏览器时钟和同一批脚本数据进行对照。每组记录配对、首启、主页、侧栏及折叠、编辑、模型菜单、计算机、应用、设置、频道、长对话、审批。截图与 DOM 由 Chromium 从运行中的服务采集。对话及审批使用上游模拟引擎，独立于真实 DSH 和官方计费验证。
+
+[第一次逐屏预演](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49534743657) 遇到 runner 容器目录清理权限错误。已采用原工程的 noHostContainerEnv，在临时目录清理前写入诊断。当前状态以工作流和后续复核记录为准。
 
 ## 旧原型证据
 

@@ -42,11 +42,11 @@ describe("paired phones", () => {
     const rowFor = (device: PhoneDevice, controller: PhoneSetupController, onPairAgain?: () => void) =>
       createElement(PhoneControls, { device, c: { ...controller, state: state() } as PhoneSetupController, onPairAgain });
     const markup = renderToStaticMarkup(rowFor(phone(), retired, () => {}));
-    expect(markup).toContain("This phone has an older MausBot app. Update the app, then open it once on the same Wi-Fi as this computer. If that doesn&#x27;t reconnect it, pair it again here.");
+    expect(markup).toContain("This phone has an older DeepSeek Bot app. Update the app, then open it once on the same Wi-Fi as this computer. If that doesn&#x27;t reconnect it, pair it again here.");
     expect(markup).toMatch(/<button type="button"[^>]*data-pair-again=""[^>]*>Pair again<\/button>/);
     expect(renderToStaticMarkup(rowFor(phone(), retired)), "no way to pair from here: no button").not.toContain("Pair again");
-    expect(renderToStaticMarkup(rowFor(phone({ e2eAt: NOW }), retired, () => {})), "a phone on the encrypted connection").not.toContain("older MausBot app");
-    expect(renderToStaticMarkup(rowFor(phone(), c, () => {})), "the link not ended").not.toContain("older MausBot app");
+    expect(renderToStaticMarkup(rowFor(phone({ e2eAt: NOW }), retired, () => {})), "a phone on the encrypted connection").not.toContain("older DeepSeek Bot app");
+    expect(renderToStaticMarkup(rowFor(phone(), c, () => {})), "the link not ended").not.toContain("older DeepSeek Bot app");
   });
 
   it("lists connected phones first, then the most recently seen", () => {

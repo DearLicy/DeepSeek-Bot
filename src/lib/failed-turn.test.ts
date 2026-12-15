@@ -95,8 +95,8 @@ describe("a failed turn the server words as a notice", () => {
   it("previews in the person's language with its code, and in English without one", () => {
     setLocale("pt-br");
     try {
-      expect(activityPreview(restarted, undefined)).toBe("Sessão interrompida: o OpenMausBot reiniciou.");
-      expect(activityPreview({ name: restarted.name, ok: false }, undefined)).toBe("turn interrupted — OpenMausBot restarted");
+      expect(activityPreview(restarted, undefined)).toBe("Sessão interrompida: o DeepSeek Bot reiniciou.");
+      expect(activityPreview({ name: restarted.name, ok: false }, undefined)).toBe("turn interrupted — DeepSeek Bot restarted");
     } finally {
       setLocale("en");
     }

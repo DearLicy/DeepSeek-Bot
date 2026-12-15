@@ -144,7 +144,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   // On screen now: counted seen as it showed, it stays up until it is closed.
   const [cloudOfferOpen, setCloudOfferOpen] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState<UpgradePopupView | null>(null);
-  const consentHere = (local || viewer?.cloudHome === true) && brandStatus().source !== "file";
+  const consentHere = promotions && (local || viewer?.cloudHome === true) && brandStatus().source !== "file";
   const consent = useUpdatesConsent(consentHere ? updatesConsentBridge() : undefined);
   const [consentDone, setConsentDone] = useState(false);
   const updater = useUpdaterState();

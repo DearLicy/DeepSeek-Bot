@@ -1280,6 +1280,7 @@ export function useIndexServer(options: { starterChief?: boolean } = {}): void {
         ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
         HOME: home,
         USERPROFILE: home,
+        OMB_DATA_DIR: join(home, ".openmausbot"),
         OMB_PORT: String(PORT),
         OMB_WEBHOOK_PORT: String(WEBHOOK_PORT),
         OMB_EXTRA_PATH: fakeDockerDir,

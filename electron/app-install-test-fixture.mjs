@@ -76,11 +76,11 @@ export function mac({ runOk = true, trash = true, enabled = true, desktop = "/Us
     return { code: 0 };
   };
   const shell = trash ? { trashItem: async (p) => { trashed.push(p); await fs.rm(p, { recursive: true }); } } : {};
-  const options = { platform: "darwin", path: path.posix, home: "/Users/u", userData: "/Users/u/Library/Application Support/OpenMausBot", desktop, fs, run, shell, hostBundleId: "com.openmausbot.app", enabled };
-  return { fs, calls, trashed, options, installer: createAppInstaller(options), dir: "/Users/u/Applications/MausBot Apps", desktop };
+  const options = { platform: "darwin", path: path.posix, home: "/Users/u", userData: "/Users/u/Library/Application Support/DeepSeek Bot", desktop, fs, run, shell, hostBundleId: "com.dearlicy.deepseekbot", enabled };
+  return { fs, calls, trashed, options, installer: createAppInstaller(options), dir: "/Users/u/Applications/DeepSeek Bot Apps", desktop };
 }
 
-export function windows({ executable = "C:\\Users\\u\\AppData\\Local\\Programs\\OpenMausBot\\OpenMausBot.exe", desktop = "C:\\Users\\u\\Desktop", makeDesktop = false } = {}) {
+export function windows({ executable = "C:\\Users\\u\\AppData\\Local\\Programs\\DeepSeek Bot\\DeepSeek Bot.exe", desktop = "C:\\Users\\u\\Desktop", makeDesktop = false } = {}) {
   const fs = memoryFs(path.win32);
   if (makeDesktop) fs.entries.set(desktop, { type: "dir" });
   const shortcuts = [];
@@ -93,12 +93,12 @@ export function windows({ executable = "C:\\Users\\u\\AppData\\Local\\Programs\\
     },
     readShortcutLink(file) { return JSON.parse(fs.text(file)); },
   };
-  const options = { platform: "win32", path: path.win32, home: "C:\\Users\\u", userData: "C:\\Users\\u\\AppData\\Roaming\\OpenMausBot", appData: "C:\\Users\\u\\AppData\\Roaming", desktop, fs, shell, executable, resizePng: async (png) => png };
-  return { fs, shortcuts, options, installer: createAppInstaller(options), dir: "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\MausBot Apps", desktop };
+  const options = { platform: "win32", path: path.win32, home: "C:\\Users\\u", userData: "C:\\Users\\u\\AppData\\Roaming\\DeepSeek Bot", appData: "C:\\Users\\u\\AppData\\Roaming", desktop, fs, shell, executable, resizePng: async (png) => png };
+  return { fs, shortcuts, options, installer: createAppInstaller(options), dir: "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\DeepSeek Bot Apps", desktop };
 }
 
 /** `xdg`: what `xdg-user-dir DESKTOP` prints (null: it is not installed); `makeDesktop`: the folder that exists. */
-export function linux({ executable = "/home/u/Apps/OpenMausBot.AppImage", xdg = null, makeDesktop = null } = {}) {
+export function linux({ executable = "/home/u/Apps/DeepSeek-Bot.AppImage", xdg = null, makeDesktop = null } = {}) {
   const fs = memoryFs(path.posix);
   if (makeDesktop) fs.entries.set(makeDesktop, { type: "dir" });
   const runs = [];
@@ -106,6 +106,6 @@ export function linux({ executable = "/home/u/Apps/OpenMausBot.AppImage", xdg = 
     runs.push([file, ...args]);
     return xdg === null ? { code: 127, stdout: "" } : { code: 0, stdout: `${xdg}\n` };
   };
-  const options = { platform: "linux", path: path.posix, home: "/home/u", userData: "/home/u/.config/OpenMausBot", fs, run, executable };
+  const options = { platform: "linux", path: path.posix, home: "/home/u", userData: "/home/u/.config/DeepSeek Bot", fs, run, executable };
   return { fs, runs, options, installer: createAppInstaller(options), dir: "/home/u/.local/share/applications" };
 }

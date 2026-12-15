@@ -120,7 +120,7 @@ export function restorePaths(source: string, destination: string, validSuffix: (
 }
 
 const USER_HOMES = [/^\/Users\/[^/]+$/, /^\/home\/[^/]+$/, /^[A-Za-z]:\\Users\\[^\\]+$/i];
-const homeOf = (dataDir: string) => /^(.+)[\\/]\.openmausbot$/.exec(dataDir)?.[1] ?? null;
+const homeOf = (dataDir: string) => /^(.+)[\\/]\.(?:deepseek-bot|openmausbot)$/.exec(dataDir)?.[1] ?? null;
 
 /** Both data folders at the default place in a person's home folder of the same kind of computer, under another name:
  * the old home folder and the new one. A Cloud home or a data folder set elsewhere gives null. */

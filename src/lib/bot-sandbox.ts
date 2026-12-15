@@ -4,7 +4,7 @@ import { t } from "./i18n";
 
 /** What puts the sandbox on: the installer, run again on the server. */
 export function sandboxInstallCommand(domain: string): string {
-  return `curl -fsSL https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/deploy/install.sh | sudo sh -s -- --domain ${domain || "maus.example.com"}`;
+  return `curl -fsSL https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/deploy/install.sh | sudo sh -s -- --domain ${domain || "maus.example.com"}`;
 }
 
 /** The row's words: what the sandbox does here now, why when it is not on, and the one thing that turns it on. A check

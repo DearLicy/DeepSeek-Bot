@@ -13,6 +13,8 @@ dist-server
 electron/resources/speech-helper
 electron/resources/OpenMausBot Speech.app
 electron/resources/OpenMausBot Pointer.app
+electron/resources/DeepSeek Bot Speech.app
+electron/resources/DeepSeek Bot Pointer.app
 native/pointer/.build
 # stale helper from the removed Teach a skill recorder
 electron/resources/OpenMausBot Recorder.app

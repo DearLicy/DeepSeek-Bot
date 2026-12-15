@@ -21,8 +21,14 @@ const renderBot = (bot: Partial<BotAvatarProps["bot"]>) =>
   );
 
 describe("MausAvatar body", () => {
-  it("wears the cursor when no body is given", () => {
-    expect(render({})).toContain(MASCOT_BODIES.cursor.fit);
+  it("draws the product bubble for new bots and saved cursor profiles, including chrome", () => {
+    const bubble = MASCOT_BODIES.cursor;
+    expect(bubble.name).toBe("Bubble");
+    for (const markup of [render({}), renderBot({ mascotBody: "cursor" }), renderBot({ color: "chrome" })]) {
+      expect(markup).toContain(bubble.fit);
+      expect(markup).toContain(bubble.clip);
+      expect(markup).not.toContain("<image");
+    }
   });
 
   it("draws every shape but the flat cursor with the Open Bot Avatar engine", () => {

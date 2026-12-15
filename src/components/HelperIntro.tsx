@@ -1,3 +1,4 @@
+import { productName } from "@/lib/brand";
 import { X } from "lucide-react";
 
 import { t } from "@/lib/i18n";
@@ -35,7 +36,7 @@ function AdvancedHelperIntro({ botId, threadId, message, answered }: IntroProps)
     teamName: s.config?.team?.name,
   }), sameFields);
   const dispatch = useStoreDispatch();
-  const name = bot?.name ?? "MausBot";
+  const name = bot?.name ?? productName();
   const team = bot?.defaultBot?.person ? teamName : undefined;
   const ask = (key: LocaleKey) => dispatch({ type: "answerCard", botId, threadId, messageId: message.id, answer: t(key) });
   return (

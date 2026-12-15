@@ -35,7 +35,7 @@ async function type(text: string) {
 it("never shows MausBot's code: the person types it, and Connect hands it to main rather than allowing from the page", async () => {
   const connect = vi.fn(async () => ({ ok: true as const }));
   const { fetchMock, root, card, button } = await render(createElement(ExtensionLoginPrompt, { connect }), [waiting()]);
-  expect(card()!.textContent).toContain("Connect MausBot?");
+  expect(card()!.textContent).toContain("Connect DeepSeek Bot?");
   expect(card()!.textContent).toContain("Ada's MacBook");
   expect(card()!.textContent).not.toMatch(/[A-Z2-9]{4}-[A-Z2-9]{4}/);
   expect((button("Connect") as HTMLButtonElement).disabled, "no blind click: Connect waits for the code").toBe(true);
@@ -53,7 +53,7 @@ it("says when the typed code is wrong, then denies from the page, and says so wh
   const { fetchMock, root, card, button } = await render(createElement(ExtensionLoginPrompt, { connect }), [waiting()]);
   await type("AAAA-BBBB");
   await act(async () => { button("Connect").click(); });
-  expect(card()!.querySelector("[role='alert']")!.textContent).toContain("isn't the code MausBot shows");
+  expect(card()!.querySelector("[role='alert']")!.textContent).toContain("isn't the code DeepSeek Bot shows");
   connect.mockImplementation(async () => ({ ok: false as const, reason: "failed" as const }) as never);
   await act(async () => { button("Connect").click(); });
   expect(card()!.querySelector("[role='alert']")!.textContent).toContain("couldn't be connected");

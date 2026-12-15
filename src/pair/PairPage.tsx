@@ -51,7 +51,7 @@ export function codeReady(code: string): boolean {
 export function openInAppLink(origin: string, code: string): string {
   const read = readPairingInput(code);
   const filled = read.kind === "code" ? `&code=${encodeURIComponent(formatPairingCode(read.code))}` : "";
-  return `openmausbot://pair?address=${encodeURIComponent(origin)}${filled}`;
+  return `deepseek-bot://pair?address=${encodeURIComponent(origin)}${filled}`;
 }
 
 /** What to do without a code: the command on a server the CLI runs; on one the desktop app runs, which refuses that command
@@ -331,7 +331,7 @@ export function PairPage({ initialCode, initialEmail = null, reason, reasonKey }
             ) : null}
             {hint === "command" ? (
               <p className="mt-3 text-[13px] text-ink-secondary">
-                {t("pair.noCode")} <code className="select-all rounded bg-inset px-1.5 py-0.5 text-[12px] text-ink">npx openmausbot pair</code>
+                {t("pair.noCode")} <code className="select-all rounded bg-inset px-1.5 py-0.5 text-[12px] text-ink">deepseek-bot pair</code>
               </p>
             ) : hint ? (
               <p className="mt-3 text-[13px] text-ink-secondary">{t(hint === "app" ? "pair.noCode.app" : "pair.noCode.reopen", { app: productName() })}</p>

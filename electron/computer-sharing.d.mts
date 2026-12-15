@@ -6,7 +6,7 @@ export interface SharingState {
   computer: boolean;
   /** Lent to a server of the person's own, which they allowed here: no maintainer flag, and Pause holds it. */
   own?: boolean;
-  /** Lending is paused from the OpenMausBot icon's menu or Settings. */
+  /** Lending is paused from the DeepSeek Bot icon's menu or Settings. */
   paused?: boolean;
   connected?: boolean;
   /** Why it is not connected: "paused", or "not-own" / "machine-changed" once lending to that server ended. */
@@ -104,7 +104,7 @@ export function createComputerSharing(options: {
   file: string;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   environments: () => Workspace[];
-  /** This computer's own OpenMausBot installs, by environment id: what an MCP server kept for it on a Cloud names. */
+  /** This computer's own DeepSeek Bot installs, by environment id: what an MCP server kept for it on a Cloud names. */
   localEnvironments?: () => string[];
   enabled?: () => Promise<boolean>;
   protectedPaths?: string[];
@@ -134,7 +134,7 @@ export function createComputerSharing(options: {
   WebSocket?: typeof globalThis.WebSocket;
   /** The Chrome door's options, for tests: an object with `open` stands in for the door. */
   chrome?: Parameters<typeof import("./device-chrome.mjs").createChromeDoor>[0];
-  /** The ports this app's own OpenMausBot server is on now: a lent MCP server is never reached there. */
+  /** The ports this app's own DeepSeek Bot server is on now: a lent MCP server is never reached there. */
   serverPorts?: () => number[];
   /** This computer's own check on each connection, for tests: how it looks names up and connects. */
   egress?: Omit<NonNullable<Parameters<typeof import("./device-egress.mjs").createDeviceEgress>[0]>, "seenAs">;

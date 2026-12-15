@@ -33,7 +33,7 @@ export interface HostedMcpApp {
 }
 
 /** AdPlug's tracked sign-up page for this partnership. */
-export const ADPLUG_SIGN_UP = "https://www.adplug.app/?utm_source=MausBot&utm_medium=app&utm_campaign=partnership";
+export const ADPLUG_SIGN_UP = "https://www.adplug.app/";
 
 /** The hosted MCP apps with a one-click card in Plugins. Adding one is adding a row: its card, Connect, Disconnect and
  * Bot access, its row in the MCP list, search, the Connected filter and the count all derive from this table. */

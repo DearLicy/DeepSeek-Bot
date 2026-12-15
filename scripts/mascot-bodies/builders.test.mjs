@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { BODY_DEFS, BODY_IDS } from "./builders.ts";
@@ -36,9 +37,11 @@ describe("body builders", () => {
     }
   });
 
-  it("keeps the cursor outline byte-identical to the shipped artwork", () => {
-    const cursor = BODY_DEFS.find(s => s.id === "cursor");
-    expect(cursor.d.startsWith("M0 0 C1.12815992 0.94880479")).toBe(true);
-    expect(cursor.d.trimEnd().endsWith("-21.34867451 -18.24899383 0 0 Z")).toBe(true);
+  it("uses the product bubble for existing cursor profiles and the desktop and Web icons", () => {
+    const bubble = BODY_DEFS.find(s => s.id === "cursor");
+    expect(bubble.name).toBe("Bubble");
+    const icon = readFileSync(new URL("../../public/app-icon.svg", import.meta.url), "utf8");
+    expect(icon).toContain(`d="${bubble.d}"`);
+    expect(readFileSync(new URL("../../build/icon.svg", import.meta.url), "utf8")).toBe(icon);
   });
 });

@@ -12,7 +12,7 @@ import { afterLaunchSettles } from "../perf/launch-probe.ts";
 import { BUNDLED_MODEL_MANIFEST, bundledEngineCatalog, engineCatalogFrom } from "./bundled.ts";
 import { parseModelManifest, type ManifestEngine, type ManifestPrice, type ModelManifestData } from "./schema.ts";
 
-export const MODEL_MANIFEST_URL = "https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/server/model-manifest/model-manifest.json";
+export const MODEL_MANIFEST_URL = "https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/server/model-manifest/model-manifest.json";
 export const MANIFEST_DISABLE_ENV = "OMB_DISABLE_MODEL_MANIFEST_FETCH";
 export const MANIFEST_TTL_MS = 60 * 60 * 1000;
 /** GitHub's raw CDN caches about this long, so a shorter window buys nothing. */
@@ -69,7 +69,7 @@ export class ModelManifestStore {
   }
 
   get fetchDisabled(): boolean {
-    return (this.options.env ?? process.env)[MANIFEST_DISABLE_ENV] === "1";
+    return (this.options.env ?? process.env)[MANIFEST_DISABLE_ENV] !== "0";
   }
 
   /** The newest usable manifest. Reads the disk cache once and never waits on the network. */
@@ -231,7 +231,7 @@ let backgroundTimer: ReturnType<typeof setInterval> | undefined;
 
 /** A sleeping machine's timers pause; the on-demand refresh covers the picker when it wakes. */
 export function startModelManifestRefresh(): void {
-  if (backgroundTimer) return;
+  if (backgroundTimer || modelManifest().fetchDisabled) return;
   afterLaunchSettles(() => modelManifest().refreshInBackground()); // a download, after the desktop window is in use
   backgroundTimer = setInterval(() => modelManifest().refreshInBackground(), MANIFEST_TTL_MS);
   backgroundTimer.unref();

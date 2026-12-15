@@ -8,10 +8,10 @@ import { MAIN_COMPILE_CACHE, mainCompileCacheDir, settleCompileCache } from "./m
 
 test("the packaged main process keeps its compile cache in the app's own folder, never where the path changes each launch", () => {
   const userData = path.join(tmpdir(), "omb-user-data");
-  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/Applications/OpenMausBot.app/Contents/Resources", env: {} }), path.join(userData, MAIN_COMPILE_CACHE));
+  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/Applications/DeepSeek Bot.app/Contents/Resources", env: {} }), path.join(userData, MAIN_COMPILE_CACHE));
   assert.equal(mainCompileCacheDir({ packaged: false, userData, resourcesPath: "/x", env: {} }), null);
-  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/tmp/.mount_x/resources", env: { APPIMAGE: "/home/a/OpenMausBot.AppImage" } }), null);
-  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/private/var/folders/x/AppTranslocation/y/d/OpenMausBot.app/Contents/Resources", env: {} }), null);
+  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/tmp/.mount_x/resources", env: { APPIMAGE: "/home/a/DeepSeek-Bot.AppImage" } }), null);
+  assert.equal(mainCompileCacheDir({ packaged: true, userData, resourcesPath: "/private/var/folders/x/AppTranslocation/y/d/DeepSeek Bot.app/Contents/Resources", env: {} }), null);
 });
 
 test("settling writes this launch's entries and removes only other Node versions' directories a day unused", (t) => {

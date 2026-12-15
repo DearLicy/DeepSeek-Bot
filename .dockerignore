@@ -11,6 +11,7 @@ release
 coverage
 test-results
 tmp
+.tmp
 .omb-scratch
 
 # VCS, editor, agent, and local secrets

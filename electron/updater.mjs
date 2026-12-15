@@ -16,6 +16,7 @@ import { canInstallElevated, installPackageElevated } from "./elevated-install.m
 import { releaseSingleInstanceLock } from "./single-instance.mjs";
 import { openBlankTerminal } from "./terminal-launch.mjs";
 import { UPDATE_TEXT } from "./update-errors.mjs";
+import { DESKTOP_RELEASES } from "./desktop-distribution.mjs";
 import { createUpdaterCoordinator } from "./updater-coordinator.mjs";
 import { createQuietInstall, installFailed, launchAfter, LOOK_EVERY_MS, updateSeen } from "./update-when-quiet.mjs";
 
@@ -34,7 +35,7 @@ let prefs = null;
 let quitInstalls = false;
 const stateListeners = new Set();
 /** The person's switch in Settings → Updates. Off: nothing is checked, downloaded or installed until they ask. */
-const automatic = () => prefs?.autoUpdates() !== false;
+const automatic = () => prefs?.autoUpdates() === true;
 const whenAutomatic = (work) => () => { if (automatic()) void work(); };
 
 // Squirrel.Mac stages a download only while this is on, so macOS keeps it; there, off means nothing downloads by itself.
@@ -307,6 +308,7 @@ export function startUpdater(signals = null, given = null) {
   }
   try {
     ({ autoUpdater } = require("./vendor/electron-updater.cjs"));
+    autoUpdater.setFeedURL({ ...DESKTOP_RELEASES });
   } catch {
     updaterCoordinator = null;
     setState({ status: "error", message: UPDATE_TEXT.unavailable, messageCode: "unavailable" });

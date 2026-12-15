@@ -1,5 +1,5 @@
-/** A link in a chat line that opens one page of Settings: `openmausbot://settings/<page>`. */
-export const SETTINGS_LINK_PREFIX = "openmausbot://settings/";
+/** A link in a chat line that opens one page of Settings: `deepseek-bot://settings/<page>`. */
+export const SETTINGS_LINK_PREFIX = "deepseek-bot://settings/";
 
 export const settingsLink = (page: string): string => `${SETTINGS_LINK_PREFIX}${page}`;
 

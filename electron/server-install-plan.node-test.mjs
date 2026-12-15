@@ -43,7 +43,7 @@ test("a target is a Host name or user@host, never something ssh reads as an opti
   for (const bad of ["", "-oProxyCommand=touch /tmp/x", "a b", "me@$(id)", "host;rm", "me@-p", "@host", "me@", "x".repeat(200), "me@host:22", "`id`"]) {
     assert.equal(sshTarget(bad).ok, false, bad);
   }
-  assert.equal(validFolder(".openmausbot-server"), true);
+  assert.equal(validFolder(".deepseek-bot-server"), true);
   assert.equal(validFolder("apps/maus"), true);
   for (const bad of ["../x", "/abs", "a/../b", "a b", "$HOME", "a;b", "", "./a"]) assert.equal(validFolder(bad), false, bad);
 });
@@ -106,14 +106,14 @@ test("install and uninstall scripts take only validated values", () => {
 test("service files quote paths with spaces, quotes, % and $, and refuse line breaks", () => {
   const layout = serviceLayout({ home: "/home/it's 100% $me", port: 8801 });
   const unit = userSystemdUnit(layout);
-  assert.match(unit, /^ExecStart="\/home\/it's 100%% \$\$me\/\.openmausbot-server\/node\/24\.22\.0\/bin\/node" .* "serve" "--port" "8801" "--data-dir" /m);
-  assert.match(unit, /^Environment="OMB_DATA_DIR=\/home\/it's 100%% \$\$me\/\.openmausbot-server\/data"$/m);
+  assert.match(unit, /^ExecStart="\/home\/it's 100%% \$\$me\/\.deepseek-bot-server\/node\/24\.22\.0\/bin\/node" .* "serve" "--port" "8801" "--data-dir" /m);
+  assert.match(unit, /^Environment="OMB_DATA_DIR=\/home\/it's 100%% \$\$me\/\.deepseek-bot-server\/data"$/m);
   assert.match(unit, /^WantedBy=default\.target$/m);
   assert.match(unit, /^Environment="OMB_INSTALLED_BY=desktop-ssh"$/m, "the server knows this app updates it");
   assert.doesNotMatch(unit, /^User=/m);
   const plist = userLaunchdPlist(serviceLayout({ home: "/Users/a&b <c>", port: 8799 }));
-  assert.match(plist, /<string>\/Users\/a&amp;b &lt;c&gt;\/\.openmausbot-server\/data<\/string>/);
-  assert.match(plist, /<string>com\.openmausbot\.server<\/string>/);
+  assert.match(plist, /<string>\/Users\/a&amp;b &lt;c&gt;\/\.deepseek-bot-server\/data<\/string>/);
+  assert.match(plist, /<string>com\.dearlicy\.deepseekbot\.server<\/string>/);
   assert.throws(() => serviceLayout({ home: "/home/a\nExecStartPre=/bin/evil", port: 8799 }) && userSystemdUnit(serviceLayout({ home: "/home/a\nx", port: 8799 })), /line break/);
 });
 
@@ -151,9 +151,9 @@ test("the renderer's Advanced defaults are the install's", () => {
 });
 
 /** A home with an install folder whose Node.js is this one and whose npm is a stand-in: it "installs" a version by
- * writing its files and leaves a cache where npm_config_cache points. In the home: `npm-published` lists the versions
- * npm has (any, when absent; the newest last), `npmfail` makes installs fail, `npmslow` makes them take a few seconds,
- * `npmviewslow` does the same for lookups. */
+ * writing its files and leaves a cache where npm_config_cache points. In the home: `releases` lists the versions
+ * GitHub has (any, when absent; the newest last), `npmfail` makes installs fail, `npmslow` makes them take a few seconds,
+ * `lookupslow` does the same for lookups. */
 function fakeInstallHome() {
   const home = mkdtempSync(join(tmpdir(), "omb-install-"));
   const root = join(home, DEFAULT_INSTALL_FOLDER);
@@ -161,21 +161,40 @@ function fakeInstallHome() {
   mkdirSync(join(root, "app"), { recursive: true });
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "node"), `#!/bin/sh\nexec ${shellQuote(process.execPath)} "$@"\n`);
+  writeFileSync(join(bin, "curl"), [
+    "#!/bin/sh",
+    "while [ \"$#\" -gt 3 ]; do shift; done",
+    "[ \"$1\" = \"-o\" ] || exit 1",
+    "out=$2 url=$3",
+    "L=\"$HOME/releases\"",
+    "case \"$url\" in",
+    "  https://api.github.com/repos/DearLicy/DeepSeek-Bot/releases/latest)",
+    "    printf '{\"tag_name\":\"v%s\"}' \"$(tail -n 1 \"$L\")\" >\"$out\"; exit;;",
+    "  https://github.com/DearLicy/DeepSeek-Bot/releases/download/v*) ;;",
+    "  *) exit 1;;",
+    "esac",
+    "v=${url##*/DeepSeek-Bot-server-}; v=${v%.sha256}; v=${v%.tgz}",
+    "[ \"$url\" = \"https://github.com/DearLicy/DeepSeek-Bot/releases/download/v$v/DeepSeek-Bot-server-$v.tgz\" ] && { cp \"$HOME/archive.tgz\" \"$out\"; exit; }",
+    "[ ! -f \"$HOME/lookupslow\" ] || sleep 2",
+    "[ ! -f \"$L\" ] || grep -qx \"$v\" \"$L\" || exit 1",
+    "[ ! -f \"$HOME/wrongversion\" ] || v=9.9.9",
+    "mkdir -p \"$HOME/package\"",
+    "printf '{\"name\":\"deepseek-bot\",\"version\":\"%s\"}' \"$v\" > \"$HOME/package/package.json\"",
+    "tar -czf \"$HOME/archive.tgz\" -C \"$HOME\" package",
+    "if [ -f \"$HOME/badsha\" ]; then echo invalid > \"$out\"",
+    "elif command -v sha256sum >/dev/null; then sha256sum \"$HOME/archive.tgz\" > \"$out\"",
+    "else shasum -a 256 \"$HOME/archive.tgz\" > \"$out\"; fi",
+  ].join("\n") + "\n");
+  chmodSync(join(bin, "curl"), 0o755);
   writeFileSync(join(bin, "npm"), [
     "#!/bin/sh",
     "printf '%s\\n' \"${npm_config_cache:-unset}\" >>\"$HOME/npm-cache-seen\"",
-    "L=\"$HOME/npm-published\"",
-    "case \"$1\" in",
-    "  view) [ -f \"$HOME/npmviewslow\" ] && sleep 2; case \"$2\" in",
-    "    openmausbot@*) V=${2#openmausbot@}; if [ ! -f \"$L\" ] || grep -qx \"$V\" \"$L\"; then echo \"$V\"; fi;;",
-    "    *) if [ -f \"$L\" ]; then tail -n 1 \"$L\"; else echo 0.1.9; fi;;",
-    "  esac;;",
-    "  install)",
-    "    [ -f \"$HOME/npmfail\" ] && { echo 'npm ERR! network' >&2; exit 1; }",
-    "    [ -f \"$HOME/npmslow\" ] && sleep 3",
-    "    D=\"$3/node_modules/openmausbot\"; mkdir -p \"$D/dist-server\" \"$npm_config_cache\"; echo x >\"$D/dist-server/openmausbot.js\"",
-    "    printf '{\\n  \"version\": \"%s\"\\n}\\n' \"${4#openmausbot@}\" >\"$D/package.json\"; head -c 200000 /dev/zero >\"$npm_config_cache/blob\";;",
-    "esac",
+    "[ \"$1\" = install ] && [ -f \"$4\" ] || exit 1",
+    "[ -f \"$HOME/npmfail\" ] && { echo 'npm ERR! network' >&2; exit 1; }",
+    "[ -f \"$HOME/npmslow\" ] && sleep 3",
+    "D=\"$3/node_modules/deepseek-bot\"; mkdir -p \"$D/dist-server\" \"$npm_config_cache\"; echo x >\"$D/dist-server/openmausbot.js\"",
+    "tar -xOzf \"$4\" package/package.json > \"$D/package.json\"",
+    "head -c 200000 /dev/zero >\"$npm_config_cache/blob\"",
   ].join("\n") + "\n");
   chmodSync(join(bin, "node"), 0o755);
   chmodSync(join(bin, "npm"), 0o755);
@@ -187,8 +206,8 @@ function fakeInstallHome() {
   const install = (version, options = {}) => run(installScript({ version, platform: "linux-x64", ...options }));
   /** An app folder as an install leaves it. */
   const version = (name) => {
-    mkdirSync(join(root, "app", name, "node_modules", "openmausbot", "dist-server"), { recursive: true });
-    writeFileSync(join(root, "app", name, "node_modules", "openmausbot", "dist-server", "openmausbot.js"), "x");
+    mkdirSync(join(root, "app", name, "node_modules", "deepseek-bot", "dist-server"), { recursive: true });
+    writeFileSync(join(root, "app", name, "node_modules", "deepseek-bot", "dist-server", "openmausbot.js"), "x");
   };
   const apps = () => readdirSync(join(root, "app")).sort();
   const link = (name) => { try { return readlinkSync(join(root, name)); } catch { return null; } };
@@ -391,7 +410,7 @@ test("a cancel or a dropped connection mid-install leaves the new version ready 
         await until(() => run.out.includes("@@step package"));
         hangUp(run);
         assert.equal(await run.done, 3);
-        assert.ok(existsSync(join(box.root, "app", "0.1.191", "node_modules", "openmausbot", "dist-server", "openmausbot.js")), "the download finished");
+        assert.ok(existsSync(join(box.root, "app", "0.1.191", "node_modules", "deepseek-bot", "dist-server", "openmausbot.js")), "the download finished");
         assert.equal(box.link("current"), "app/0.1.190", "still the version that was checked to answer");
         assert.equal(existsSync(join(box.root, ".lock")), false, "the lock is let go");
         // The next run finds it ready: no download, and it switches (then start checks it and can go back).
@@ -409,7 +428,7 @@ test("a cancel or a dropped connection mid-install leaves the new version ready 
     try {
       box.version("0.1.190");
       symlinkSync("app/0.1.190", join(box.root, "current"));
-      writeFileSync(join(box.home, "npmviewslow"), "");
+      writeFileSync(join(box.home, "lookupslow"), "");
       // Named as the unread line would be: a leaked line read as a path to remove would take it.
       writeFileSync(join(box.home, "@@step package"), "x");
       const run = background(box, installScript({ version: "0.1.191", platform: "linux-x64" }));
@@ -424,30 +443,30 @@ test("a cancel or a dropped connection mid-install leaves the new version ready 
   });
 });
 
-test("never older than the version there: an app version not on npm falls back no lower than it", posix, () => {
+test("an unavailable tag falls back to a verified release without downgrading the installed server", posix, () => {
   const box = fakeInstallHome();
   try {
-    writeFileSync(join(box.home, "npm-published"), "0.1.190\n0.1.195\n");
+    writeFileSync(join(box.home, "releases"), "0.1.190\n0.1.195\n");
     box.version("0.1.200");
     symlinkSync("app/0.1.200", join(box.root, "current"));
-    // This app's 0.1.201 isn't on npm and npm's newest (0.1.195) is older than 0.1.200: 0.1.200 is repaired as it is.
+    // This app's 0.1.201 isn't available and the latest release (0.1.195) is older than 0.1.200: 0.1.200 is repaired as it is.
     const kept = box.install("0.1.201", { floor: "0.1.200" });
     assert.equal(kept.code, 0, kept.out);
     assert.match(kept.out, /^@@fact version=0\.1\.200$/m);
     assert.equal(box.link("current"), "app/0.1.200");
-    // The version there is gone from disk and isn't on npm: stop, never install 0.1.195 over it.
+    // The version there is gone from disk and isn't available: stop, never install 0.1.195 over it.
     rmSync(join(box.root, "app", "0.1.200"), { recursive: true });
     const missing = box.install("0.1.200", { floor: "0.1.200" });
     assert.match(missing.out, /^@@fail newerMissing /m);
     assert.deepEqual(box.apps(), []);
-    // With nothing there to keep, the newest on npm is fine.
+    // With nothing there to keep, the latest published release is fine.
     rmSync(join(box.root, "current"));
     assert.match(box.install("0.1.201").out, /^@@fact version=0\.1\.195$/m);
-    // npm answering with something that isn't strictly a version is never used as one.
+    // A malformed release tag cannot choose a version.
     for (const junk of ["0.1", "1..2", "0.1.2.3"]) {
-      writeFileSync(join(box.home, "npm-published"), `0.1.190\n${junk}\n`);
+      writeFileSync(join(box.home, "releases"), `0.1.190\n${junk}\n`);
       const out = box.install("0.1.202").out;
-      assert.match(out, /^@@fact version=0\.1\.202$/m, junk);
+      assert.match(out, /^@@fail download /m, junk);
       assert.equal(existsSync(join(box.root, "app", junk)), false, junk);
     }
   } finally { box.done(); }
@@ -460,7 +479,7 @@ test("the preflight reads a pre-release as it is, and counts old versions as roo
       box.version(version);
       writeFileSync(join(box.root, "app", version, "blob"), Buffer.alloc(3 * 1024 * 1024, 1));
     }
-    writeFileSync(join(box.root, "app", "3.0.0-beta.1", "node_modules", "openmausbot", "package.json"), '{\n  "name": "openmausbot",\n  "version": "3.0.0-beta.1"\n}\n');
+    writeFileSync(join(box.root, "app", "3.0.0-beta.1", "node_modules", "deepseek-bot", "package.json"), '{\n  "name": "deepseek-bot",\n  "version": "3.0.0-beta.1"\n}\n');
     symlinkSync("app/3.0.0-beta.1", join(box.root, "current"));
     symlinkSync("app/0.1.192", join(box.root, "previous"));
     // 0.1.199 is the version this app installs: already there, so kept, not room.
@@ -480,6 +499,20 @@ test("the verdict: room old versions take counts as free, and a home that can't 
   assert.equal(preflightVerdict({ ...facts, disk_mb: "300", reclaim_mb: "junk" }).blocker, "disk");
   assert.equal(preflightVerdict({ ...facts, disk_mb: "9000", exec: "no" }).blocker, "noexec");
   assert.equal(preflightVerdict({ ...facts, disk_mb: "9000", exec: "unknown" }).ok, true, "only a failed run refuses");
+});
+
+test("a bad checksum or a wrong version never reaches npm or activates an install", posix, () => {
+  for (const [flag, reason] of [["badsha", "checksum"], ["wrongversion", "package"]]) {
+    const box = fakeInstallHome();
+    try {
+      writeFileSync(join(box.home, flag), "");
+      const result = box.install("0.1.206");
+      assert.equal(result.code, 1);
+      assert.match(result.out, new RegExp("@@fail " + reason));
+      assert.equal(existsSync(join(box.home, "npm-cache-seen")), false);
+      assert.equal(box.link("current"), null);
+    } finally { box.done(); }
+  }
 });
 
 test("downloads give up on a stalled connection and try again, with the download failure as before", () => {

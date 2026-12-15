@@ -3,8 +3,10 @@
 import module from "node:module";
 import { app } from "electron";
 
+import { configureDesktop } from "./desktop-distribution.mjs";
 import { mainCompileCacheDir, settleCompileCache } from "./main-compile-cache.mjs";
 
+configureDesktop(app);
 const root = mainCompileCacheDir({ packaged: app.isPackaged, userData: app.getPath("userData"), resourcesPath: process.resourcesPath });
 let enabled = false;
 if (root) {

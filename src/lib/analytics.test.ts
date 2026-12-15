@@ -62,6 +62,8 @@ const baseStorage = {
 vi.stubGlobal("localStorage", baseStorage);
 
 beforeEach(() => {
+  vi.stubEnv("VITE_DSB_USAGE_PROJECT", "fixture-project");
+  vi.stubEnv("VITE_DSB_USAGE_ORIGIN", "https://metrics.example");
   store.clear();
   ph.loads = 0;
   ph.fail = false;
@@ -75,11 +77,15 @@ beforeEach(() => {
   ph.optIns = [];
 });
 // Restored in afterEach: an inline restore would be skipped when an assertion fails mid-test.
-afterEach(() => vi.stubGlobal("localStorage", baseStorage));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.stubGlobal("localStorage", baseStorage);
+});
 
 // resetModules keeps the mocked posthog-js cached, so it is registered again and `loads` counts this graph only.
 // `ready`: the server's settings have arrived and the welcome is behind this page, as on every start after the first.
-async function freshAnalytics({ ready = true } = {}) {
+async function freshAnalytics({ ready = true, consent = true } = {}) {
+  if (consent && !store.has("omb-analytics-opt-out")) store.set("omb-analytics-opt-out", "0");
   vi.resetModules();
   vi.doMock("posthog-js", () => ph.module());
   const analytics = await import("./analytics");
@@ -111,8 +117,29 @@ describe("optAction", () => {
 });
 
 describe("the stored choice", () => {
-  it("is on for a fresh install", () => {
-    expect(analyticsEnabled()).toBe(true);
+  it("stays off by default, even with a configured collector", async () => {
+    const fresh = await freshAnalytics({ consent: false });
+    await fresh.initAnalytics();
+    fresh.track("opened");
+    expect(fresh.analyticsEnabled()).toBe(false);
+    expect(fresh.remoteIconsAllowed()).toBe(false);
+    expect(ph.loads).toBe(0);
+  });
+
+  it.each(["", "http://metrics.example", "https://u@metrics.example", "https://metrics.example/?q=1", "malformed"])("does not load the client with an absent or invalid origin (%s)", async (origin) => {
+    vi.stubEnv("VITE_DSB_USAGE_ORIGIN", origin);
+    const fresh = await freshAnalytics();
+    await fresh.initAnalytics();
+    fresh.track("opened");
+    expect(ph.loads).toBe(0);
+    expect(ph.calls).toEqual([]);
+  });
+
+  it("does not activate a collector without a project", async () => {
+    vi.stubEnv("VITE_DSB_USAGE_PROJECT", undefined);
+    const fresh = await freshAnalytics();
+    await fresh.initAnalytics();
+    expect(ph.loads).toBe(0);
   });
 
   it("survives a restart once opted out", () => {
@@ -144,7 +171,8 @@ describe("the stored choice", () => {
     expect(store.get("omb-installed")).toBeUndefined();
   });
 
-  it("treats unusable storage as a fresh install rather than failing", () => {
+  it("stays off when storage is unavailable", async () => {
+    const fresh = await freshAnalytics({ consent: false });
     vi.stubGlobal("localStorage", {
       getItem: () => {
         throw new Error("denied");
@@ -153,8 +181,8 @@ describe("the stored choice", () => {
         throw new Error("denied");
       },
     });
-    expect(analyticsEnabled()).toBe(true);
-    expect(() => setAnalyticsEnabled(false)).not.toThrow();
+    expect(fresh.analyticsEnabled()).toBe(false);
+    expect(() => fresh.setAnalyticsEnabled(false)).not.toThrow();
   });
 });
 
@@ -201,7 +229,7 @@ describe("loading the client", () => {
 
     expect(ph.calls).toEqual(OPENED);
     expect(ph.options).toHaveLength(1);
-    expect(ph.options[0]).toMatchObject({ autocapture: false, disable_surveys: true, advanced_disable_flags: true });
+    expect(ph.options[0]).toMatchObject({ api_host: "https://metrics.example", autocapture: false, disable_surveys: true, advanced_disable_flags: true });
   });
 
   it("forgets the first page's address that PostHog stored for the person", async () => {
@@ -404,7 +432,7 @@ describe("Off the grid", () => {
     await fresh.initAnalytics();
     fresh.track("onboarding_step");
     expect([ph.loads, fresh.analyticsEnabled(), fresh.remoteIconsAllowed()]).toEqual([0, false, false]);
-    expect(store.get("omb-analytics-opt-out")).toBeUndefined();
+    expect(store.get("omb-analytics-opt-out")).toBe("0");
     fresh.serverPrivacyArrived(OFF);
     await vi.waitFor(() => expect(ph.calls).toEqual(OPENED));
     expect(fresh.remoteIconsAllowed()).toBe(true);
@@ -420,19 +448,19 @@ describe("Off the grid", () => {
 });
 
 describe("a first run, before the welcome's question is answered", () => {
-  it("holds every event in memory, then sends them when the box is left ticked", async () => {
-    const fresh = await freshAnalytics({ ready: false });
+  it("drops events collected before the first opt-in", async () => {
+    const fresh = await freshAnalytics({ ready: false, consent: false });
     fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     fresh.track("onboarding_step", { step: "meet" });
     expect(ph.loads).toBe(0);
     expect(store.get("omb-installed")).toBeUndefined();
     fresh.setAnalyticsEnabled(true);
-    await vi.waitFor(() => expect(ph.calls).toEqual([...OPENED, "capture onboarding_step"]));
+    await vi.waitFor(() => expect(ph.calls).toEqual(OPENED));
   });
 
   it("drops them, unsent, when the box is unticked", async () => {
-    const fresh = await freshAnalytics({ ready: false });
+    const fresh = await freshAnalytics({ ready: false, consent: false });
     fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     fresh.track("onboarding_step");
@@ -443,19 +471,20 @@ describe("a first run, before the welcome's question is answered", () => {
     expect(store.get("omb-analytics-opt-out")).toBe("1");
   });
 
-  it("sends them when the welcome ends without asking, keeping the choice so far as the answer", async () => {
-    const fresh = await freshAnalytics({ ready: false });
+  it("keeps usage off when the welcome ends without asking", async () => {
+    const fresh = await freshAnalytics({ ready: false, consent: false });
     fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     fresh.track("onboarding_completed");
     fresh.settleAnalyticsChoice();
-    await vi.waitFor(() => expect(ph.calls).toEqual([...OPENED, "capture onboarding_completed"]));
-    expect(store.get("omb-analytics-opt-out")).toBe("0");
+    await fresh.initAnalytics();
+    expect(ph.loads).toBe(0);
+    expect(store.get("omb-analytics-opt-out")).toBe("1");
   });
 
   it("never turns a kept opt-out back on when the welcome ends without asking", async () => {
     store.set("omb-analytics-opt-out", "1");
-    const fresh = await freshAnalytics({ ready: false });
+    const fresh = await freshAnalytics({ ready: false, consent: false });
     fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     fresh.settleAnalyticsChoice();
@@ -466,18 +495,17 @@ describe("a first run, before the welcome's question is answered", () => {
 
   it("does not wait on a page that already kept a choice", async () => {
     store.set("omb-analytics-opt-out", "0");
-    const fresh = await freshAnalytics({ ready: false });
+    const fresh = await freshAnalytics({ ready: false, consent: false });
     fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     expect(ph.calls).toEqual(OPENED);
   });
 
-  it("keeps at most a hundred events waiting", async () => {
+  it("keeps at most a hundred events waiting after opt-in while awaiting the server", async () => {
     const fresh = await freshAnalytics({ ready: false });
-    fresh.serverPrivacyArrived(undefined);
     await fresh.initAnalytics();
     for (let index = 0; index < 150; index++) fresh.track("step");
-    fresh.setAnalyticsEnabled(true);
+    fresh.serverPrivacyArrived(undefined);
     await vi.waitFor(() => expect(ph.calls.filter((call) => call === "capture step")).toHaveLength(100));
   });
 });

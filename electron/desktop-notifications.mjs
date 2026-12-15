@@ -18,7 +18,7 @@ const REGISTRY_WAIT_MS = 3_000;
 
 /** The system's own notification settings for this app; `?id=` opens its row on macOS 13 and later. */
 export const SETTINGS_URL = Object.freeze({
-  darwin: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.openmausbot.app",
+  darwin: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.dearlicy.deepseekbot",
   win32: "ms-settings:notifications",
 });
 

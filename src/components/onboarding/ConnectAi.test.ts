@@ -277,6 +277,15 @@ describe("connecting an AI on the first screen", () => {
 });
 
 describe("the ModelGo option", () => {
+  beforeEach(() => { f.config = { features: { promotions: true } }; });
+
+  it("keeps the sponsor out of a fresh install", async () => {
+    f.config = {};
+    await show();
+    expect(option()).toBeNull();
+    expect(events()).toEqual([]);
+  });
+
   const URL_EXACT = "https://modelgo.ai/?utm_source=openmausbot&utm_medium=sponsorship&utm_content=app&campaign_id=openmausbot&ad_group_id=app";
   const option = () => host.querySelector("[data-modelgo-option]");
   const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "modelgo_offer").map(([, props]) => props);
@@ -305,8 +314,8 @@ describe("the ModelGo option", () => {
 
   it("is not added on a white-label build, a desktop whose organization refuses it, or a hosted workspace; nor once connected", async () => {
     f.brand = "file"; await show(); expect(option()).toBeNull();
-    f.brand = "default"; f.config = { managedPolicy: { companyModelsOnly: false, allowedEngines: ["codex"] } }; await show(); expect(option()).toBeNull();
-    f.config = {}; await show({ hosted: true }); expect(option()).toBeNull();
+    f.brand = "default"; f.config = { features: { promotions: true }, managedPolicy: { companyModelsOnly: false, allowedEngines: ["codex"] } }; await show(); expect(option()).toBeNull();
+    f.config = { features: { promotions: true } }; await show({ hosted: true }); expect(option()).toBeNull();
     f.instances.push(provider(true)); await show(); expect(option()).toBeNull();
   });
 });

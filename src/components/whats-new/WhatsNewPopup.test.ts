@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
+
+vi.mock("./release-media", () => ({ releaseMedia: (file: string) => "/fixture/" + file }));
 import type { WhatsNewAction, WhatsNewSlide, WhatsNewView } from "@/lib/whats-new";
 
 const { WhatsNewPopup } = await import("./WhatsNewPopup");
@@ -122,11 +124,11 @@ describe("the What's new popup", () => {
     await show(TEAM_ONLY);
     const slide = live();
     expect(title()).toBe(TEAM);
-    expect(slide.textContent).toContain("Everyone chats with the same bots, like one Support bot and one Sales bot, and hands them work. Each person's own MausBot is their inbox: anything for them lands there.");
+    expect(slide.textContent).toContain("Everyone chats with the same bots, like one Support bot and one Sales bot, and hands them work. Each person's own DeepSeek Bot is their inbox: anything for them lands there.");
     for (const point of ["Connected apps, set up once for everyone", "Group chats with teammates and bots together", "Team memory the bots share",
       "Bots hand work to each other across the team", "Choose who can use each bot"]) expect(slide.textContent).toContain(point);
     expect(slide.textContent).toContain("Free for 3 days, then $40/month + tax");
-    expect(slide.querySelector("video")!.getAttribute("aria-label")).toBe("A team's group chat in MausBot: messages from people and bots, each with its replies.");
+    expect(slide.querySelector("video")!.getAttribute("aria-label")).toBe("A team's group chat in DeepSeek Bot: messages from people and bots, each with its replies.");
     expect([...slide.querySelectorAll("button")].map(item => item.textContent)).toEqual(["Start a Team"]);
     expect(button("Next")).toBeUndefined(); expect(button("Back")).toBeUndefined(); expect(button("Slide 1 of 1"), "one slide has no dots").toBeUndefined();
     expect(steps).toEqual([["seen", "team"]]);
@@ -202,7 +204,7 @@ describe("the What's new popup", () => {
     await show(NEW);
     const slide = live();
     expect(title()).toBe(SERVER); expect(live().getAttribute("aria-label")).toBe("Slide 1 of 4");
-    expect(slide.textContent).toContain("Pick a Mac or Linux machine you can sign in to with SSH, like a Mac mini at home or one you rent. MausBot installs itself there and stays connected. It's in Settings → Devices → Add a device → Your own server.");
+    expect(slide.textContent).toContain("Pick a Mac or Linux machine you can sign in to with SSH, like a Mac mini at home or one you rent. DeepSeek Bot installs itself there and stays connected. It's in Settings → Devices → Add a device → Your own server.");
     const clip = slide.querySelector("video")!;
     expect(clip.getAttribute("src")).toMatch(/server-dark\.mp4/); expect(clip.getAttribute("poster")).toMatch(/server-dark\.webp/);
     expect(clip.getAttribute("aria-label")).toBe("Settings, Devices, Add your own server: a machine is picked, each step checks off, and it's ready.");

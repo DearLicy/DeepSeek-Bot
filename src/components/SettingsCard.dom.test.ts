@@ -84,7 +84,7 @@ describe("a settings card in chat", () => {
   it("on a Cloud's page, a browser or another computer's window, says where it is set and draws no switch", async () => {
     f.here = false;
     const chat = await show();
-    expect(chat.querySelector("[data-settings-card-elsewhere]")!.textContent).toBe("This is set on the computer itself: open MausBot there, then Settings → Devices → Private network → Let my other computers connect.");
+    expect(chat.querySelector("[data-settings-card-elsewhere]")!.textContent).toBe("This is set on the computer itself: open DeepSeek Bot there, then Settings → Devices → Private network → Let my other computers connect.");
     expect(chat.querySelector('[role="switch"]')).toBeNull();
     expect(chat.querySelector("button")).toBeNull();
     expect(rowOf(chat)).toBeNull();

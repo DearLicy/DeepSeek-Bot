@@ -3,7 +3,7 @@
 // switch as the pages. Every event goes under this install's analytics id (desktop-prefs.mjs), the one this computer's
 // own page sends under.
 import { randomUUID } from "node:crypto";
-import { desktopPrivacy, usageDataForced } from "./desktop-privacy.mjs";
+import { dailyCheckinForced, desktopPrivacy, usageDataForced } from "./desktop-privacy.mjs";
 import { readLastRunVersion } from "./startup-cache-eviction.mjs";
 
 // The app's own PostHog project; the phc_ token is a write-only public key, the same one the app's pages send with.
@@ -38,7 +38,7 @@ function atLeast(version, minimum) {
 /** A run that sends no analytics whatever its switch says: a development build, the smoke tests, CI. Main keeps to it
  * here, and the pages this desktop shows are told the switch is off (desktop-prefs.mjs). */
 export function analyticsSilenced({ packaged, env }) {
-  return !packaged || env.OMB_SMOKE_TEST === "1" || Boolean(env.CI);
+  return !packaged || env.OMB_SMOKE_TEST === "1" || Boolean(env.CI) || (dailyCheckinForced(env) && usageDataForced(env));
 }
 
 /**

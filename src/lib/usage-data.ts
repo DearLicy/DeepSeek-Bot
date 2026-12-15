@@ -17,15 +17,15 @@ let onboarded = false;
 const listeners = new Set<() => void>();
 const changed = () => { for (const listener of listeners) listener(); };
 
-/** This page's own choice; on until turned off. */
+/** This page shares data only after a saved opt-in. */
 export function localUsageChoice(): boolean {
   if (choice !== undefined) return choice;
   const desktop = desktopSwitch()?.enabled();
   if (typeof desktop === "boolean") return desktop;
   try {
-    return localStorage.getItem(OPT_OUT_KEY) !== "1";
+    return localStorage.getItem(OPT_OUT_KEY) === "0";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -88,10 +88,9 @@ export function analyticsOnboardingPassed() {
   changed();
 }
 
-/** The welcome finished without asking: with no choice kept yet, the default (on) is kept as its answer; a kept choice
- * stands as it is. */
+/** Finishing the welcome without a question cannot grant consent. */
 export function settleAnalyticsChoice() {
   onboarded = true;
   if (choiceSaved()) changed();
-  else void setLocalUsageChoice(true);
+  else void setLocalUsageChoice(false);
 }

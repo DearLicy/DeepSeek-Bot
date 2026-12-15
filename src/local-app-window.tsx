@@ -8,7 +8,7 @@ import { BotEditorStore, initialState, type useStore } from "@/state/store";
 
 /** "Go to chat" from here brings the main window to the app's conversation. */
 function chatLink(threadId: string, botId: string): string {
-  return `openmausbot://thread/${encodeURIComponent(threadId)}?bot=${encodeURIComponent(botId)}`;
+  return `deepseek-bot://thread/${encodeURIComponent(threadId)}?bot=${encodeURIComponent(botId)}`;
 }
 
 export function LocalAppWindow({ id }: { id: string }) {

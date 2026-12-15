@@ -1,7 +1,7 @@
 // announcements/prompts.json: the project's switch for the app's upgrade prompts (server/announcements/prompts.ts reads it,
 // scripts/check-announcements.mjs holds every edit to it). A name in `off` stops that prompt wherever the file is read.
 export const PROMPTS_FILE = "announcements/prompts.json";
-export const PROMPTS_URL = `https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/${PROMPTS_FILE}`;
+export const PROMPTS_URL = `https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/${PROMPTS_FILE}`;
 
 /** `upgrade-cards`: the card in a chat at a limit moment. `cloud-popup`: the MausBot Cloud popup that comes back, and its
  * upgrade form for someone with a plan. */

@@ -153,7 +153,7 @@ export function installLocalAppWindows({
   ipcMain.handle("local-apps:open-chat", (event, link) => {
     const sender = [...open.values()].find((win) => !win.isDestroyed() && win.webContents === event?.sender);
     const chat = chatLinkFrom(link);
-    if (!sender || !chat || !/^openmausbot:\/\/(?:thread|bot)\//i.test(chat)) return false;
+    if (!sender || !chat || !/^deepseek-bot:\/\/(?:thread|bot)\//i.test(chat)) return false;
     return Boolean(openChat(chat));
   });
 

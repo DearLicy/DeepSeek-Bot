@@ -1,3 +1,12 @@
+DeepSeek Bot modifications
+Copyright 2026 DeepSeek Bot contributors
+
+This independent community project modifies the OpenMausBot open-source
+edition at v0.1.206. Changes include application identity, data locations,
+service defaults, privacy controls and release configuration. The upstream
+enterprise directory and upstream publishing automation are excluded.
+Original copyright and third-party notices follow.
+
 OpenMausBot
 Copyright 2026 Milind Soni and OpenMausBot contributors
 

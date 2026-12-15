@@ -46,7 +46,7 @@ it("tells a signed-out visitor of an unnamed server no host name, version or OS"
   flushSync(() => root.render(createElement(PairPage, { initialCode: null })));
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
   await new Promise((settled) => setTimeout(settled, 20));
-  expect(host.querySelector("h1")?.textContent).toBe("Connect to this MausBot");
+  expect(host.querySelector("h1")?.textContent).toBe("Connect to this DeepSeek Bot");
   expect(host.textContent).not.toContain("0.1.200");
   expect(host.textContent).not.toMatch(/Version /);
 });

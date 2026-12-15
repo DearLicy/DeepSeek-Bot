@@ -65,7 +65,7 @@ export function UsageDataRow() {
 export function DailyCheckinRow() {
   const canSave = useOwnerOrAdmin() === true;
   const offTheGrid = useOffTheGrid();
-  const { on, forced } = useStoreSelector((s) => ({ on: s.config?.privacy?.dailyCheckin !== false, forced: Boolean(s.config?.privacy?.dailyCheckinForcedBy) }), sameFields);
+  const { on, forced } = useStoreSelector((s) => ({ on: s.config?.privacy?.dailyCheckin === true, forced: Boolean(s.config?.privacy?.dailyCheckinForcedBy) }), sameFields);
   const dispatch = useStoreDispatch();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

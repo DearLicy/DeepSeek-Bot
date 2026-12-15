@@ -182,7 +182,7 @@ describe("Add a phone's steps", () => {
     expect(input("wifi")).toContain('checked=""');
     expect(input("relay"), "signed out: Anywhere can't be picked yet, and says why").toContain('disabled=""');
     expect(input("relay")).not.toContain('checked=""');
-    expect(html).toContain("Needs a free MausBot sign-in.");
+    expect(html).toContain("Needs a free DeepSeek Bot sign-in.");
     expect(html).not.toContain('type="radio"');
     expect(html).toContain(">Turn on and show code<");
     expect(html).toContain("You can turn these off any time in Devices.");
@@ -200,7 +200,7 @@ describe("route words", () => {
     expect(routeStateText(off, 0)).toBe("Off");
     expect(routeStateText({ on: true, since: NOV_7 }, 0)).toBe("On · waiting for a paired device");
     expect(reachLine({ routes: routes() })).toBe("No way in is on yet.");
-    expect(reachLine({ routes: routes({ tailscale: true, relay: true }) })).toBe("Reaches this computer on your private network and anywhere through MausBot.");
+    expect(reachLine({ routes: routes({ tailscale: true, relay: true }) })).toBe("Reaches this computer on your private network and anywhere through DeepSeek Bot.");
     expect(reachLine({ routes: routes({ wifi: true }) })).toBe("Reaches this computer on the same Wi-Fi.");
   });
 });

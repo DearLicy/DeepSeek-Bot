@@ -28,7 +28,7 @@ export function createKeepAwakeBlocker({ electronBlocker, platform = process.pla
       let child;
       try {
         child = launch(SYSTEMD_INHIBIT, [
-          "--what=sleep", "--mode=block", "--who=OpenMausBot", "--why=Keep this computer awake",
+          "--what=sleep", "--mode=block", "--who=DeepSeek Bot", "--why=Keep this computer awake",
           "--", "/usr/bin/cat",
         ], { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
       } catch (error) {

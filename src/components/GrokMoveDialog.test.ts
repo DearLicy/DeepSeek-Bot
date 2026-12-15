@@ -277,7 +277,7 @@ describe("Move from Grok Bot", () => {
     await act(async () => button("Get the link")!.click());
     await tick();
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Link for Grok Bot"]')!.value).toBe(link);
-    expect(shown()).toContain("open Connect apps, choose Add a custom connector at the bottom, name it MausBot, paste this as the Server URL, then choose Add plugin");
+    expect(shown()).toContain("open Connect apps, choose Add a custom connector at the bottom, name it DeepSeek Bot, paste this as the Server URL, then choose Add plugin");
     await act(async () => button("Add the MausBot bot in Grok Bot")!.click());
     expect(openExternal).toHaveBeenCalledWith("https://x.ai/bot/3i4Tvjckmdk05UwntFeNo");
     expect(host.querySelector("[data-grok-move-arrived]")).toBeNull();
@@ -286,7 +286,7 @@ describe("Move from Grok Bot", () => {
     await act(async () => { vi.advanceTimersByTime(3_000); });
     await tick();
     expect(shown()).toContain("Arrived from Grok Bot: Job Search");
-    expect(shown()).toContain("The link stays on until you turn it off in Settings, and it never changes. What your agents send passes through MausBot's own service on the way to this computer and is not kept there.");
+    expect(shown()).toContain("The link stays on until you turn it off in Settings, and it never changes. What your agents send passes through DeepSeek Bot's own service on the way to this computer and is not kept there.");
     expect(shown()).not.toMatch(/an hour/);
     await act(async () => { vi.advanceTimersByTime(3_000); });
     await tick();
@@ -344,7 +344,7 @@ describe("Move from Grok Bot", () => {
     await tick();
     expect(counts()).toMatchObject({ Pages: 2, Files: 1 });
     expect(host.querySelector("[data-grok-move-pages]")!.textContent).toBe("Pages: Applications, Offers");
-    expect(host.querySelector("[data-grok-move-no-setup]")!.textContent).toBe("Pages or files arrived for Scout, but not the setup. Ask the MausBot bot in Grok Bot to send the setup too, then they come over.");
+    expect(host.querySelector("[data-grok-move-no-setup]")!.textContent).toBe("Pages or files arrived for Scout, but not the setup. Ask the DeepSeek Bot bot in Grok Bot to send the setup too, then they come over.");
     await importIt();
     expect(asked).toEqual([{ botId: "b1", grokName: "Job Search" }]);
     expect(counts()).toMatchObject({ Pages: 2, Files: 1 });
@@ -393,7 +393,7 @@ describe("Move from Grok Bot", () => {
     await paste(EXPORT);
     await importIt();
     expect(counts()).not.toHaveProperty("Pages");
-    expect(shown()).toContain("Pages and files come over through the link: ask the MausBot bot in Grok Bot to send them, then choose Import again.");
+    expect(shown()).toContain("Pages and files come over through the link: ask the DeepSeek Bot bot in Grok Bot to send them, then choose Import again.");
   });
 
   it("leaves the link up when the dialog closes", async () => {
@@ -427,7 +427,7 @@ describe("Move from Grok Bot", () => {
     reach = "connecting";
     await act(async () => { vi.advanceTimersByTime(3_000); });
     await tick();
-    expect(host.querySelector("[data-grok-move-reach]")?.textContent).toBe("On, but MausBot can't get online right now, so your agents can't reach it. It keeps trying, and the link stays the same.");
+    expect(host.querySelector("[data-grok-move-reach]")?.textContent).toBe("On, but DeepSeek Bot can't get online right now, so your agents can't reach it. It keeps trying, and the link stays the same.");
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Link for Grok Bot"]')!.value).toBe("https://broker.test/mcp/move/abc");
     expect(shown().match(/Arrived from Grok Bot: Job Search/g)).toHaveLength(1);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-grok-move-use-arrived]")!.click());

@@ -19,7 +19,7 @@ const answer = (body: unknown, init: ResponseInit = { status: 200 }) => new Resp
 
 function subject(options: { fetch?: typeof fetch; dir?: string; env?: NodeJS.ProcessEnv } = {}) {
   const log = vi.fn();
-  const store = new ReleaseNotesStore({ dataDir: options.dir ?? dataDir(), bundled: feed("2026-11-01T00:00:00Z", [release("0.1.1")]), now: () => NOW, log, env: options.env ?? {}, fetch: options.fetch });
+  const store = new ReleaseNotesStore({ dataDir: options.dir ?? dataDir(), bundled: feed("2026-11-01T00:00:00Z", [release("0.1.1")]), now: () => NOW, log, env: options.env ?? { [ANNOUNCEMENTS_DISABLE_ENV]: "0" }, fetch: options.fetch });
   return { store, log };
 }
 

@@ -210,11 +210,11 @@ export function createDesktopPrefs({ read, write }) {
       const windowFrame = on !== false;
       if ((current().windowFrame !== false) !== windowFrame) save({ ...current(), windowFrame });
     },
-    /** The app fetches and installs its updates by itself until the person turns it off (updater.mjs). */
-    autoUpdates: () => current().autoUpdates !== false,
+    /** Only a saved opt-in permits background update checks. */
+    autoUpdates: () => current().autoUpdates === true,
     setAutoUpdates(on) {
-      const autoUpdates = on !== false;
-      if ((current().autoUpdates !== false) !== autoUpdates) save({ ...current(), autoUpdates });
+      const autoUpdates = on === true;
+      if ((current().autoUpdates === true) !== autoUpdates) save({ ...current(), autoUpdates });
     },
   };
 }

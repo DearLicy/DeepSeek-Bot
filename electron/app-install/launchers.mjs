@@ -2,16 +2,16 @@
 // Windows shortcut. Every one names the app's id, which is how the installer recognises a launcher as its own.
 import { launcherLink, launcherBundleId, validAppId, validBundleId, windowsAppUserModelId, HOST_BUNDLE_ID } from "./names.mjs";
 
-export const MAC_ID_KEY = "OpenMausBotLocalApp";
-export const LINUX_ID_KEY = "X-OpenMausBot-LocalApp";
+export const MAC_ID_KEY = "DeepSeekBotLocalApp";
+export const LINUX_ID_KEY = "X-DeepSeekBot-LocalApp";
 export const MAC_EXECUTABLE = "launcher";
 export const MAC_ICON = "AppIcon";
 
 const xml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 
 /**
- * LSUIElement is true: the launcher is a shell script that hands the link to MausBot and exits at once, so it never
- * shows a Dock tile or menu bar of its own; the window that opens is MausBot's and sits under MausBot's Dock tile.
+ * LSUIElement is true: the launcher is a shell script that hands the link to DeepSeek Bot and exits at once, so it never
+ * shows a Dock tile or menu bar of its own; the window that opens is DeepSeek Bot's and sits under DeepSeek Bot's Dock tile.
  */
 export function macInfoPlist({ id, name, hostBundleId = HOST_BUNDLE_ID, icon = true }) {
   if (!validAppId(id)) throw new Error("invalid app id");
@@ -51,7 +51,7 @@ export function macPlistAppId(text) {
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
 /**
- * `open -b` finds MausBot by bundle id wherever it is installed and starts it when it is not running, so the launcher
+ * `open -b` finds DeepSeek Bot by bundle id wherever it is installed and starts it when it is not running, so the launcher
  * outlives updates and moves; plain `open` falls back to whichever app handles the link.
  */
 export function macLauncherScript({ id, hostBundleId = HOST_BUNDLE_ID }) {
@@ -86,7 +86,7 @@ export function desktopEntryAppId(text) {
   return match ? match[1] : null;
 }
 
-/** Options for Electron's `shell.writeShortcutLink`: MausBot's own executable with the link as its one argument, which
+/** Options for Electron's `shell.writeShortcutLink`: DeepSeek Bot's own executable with the link as its one argument, which
  * reaches the running app through `second-instance` or a new one through `process.argv`. */
 export function windowsShortcut({ id, name, executable, iconPath }) {
   if (typeof executable !== "string" || !executable) throw new Error("no executable");
@@ -100,7 +100,7 @@ export function windowsShortcut({ id, name, executable, iconPath }) {
 }
 
 /** For the app's own window (`BrowserWindow.setAppDetails` on Windows): a taskbar button of its own, with the app's
- * icon, that relaunches the app rather than MausBot. */
+ * icon, that relaunches the app rather than DeepSeek Bot. */
 export function windowsWindowDetails({ id, name, executable, iconPath }) {
   return {
     appId: windowsAppUserModelId(id),

@@ -106,6 +106,7 @@ async function load(pageAllowed, serverPage = undefined, confirmRestart = undefi
   vi.resetModules();
   fixture.handlers.clear();
   const autoUpdater = new EventEmitter();
+  autoUpdater.setFeedURL = vi.fn();
   autoUpdater.checkForUpdates = vi.fn(async () => {
     autoUpdater.emit("checking-for-update");
     autoUpdater.emit("update-available", { version: "2.0.0" });
@@ -242,7 +243,7 @@ it("a downloaded update installs when the app quits, except a system package, wh
     for (const [os, marker, image, installsOnQuit] of [
       ["darwin", null, null, true],
       ["win32", null, null, true],
-      ["linux", null, "/home/a/OpenMausBot.AppImage", true],
+      ["linux", null, "/home/a/DeepSeek-Bot.AppImage", true],
       ["linux", "deb", null, false],
       ["linux", "rpm", null, false],
     ]) {
@@ -253,7 +254,7 @@ it("a downloaded update installs when the app quits, except a system package, wh
       if (image) process.env.APPIMAGE = image;
       else delete process.env.APPIMAGE;
       const { updater, autoUpdater } = await load(() => false);
-      updater.startUpdater();
+      updater.startUpdater(null, { autoUpdates: () => true });
       expect(autoUpdater.autoInstallOnAppQuit, `${os} ${marker ?? image ?? ""}`).toBe(installsOnQuit);
       expect(autoUpdater.autoDownload).toBe(false);
     }
@@ -273,7 +274,7 @@ it("a .deb tree on a computer with no apt-get is told why, instead of a sudo com
   // cannot exist there; the notice names the AppImage that replaces itself on Restart instead.
   process.env.PATH = join(tmpdir(), "omb-no-package-manager");
   try {
-    await expect(updater.handOffDownloadedPackage("deb")(["/home/u/OpenMausBot.deb"])).rejects.toThrow(/has no apt-get/);
+    await expect(updater.handOffDownloadedPackage("deb")(["/home/u/DeepSeek-Bot.deb"])).rejects.toThrow(/has no apt-get/);
   } finally {
     process.env.PATH = path;
   }
@@ -289,7 +290,7 @@ it("a downloaded update installs by itself at a quiet moment on macOS and Window
     for (const [os, marker, image, installs] of [
       ["darwin", null, null, true],
       ["win32", null, null, true],
-      ["linux", null, "/home/a/OpenMausBot.AppImage", false],
+      ["linux", null, "/home/a/DeepSeek-Bot.AppImage", false],
       ["linux", "deb", null, false],
       ["linux", "rpm", null, false],
     ]) {
@@ -300,7 +301,7 @@ it("a downloaded update installs by itself at a quiet moment on macOS and Window
       if (image) process.env.APPIMAGE = image;
       else delete process.env.APPIMAGE;
       const { updater, autoUpdater, handlers } = await load(() => true);
-      updater.startUpdater(quiet);
+      updater.startUpdater(quiet, { autoUpdates: () => true });
       await vi.advanceTimersByTimeAsync(15_000);
       await settle();
       expect(autoUpdater.quitAndInstall, `${os} ${marker ?? image ?? ""} waits for a quiet moment`).not.toHaveBeenCalled();
@@ -316,6 +317,17 @@ it("a downloaded update installs by itself at a quiet moment on macOS and Window
     else process.env.APPIMAGE = appImage;
     rmSync(resources, { recursive: true, force: true });
   }
+});
+
+it("requires opt-in before checking in the background and pins this repository for manual checks", async () => {
+  const { updater, autoUpdater, handlers } = await load(() => true);
+  updater.startUpdater();
+  expect(autoUpdater.setFeedURL).toHaveBeenCalledWith({ provider: "github", owner: "DearLicy", repo: "DeepSeek-Bot" });
+  await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+  expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+  expect(handlers.get("update:get-state")({})).toMatchObject({ automatic: false });
+  await handlers.get("update:check")({});
+  expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
 });
 
 it("with automatic updates off, nothing is fetched or installed by itself, a staged update waits for Restart, and Check for updates still works", async () => {
@@ -369,7 +381,7 @@ it("My Cloud's page hears \"Restart to update\" once the sign-in it loaded befor
   const cloud = page(CLOUD);
   rule.show(cloud, "cloud");
   updater.attachUpdaterWindow(rule.window);
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
 
   await vi.advanceTimersByTimeAsync(15_000);
   await settle();
@@ -397,7 +409,7 @@ it("downloads an update by itself: the first check after launch starts it, and n
   rule.show(local);
   const { updater, autoUpdater } = await load(rule.pageAllowed);
   updater.attachUpdaterWindow(rule.window);
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
 
   await vi.advanceTimersByTimeAsync(15_000);
   await settle();
@@ -414,7 +426,7 @@ it("downloads an update by itself: the first check after launch starts it, and n
 it("releases a stalled download's wake lock after an hour and releases a fresh one on quit", async () => {
   const { updater, autoUpdater } = await load(() => true);
   autoUpdater.downloadUpdate = vi.fn(() => new Promise(() => {}));
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
   await vi.advanceTimersByTimeAsync(15_000);
   expect(fixture.blocker.start).toHaveBeenCalledExactlyOnceWith("prevent-app-suspension");
 
@@ -425,7 +437,7 @@ it("releases a stalled download's wake lock after an hour and releases a fresh o
 
   const fresh = await load(() => true);
   fresh.autoUpdater.downloadUpdate = vi.fn(() => new Promise(() => {}));
-  fresh.updater.startUpdater();
+  fresh.updater.startUpdater(null, { autoUpdates: () => true });
   await vi.advanceTimersByTimeAsync(15_000);
   expect(fixture.blocker.start).toHaveBeenCalledTimes(2);
   fixture.appListeners.get("before-quit")();
@@ -436,7 +448,7 @@ it("lets the computer sleep while an update downloads on battery, and holds it a
   const { updater, autoUpdater } = await load(() => true);
   autoUpdater.downloadUpdate = vi.fn(() => new Promise(() => {}));
   fixture.battery = true;
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
   await vi.advanceTimersByTimeAsync(15_000);
   expect(autoUpdater.downloadUpdate).toHaveBeenCalled();
   expect(fixture.blocker.start).not.toHaveBeenCalled();
@@ -514,7 +526,7 @@ it("sends update news only to a page allowed to read it", async () => {
   const rule = mainRule();
   const { updater, autoUpdater, handlers } = await load(rule.pageAllowed);
   updater.attachUpdaterWindow(rule.window);
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
 
   let finish;
   autoUpdater.downloadUpdate = vi.fn(() => new Promise((resolve) => { finish = resolve; }).then(() => {
@@ -545,7 +557,7 @@ it("sends updater progress to a reopened window without restarting the updater",
   rule.show(first);
   const { updater, autoUpdater, handlers } = await load(rule.pageAllowed);
   updater.attachUpdaterWindow({ webContents: first.webContents });
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
   const listenerCount = autoUpdater.eventNames().reduce((count, name) => count + autoUpdater.listenerCount(name), 0);
   const timerCount = vi.getTimerCount();
 
@@ -579,7 +591,7 @@ it("a server's page the window shows may ask for the app's own update: it learns
   await expect(Promise.resolve().then(() => ask({ sender: page(OTHER).webContents, senderFrame: { url: `${OTHER}/` } }))).rejects.toThrow(/only available/);
   expect(await ask(other.event)).toBe("unavailable");
   updater.attachUpdaterWindow(rule.window);
-  updater.startUpdater();
+  updater.startUpdater(null, { autoUpdates: () => true });
   // Checked and downloaded at the page's request; the person said Not now. Five asks at once open one dialog, which
   // names the asking server.
   vi.advanceTimersByTime(updater.SERVER_PAGE_ASK_COOLDOWN_MS);

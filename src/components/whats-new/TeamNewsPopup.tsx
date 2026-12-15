@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Lock, X } from "lucide-react";
-import departmentsDark from "@/assets/whats-new/team-departments-dark.webp";
-import departmentsLight from "@/assets/whats-new/team-departments-light.webp";
-import officeDark from "@/assets/whats-new/team-office-network-dark.webp";
-import officeLight from "@/assets/whats-new/team-office-network-light.webp";
-import ownAppsDark from "@/assets/whats-new/team-own-apps-dark.webp";
-import ownAppsLight from "@/assets/whats-new/team-own-apps-light.webp";
 import { cn } from "@/lib/cn";
+import { releaseMedia } from "./release-media";
 import { useColorScheme } from "@/lib/color-scheme";
 import { t } from "@/lib/i18n";
 import type { TeamNewsSlide } from "@/lib/team-news";
@@ -22,10 +17,10 @@ const WORDS: Record<TeamNewsSlide, { title: LocaleKey; body: LocaleKey; picture:
   departments: { title: "teamNews.departments.title", body: "teamNews.departments.body", picture: "teamNews.departments.picture" },
   officeNetwork: { title: "teamNews.officeNetwork.title", body: "teamNews.officeNetwork.body", picture: "teamNews.officeNetwork.picture" },
 };
-const SHOTS: Partial<Record<TeamNewsSlide, { light: string; dark: string }>> = {
-  ownApps: { light: ownAppsLight, dark: ownAppsDark },
-  departments: { light: departmentsLight, dark: departmentsDark },
-  officeNetwork: { light: officeLight, dark: officeDark },
+const SHOTS: Partial<Record<TeamNewsSlide, { light?: string; dark?: string }>> = {
+  ownApps: { light: releaseMedia("team-own-apps-light.webp"), dark: releaseMedia("team-own-apps-dark.webp") },
+  departments: { light: releaseMedia("team-departments-light.webp"), dark: releaseMedia("team-departments-dark.webp") },
+  officeNetwork: { light: releaseMedia("team-office-network-light.webp"), dark: releaseMedia("team-office-network-dark.webp") },
 };
 const FRAME = "relative aspect-[2/1] shrink-0 overflow-hidden bg-ink/[0.035] [@media(max-height:600px)]:hidden";
 const NAV = "ui-button ui-button-pill min-h-9 gap-1 px-3";
@@ -35,8 +30,10 @@ const titleId = (slide: TeamNewsSlide) => `team-news-${slide}-title`;
  * in every language and never shows anyone's address. */
 function Picture({ slide }: { slide: TeamNewsSlide }) {
   const scheme = useColorScheme(), shot = SHOTS[slide];
-  if (shot) return <div data-team-news-picture={slide} className={FRAME}>
-    <img src={scheme === "dark" ? shot.dark : shot.light} alt={t(WORDS[slide].picture)} decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-cover" />
+  const url = shot?.[scheme === "dark" ? "dark" : "light"];
+  if (!url && slide !== "ownClaude") return null;
+  if (url) return <div data-team-news-picture={slide} className={FRAME}>
+    <img src={url} alt={t(WORDS[slide].picture)} decoding="async" draggable={false} className="absolute inset-0 size-full select-none object-cover" />
   </div>;
   return <div data-team-news-picture={slide} role="img" aria-label={t(WORDS[slide].picture)} className={cn(FRAME, "grid place-items-center")}>
     <div className="flex w-[74%] min-w-[260px] items-center gap-3 rounded-xl border-[0.5px] border-ink/10 bg-app p-3 shadow-sm">

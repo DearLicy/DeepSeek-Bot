@@ -5,7 +5,7 @@
 // only when it is this app's own (the installer's `chooseName` and `ownedBy`).
 import { desktopEntry } from "./launchers.mjs";
 
-const STAGING = /^\.mausbot-[0-9a-f]{16}\.staging$/;
+const STAGING = /^\.deepseek-bot-[0-9a-f]{16}\.staging$/;
 
 export const isDesktopFile = (file) => file?.desktop === true;
 
@@ -61,7 +61,7 @@ export function createDesktopItems({ platform, path, fs, home, run, desktop, exe
     return { path: file, kind: "desktop-entry", desktop: true };
   }
 
-  /** Leftover staging folders of a Desktop bundle that was being written when MausBot stopped. */
+  /** Leftover staging folders of a Desktop bundle that was being written when DeepSeek Bot stopped. */
   async function sweep(dir) {
     if (platform !== "darwin" || !dir) return;
     for (const name of await fs.readdir(dir).catch(() => [])) {

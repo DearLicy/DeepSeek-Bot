@@ -33,7 +33,7 @@ const PACKAGE_MANAGERS = Object.freeze({
 });
 
 /** The portable build that updates itself in place, for a host whose package manager cannot install this one. */
-export const APPIMAGE_URL = "https://github.com/milind-soni/OpenMausBot/releases/latest/download/OpenMausBot.AppImage";
+export const APPIMAGE_URL = "https://github.com/DearLicy/DeepSeek-Bot/releases/latest/download/DeepSeek-Bot.AppImage";
 
 const BUILDERS = {
   // apt-get, never `dpkg -i`: only apt-get resolves dependencies, and Ubuntu satisfies ours through virtual Provides.
@@ -65,7 +65,7 @@ export function foreignPackageMessage(packageType, options) {
   if (packageManagerFor(packageType, options)) return null;
   return (
     `This computer has no ${PACKAGE_MANAGERS[packageType].join(", ")}, so it cannot install a ${packageType} package: ` +
-    `OpenMausBot here was unpacked from one built for another distribution. Install the portable AppImage, which ` +
+    `DeepSeek Bot here was unpacked from one built for another distribution. Install the portable AppImage, which ` +
     `replaces itself on Restart: ${APPIMAGE_URL}`
   );
 }

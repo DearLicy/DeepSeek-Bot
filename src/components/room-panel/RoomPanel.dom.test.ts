@@ -109,7 +109,7 @@ describe("the Room panel's card", () => {
 
   it("names each way a room can answer, and the folder by its last part", () => {
     render(room({ defaultResponder: { kind: "auto", fallbackBotId: "lead" }, cwd: "/Users/ada/code/recruiting/" }));
-    expect(rowValue('[data-panel-page="responder"]')).toBe("MausBot decides");
+    expect(rowValue('[data-panel-page="responder"]')).toBe("DeepSeek Bot decides");
     expect(rowValue('[data-panel-page="folder"]')).toBe("recruiting");
     render(room({ defaultResponder: { kind: "everyone" } }));
     expect(rowValue('[data-panel-page="responder"]')).toBe("Everyone");
@@ -153,7 +153,7 @@ describe("Who responds", () => {
     render(room({ defaultResponder: { kind: "auto", fallbackBotId: "paper" } }));
     click($('[data-panel-page="responder"]'));
     await settle();
-    expect($('[data-panel-choice="auto"]')?.textContent).toBe("Let MausBot chooseThe decision model is off, so plain messages go to Paperwork; @mentions override this");
+    expect($('[data-panel-choice="auto"]')?.textContent).toBe("Let DeepSeek Bot chooseThe decision model is off, so plain messages go to Paperwork; @mentions override this");
     expect($('[data-panel-choice="auto"]')?.getAttribute("aria-checked")).toBe("true");
   });
 

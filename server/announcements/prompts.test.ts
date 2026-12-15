@@ -16,7 +16,7 @@ const ON = { upgradeCards: true, cloudPopup: true };
 
 function subject(options: { fetch?: typeof fetch; dir?: string; env?: NodeJS.ProcessEnv; bundled?: PromptsFlag } = {}) {
   let time = NOW;
-  const store = new PromptsFlagStore({ dataDir: options.dir ?? dataDir(), bundled: options.bundled ?? { updatedAt: "2026-12-01T00:00:00Z", off: [] }, now: () => time, log: vi.fn(), env: options.env ?? {}, fetch: options.fetch ?? vi.fn(async () => answer({}, { status: 500 })) });
+  const store = new PromptsFlagStore({ dataDir: options.dir ?? dataDir(), bundled: options.bundled ?? { updatedAt: "2026-12-01T00:00:00Z", off: [] }, now: () => time, log: vi.fn(), env: { [ANNOUNCEMENTS_DISABLE_ENV]: "0", [UPGRADE_PROMPTS_ENV]: "on", ...options.env }, fetch: options.fetch ?? vi.fn(async () => answer({}, { status: 500 })) });
   return { store, advance: (ms: number) => { time += ms; } };
 }
 
@@ -26,7 +26,7 @@ describe("the upgrade prompts' switch", () => {
     const { off } = BUNDLED_PROMPTS_FLAG;
     expect(subject({ bundled: BUNDLED_PROMPTS_FLAG }).store.switches()).toEqual({ upgradeCards: !off.includes("upgrade-cards"), cloudPopup: !off.includes("cloud-popup") });
     expect(subject().store.switches()).toEqual(ON);
-    expect(PROMPTS_URL).toBe("https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/announcements/prompts.json");
+    expect(PROMPTS_URL).toBe("https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/announcements/prompts.json");
   });
 
   it("the published file turns a prompt off on a running server, by name, and back on", async () => {
@@ -117,6 +117,8 @@ it("GET /api/announcements carries the switches to every page, and says nothing 
   try {
     expect((await ask()).prompts).toEqual({ upgradeCards: false, cloudPopup: false });
     vi.stubEnv(UPGRADE_PROMPTS_ENV, "");
+    expect((await ask()).prompts).toEqual({ upgradeCards: false, cloudPopup: false });
+    vi.stubEnv(UPGRADE_PROMPTS_ENV, "on");
     const { off } = BUNDLED_PROMPTS_FLAG;
     expect((await ask()).prompts).toEqual({ upgradeCards: !off.includes("upgrade-cards"), cloudPopup: !off.includes("cloud-popup") });
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }

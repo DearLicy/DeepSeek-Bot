@@ -29,7 +29,7 @@ const controller = (over: Partial<PhoneSetupController>): PhoneSetupController =
   accountBusy: false,
   error: null,
   accountError: null,
-  pairingLink: "openmausbot://pair?address=192.168.1.40%3A8810",
+  pairingLink: "deepseek-bot://pair?address=192.168.1.40%3A8810",
   address: "192.168.1.40",
   pairingPort: 8810,
   addressText: "192.168.1.40:8810",
@@ -77,7 +77,7 @@ describe("the pairing panel when ufw likely drops the phone", () => {
     for (const html of [render({}), renderE2E({ state: e2e(false) })]) {
       expect(html).toContain("data-host-firewall");
       expect(html).toContain("This computer&#x27;s firewall (ufw) may block your phone on Wi-Fi.");
-      expect(html).toContain("turn on Anywhere, through MausBot");
+      expect(html).toContain("turn on Anywhere, through DeepSeek Bot");
       expect(html).toContain("sudo ufw allow 8810/tcp");
     }
   });

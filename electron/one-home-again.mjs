@@ -177,7 +177,7 @@ export function createHomeAgain({ exportGrant, open, local, tempRoot, keepDir = 
       // Without My Cloud's automations, none of them would stop there while this computer's came on: no backup either.
       if (!manifest.ok || !record(manifest.body)) throw new Error(sentence(manifest.body?.error) ?? "My Cloud did not say which automations it runs.");
       // A backup from a newer server can't be restored here: it is not made until this computer's has updated.
-      if (newer(manifest.body.appVersion, version)) throw new Error(`My Cloud runs a newer OpenMausBot (${manifest.body.appVersion}): this computer's bots come home once this app has updated.`);
+      if (newer(manifest.body.appVersion, version)) throw new Error(`My Cloud runs a newer DeepSeek Bot (${manifest.body.appVersion}): this computer's bots come home once this app has updated.`);
       const switches = Object.fromEntries((Array.isArray(manifest.body.automations) ? manifest.body.automations : [])
         .filter((entry) => record(entry) && typeof entry.key === "string").map((entry) => [entry.key, entry.on === true]));
       await save(session, await exported(session, password), file);

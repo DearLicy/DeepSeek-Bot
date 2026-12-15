@@ -57,7 +57,7 @@ describe("TalkShortcutRow", () => {
 
   it("shows the switch on with the key in its subtitle, and turns it off", async () => {
     await show();
-    expect(host.textContent).toContain("Talk to MausBot from any app");
+    expect(host.textContent).toContain("Talk to DeepSeek Bot from any app");
     expect(host.textContent).toContain("Hold ⌃⌥Space, speak, let go");
     await click(toggle());
     expect(bridge.set).toHaveBeenCalledWith({ enabled: false });

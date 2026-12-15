@@ -2,9 +2,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 
-export const LATEST_RELEASE_URL = "https://api.github.com/repos/milind-soni/OpenMausBot/releases/latest";
-/** Written by .github/workflows/promote-stable.yml: the released version our own Clouds have run for 48 hours. */
-export const STABLE_CHANNEL_URL = "https://raw.githubusercontent.com/milind-soni/OpenMausBot/channels/stable.json";
+export const LATEST_RELEASE_URL = "https://api.github.com/repos/DearLicy/DeepSeek-Bot/releases/latest";
+/** The optional stable channel falls back to the latest release when absent. */
+export const STABLE_CHANNEL_URL = "https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/channels/stable.json";
 const CACHE_MS = 60 * 60_000;
 /** A press of Check for updates looks again unless the last lookup is younger than this. Any session may press it, and
  * GitHub allows a server 60 lookups an hour without a token: presses keep to 12 of them. */
@@ -18,7 +18,7 @@ const STALE_MS = 24 * 60 * 60_000;
 export type InstallKind = "desktop" | "managed" | "docker" | "podman" | "podman-service" | "desktop-ssh" | "npm" | "git" | "unknown";
 
 /** Where deploy/podman/install.sh puts the install unless told otherwise. */
-export const PODMAN_SERVICE_DIR = "~/.local/share/openmausbot";
+export const PODMAN_SERVICE_DIR = "~/.local/share/deepseek-bot";
 
 /** The install's folder on the host, as the unit gives it in OMB_PODMAN_SERVICE (`~/…` or an absolute path). */
 export function podmanServiceDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -38,11 +38,11 @@ function npmInstallScope(serverRoot: string | undefined, platform: NodeJS.Platfo
   if (!serverRoot || (platform !== "linux" && platform !== "darwin")) return "-g";
   const packageDir = dirname(serverRoot);
   const modules = dirname(packageDir);
-  if (basename(packageDir) !== "openmausbot" || basename(modules) !== "node_modules") return "-g";
+  if (basename(packageDir) !== "deepseek-bot" || basename(modules) !== "node_modules") return "-g";
   const prefix = dirname(modules);
   try {
-    const manifest = JSON.parse(readFileSync(join(prefix, "package.json"), "utf8")) as { dependencies?: { openmausbot?: unknown } } | null;
-    if (typeof manifest?.dependencies?.openmausbot !== "string") return "-g";
+    const manifest = JSON.parse(readFileSync(join(prefix, "package.json"), "utf8")) as { dependencies?: { "deepseek-bot"?: unknown } } | null;
+    if (typeof manifest?.dependencies?.["deepseek-bot"] !== "string") return "-g";
     return `--prefix '${prefix.replaceAll("'", "'\"'\"'")}'`;
   } catch {
     return "-g";
@@ -59,7 +59,7 @@ export function updateCommand(install: InstallKind, target?: { version: string; 
     case "docker": return { command: `git pull && ./update.sh${version}`, restart: false };
     case "podman-service": return { command: `${podmanServiceDir(env)}/update.sh${version}`, restart: false };
     case "podman": return { command: "git pull && cd deploy/podman && PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --env-file .env -f compose.yaml up -d --build", restart: false };
-    case "npm": return { command: `npm install ${npmInstallScope(source.serverRoot, source.platform)} openmausbot@${target?.version ?? "latest"}`, restart: true };
+    case "npm": return { command: `npm install ${npmInstallScope(source.serverRoot, source.platform)} deepseek-bot@${target?.version ?? "latest"}`, restart: true };
     case "git": return { command: "git pull && pnpm install", restart: true };
     default: return undefined;
   }
@@ -131,6 +131,7 @@ export function createUpdateChecker(options: {
   install: InstallKind;
   serverRoot?: string;
   channel?: UpdateChannel;
+  automatic?: boolean;
   fetch?: typeof fetch;
   now?: () => number;
 }) {
@@ -150,7 +151,7 @@ export function createUpdateChecker(options: {
     ...updateCommand(options.install, undefined, undefined, options),
   });
   const ask = (url: string) => fetchJson(url, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "openmausbot-update-check" },
+    headers: { accept: "application/vnd.github+json", "user-agent": "deepseek-bot-update-check" },
     signal: AbortSignal.timeout(8_000),
   });
 
@@ -176,6 +177,7 @@ export function createUpdateChecker(options: {
   return async function check({ fresh = false }: { fresh?: boolean } = {}): Promise<UpdateCheck> {
     if (options.install === "desktop" || options.install === "managed") return base();
     if (cached && now() - cached.at < (fresh ? FRESH_MS : CACHE_MS)) return cached.result;
+    if (!fresh && options.automatic === false) return base();
     if (fresh && failed && now() - failed.at < FRESH_MS) throw failed.error;
     inflight ??= (async () => {
       try {

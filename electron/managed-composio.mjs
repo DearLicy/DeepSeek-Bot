@@ -1,6 +1,6 @@
 const TOKEN = /^[0-9a-f]{64}$/;
 
-/** OpenMausBot's connected-apps service (cloudflare/composio-broker): the packaged desktop app and a Cloud home use it. */
+/** DeepSeek Bot's connected-apps service (cloudflare/composio-broker): the packaged desktop app and a Cloud home use it. */
 export const DEFAULT_MANAGED_COMPOSIO_BROKER_URL = "https://mcp.mausbot.com";
 /** Where the same Worker and database answered before mcp.mausbot.com, and still answer for desktops released then. */
 const EARLIER_MANAGED_COMPOSIO_BROKER_URLS = ["https://openmausbot-composio.milindsoni201.workers.dev"];

@@ -1,8 +1,3 @@
-// The daily check-in of a server no desktop app runs (Docker, a self-hosted install, a Cloud): one anonymous `app_active`
-// event per local day, the first time a page opens the server that day, so MausBot can count active installs. A desktop
-// app's own server sends none: the app sends it (electron/desktop-active.mjs). Security: it carries a random id of its
-// own (never the environment id @devs reports carry), the app's version, the operating system and the kind of server,
-// nothing else; with the check-in off its id is deleted and nothing is sent.
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -10,9 +5,6 @@ import { z } from "zod";
 
 import { writeFileAtomic } from "./atomic.ts";
 
-// The app's own PostHog project; the phc_ token is a write-only public key, the same one the app's pages send with.
-const TOKEN = "phc_m2hP39w8y2gLPvHgDvSXAu6xcZ3agjf4ruL56rGcMZEe";
-const ENDPOINT = "https://us.i.posthog.com/i/v0/e/";
 const SEND_TIMEOUT_MS = 10_000;
 export const DAILY_CHECKIN_FILE = "daily-checkin.json";
 
@@ -37,6 +29,7 @@ export interface DailyCheckinDeps {
   kind: CheckinServerKind;
   version: string;
   platform?: NodeJS.Platform;
+  destination?: { endpoint: string; writeKey: string };
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -55,7 +48,7 @@ export function createDailyCheckin(deps: DailyCheckinDeps) {
   return {
     /** A page opened this server: today's check-in goes, unless it already went or the switch is off. */
     async opened(): Promise<boolean> {
-      if (!deps.enabled()) {
+      if (!deps.enabled() || !deps.destination) {
         rmSync(file, { force: true });
         return false;
       }
@@ -66,9 +59,9 @@ export function createDailyCheckin(deps: DailyCheckinDeps) {
       if (!saved) write({ id });
       sending = day;
       try {
-        const response = await send(ENDPOINT, {
+        const response = await send(deps.destination.endpoint, {
           method: "POST", redirect: "error", cache: "no-store", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-          body: JSON.stringify({ api_key: TOKEN, event: "app_active", distinct_id: id, timestamp: new Date(now()).toISOString(), properties: {
+          body: JSON.stringify({ api_key: deps.destination.writeKey, event: "app_active", distinct_id: id, timestamp: new Date(now()).toISOString(), properties: {
             app_version: deps.version, platform: deps.kind, $os: OS[deps.platform ?? process.platform] ?? "other",
             $process_person_profile: false, $geoip_disable: true,
           } }),

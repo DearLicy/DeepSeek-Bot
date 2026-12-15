@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const STAGE_PREFIX = "openmausbot-cua-linux-x64-";
+const STAGE_PREFIX = "deepseek-bot-cua-linux-x64-";
 const LEGACY_STAGE_GRACE_MS = 10 * 60 * 1000;
 const FILES = Object.freeze({
   "cua-driver": "093ebb94fd15b6c0a1b2b39794279d3531a1d4cd20a2864e142455193329b3e7",

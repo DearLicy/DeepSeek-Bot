@@ -80,7 +80,7 @@ test("each of those says why in the log, so a click that didn't open can be told
 test("the freeze marker can't be read at the click: home is worked out from the last one read, so My Cloud stays home and the profile opens", async () => {
   const read = { fails: false }, logs = [], clean = profiles();
   const w = world({ clean, journal: null, marker: { frozen: true, cloud: CLOUD },
-    deps: { log: (line) => logs.push(line), frozen: async () => { if (read.fails) throw new Error("OpenMausBot on this computer did not answer."); return w.marker; } } });
+    deps: { log: (line) => logs.push(line), frozen: async () => { if (read.fails) throw new Error("DeepSeek Bot on this computer did not answer."); return w.marker; } } });
   await w.home.show();
   assert.equal(w.home.cloudOrigin(), CLOUD, "home by the marker");
   w.url = `${CLOUD}/`;
@@ -88,7 +88,7 @@ test("the freeze marker can't be read at the click: home is worked out from the 
   assert.equal(await w.home.openProfile("default"), true);
   assert.deepEqual(clean.opened, ["default"]);
   assert.equal(w.home.cloudOrigin(), CLOUD);
-  assert.ok(logs.length > 0 && logs.every((line) => /freeze marker could not be read \(OpenMausBot on this computer did not answer\.\); going by the last one read/.test(line)), logs.join("\n"));
+  assert.ok(logs.length > 0 && logs.every((line) => /freeze marker could not be read \(DeepSeek Bot on this computer did not answer\.\); going by the last one read/.test(line)), logs.join("\n"));
 });
 
 test("only the click goes by the last marker read: any other look at home takes a failed read as no marker, as it always did", async () => {

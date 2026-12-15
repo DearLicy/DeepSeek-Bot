@@ -1,10 +1,23 @@
-// The phc_ token is a write-only public key, safe to ship in the client.
 // posthog-js loads on demand: a static import would put ~240 kB into the startup bundle.
 import type { CaptureResult, PostHog } from "posthog-js";
 import { appVersion } from "@/lib/app-links";
 import { desktopSwitch, onUsageDataChange, OPT_OUT_KEY, setLocalUsageChoice, usageDataOn, usageEventsMayStart } from "./usage-data";
 
-const TOKEN = "phc_m2hP39w8y2gLPvHgDvSXAu6xcZ3agjf4ruL56rGcMZEe";
+/** A deployment can supply its own public project id and HTTPS origin. A user's consent alone does not select a collector. */
+function collector() {
+  const id = import.meta.env?.VITE_DSB_USAGE_PROJECT?.trim();
+  const origin = import.meta.env?.VITE_DSB_USAGE_ORIGIN?.trim();
+  if (!id || !origin) return null;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+    return { id, origin: url.origin };
+  } catch {
+    return null;
+  }
+}
+
+const destination = collector();
 
 /** A page the desktop app shows: the app's bridge says so, in its own window and on a server's page alike. */
 const desktopPage = () => Boolean(globalThis.window?.ogb);
@@ -67,7 +80,7 @@ export function initAnalytics(): Promise<void> {
   keepStoredOptOut();
   wanted = true;
   if (!analyticsEnabled()) pending = [];
-  if (client || !analyticsEnabled() || !usageEventsMayStart()) return Promise.resolve();
+  if (!destination || client || !analyticsEnabled() || !usageEventsMayStart()) return Promise.resolve();
   loading ??= import("posthog-js")
     .then(({ default: posthog }) => start(posthog))
     .catch(() => {
@@ -80,12 +93,12 @@ export function initAnalytics(): Promise<void> {
 }
 
 function start(posthog: PostHog) {
-  if (!analyticsEnabled()) {
+  if (!destination || !analyticsEnabled()) {
     pending = [];
     return;
   }
-  posthog.init(TOKEN, {
-    api_host: "https://us.i.posthog.com",
+  posthog.init(destination.id, {
+    api_host: destination.origin,
     autocapture: false, // never capture clicked-element text (conversation leak)
     capture_pageview: false,
     person_profiles: "identified_only",
@@ -170,7 +183,7 @@ export function analyticsSurface(): "local" | "server" {
 }
 
 function whenReady(call: (ph: PostHog) => void) {
-  if (!analyticsEnabled()) return;
+  if (!destination || !analyticsEnabled()) return;
   if (client) call(client);
   else if ((loading || (wanted && !usageEventsMayStart())) && pending.length < MAX_PENDING) pending.push(call);
 }

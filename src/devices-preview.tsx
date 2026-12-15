@@ -94,7 +94,7 @@ const environments: Array<{ id: string; kind: "local" | "remote"; name: string; 
   { id: "mini", kind: "remote" as const, name: long ? "Studio Mac mini in the back office (rendering and nightly builds)" : "Studio Mac mini", origin: "http://studio-mini.tail4c2e.ts.net:8799" },
   { id: "vps", kind: "remote" as const, name: "Hetzner box", origin: "https://maus.example.com" },
   ...(ten ? [{ id: "lan", kind: "remote" as const, name: "Office NUC", origin: "http://192.168.1.40:8799" }] : []),
-  ...(params.has("tunnel") ? [{ id: "garage", kind: "remote" as const, name: "Garage NUC", origin: "http://127.0.0.1:47011", ssh: { target: "ada@192.168.1.40", remotePort: 8799, localPort: 47011, folder: ".openmausbot-server" } }] : []),
+  ...(params.has("tunnel") ? [{ id: "garage", kind: "remote" as const, name: "Garage NUC", origin: "http://127.0.0.1:47011", ssh: { target: "ada@192.168.1.40", remotePort: 8799, localPort: 47011, folder: ".deepseek-bot-server" } }] : []),
 ] : [{ id: "local", kind: "local" as const, name: "This computer" }];
 const statuses = full ? [
   { id: "home", state: "connected", since: now - 9e8, version: "0.1.180", behind: false, install: null },

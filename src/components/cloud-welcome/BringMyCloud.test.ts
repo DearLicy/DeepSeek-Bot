@@ -29,7 +29,7 @@ it("lists My Cloud's bots with one Move each, and says why MausBot stays", async
   expect(moveButton("atlas")).not.toBeNull();
   expect(moveButton("beacon")).not.toBeNull();
   expect(moveButton("maus")).toBeNull();
-  expect(host.querySelector('[data-bring-bot="maus"]')?.textContent).toContain("MausBot");
+  expect(host.querySelector('[data-bring-bot="maus"]')?.textContent).toContain("DeepSeek Bot");
   expect(host.querySelector('[data-bring-bot="maus"]')?.textContent).toContain("Stays on My Cloud: everyone on a team gets their own");
 });
 

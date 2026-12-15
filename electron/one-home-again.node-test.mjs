@@ -39,7 +39,7 @@ function world(restores, { jobs = [], starts = [], manifest = reply(200, { appVe
               return reply(202, { state: "running" });
             }
             w.polls++;
-            const next = polls.shift() ?? reply(200, { state: "ready", id: `export-${w.exports}`, filename: "OpenMausBot.ombbackup", expiresInMs: 3_600_000 });
+            const next = polls.shift() ?? reply(200, { state: "ready", id: `export-${w.exports}`, filename: "DeepSeek Bot.ombbackup", expiresInMs: 3_600_000 });
             if (next instanceof Error) throw next;
             return next;
           }
@@ -151,7 +151,7 @@ test("a start whose answer is lost is asked again with the same job, which finds
 test("a My Cloud on a newer version than this computer's server is not asked for a backup this computer could not restore", async (t) => {
   const w = world([], { version: "0.1.201", manifest: reply(200, { appVersion: "0.1.202", automations: [] }) });
   t.after(() => rmSync(w.tempRoot, { recursive: true, force: true }));
-  await assert.rejects(w.again.bring(), /newer OpenMausBot \(0\.1\.202\)/u);
+  await assert.rejects(w.again.bring(), /newer DeepSeek Bot \(0\.1\.202\)/u);
   assert.deepEqual([w.exports, w.downloads], [0, 0]);
   assert.deepEqual([newer("0.2.0", "0.1.999"), newer("0.1.201", "0.1.201"), newer("0.1.200", "0.1.201"), newer("dev", "0.1.201"), newer("0.1.202", undefined)], [true, false, false, false, false]);
 });

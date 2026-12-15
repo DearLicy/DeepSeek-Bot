@@ -1,4 +1,4 @@
-// What the desktop runs on a machine of the person's own to install MausBot's server there over ssh: the host list from
+// What the desktop runs on a machine of the person's own to install DeepSeek Bot's server there over ssh: the host list from
 // ~/.ssh/config, the checks, the install, start, uninstall scripts, and how to read what they print. Pure: no processes.
 //
 // Security invariant: the remote login shell only ever sees the constant command `sh -s`. Each script goes over stdin,
@@ -16,10 +16,10 @@ export const NODE_PIN = {
   },
 };
 
-export const DEFAULT_INSTALL_FOLDER = ".openmausbot-server";
+export const DEFAULT_INSTALL_FOLDER = ".deepseek-bot-server";
 export const DEFAULT_REMOTE_PORT = 8799;
-export const SYSTEMD_USER_UNIT = "openmausbot-server.service";
-export const LAUNCHD_SERVER_LABEL = "com.openmausbot.server";
+export const SYSTEMD_USER_UNIT = "deepseek-bot-server.service";
+export const LAUNCHD_SERVER_LABEL = "com.dearlicy.deepseekbot.server";
 /** Free space the install needs: Node.js, the server package and room for its data to start. */
 export const MIN_FREE_MB = 1024;
 
@@ -27,7 +27,7 @@ const ALIAS = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const USER = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
 const IPV6 = /^[0-9A-Fa-f:]{2,39}$/;
 const FOLDER = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
-/** A version as npm publishes this app's: x.y.z, maybe with a pre-release. Safe in a path and between single quotes. */
+/** The app's release version: x.y.z, maybe with a pre-release. Safe in a path and between single quotes. */
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z][0-9A-Za-z.-]{0,39})?$/;
 /** Where people keep git remotes, not machines to install on. */
 const CODE_HOSTS = /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com|source\.developers\.google\.com)$/i;
@@ -255,8 +255,8 @@ export function preflightScript({ folder = DEFAULT_INSTALL_FOLDER, port = DEFAUL
     "  if have loginctl; then fact linger \"$(loginctl show-user \"$(id -un)\" -p Linger --value 2>/dev/null || echo unknown)\"; else fact linger unknown; fi",
     "fi",
     "if have tailscale; then fact tailscale yes; else fact tailscale no; fi",
-    "if [ -f \"$ROOT/current/node_modules/openmausbot/package.json\" ]; then",
-    "  fact installed \"$(sed -n 's/^ *\"version\": *\"\\([0-9A-Za-z.+-]*\\)\".*/\\1/p' \"$ROOT/current/node_modules/openmausbot/package.json\" | head -n 1)\"",
+    "if [ -f \"$ROOT/current/node_modules/deepseek-bot/package.json\" ]; then",
+    "  fact installed \"$(sed -n 's/^ *\"version\": *\"\\([0-9A-Za-z.+-]*\\)\".*/\\1/p' \"$ROOT/current/node_modules/deepseek-bot/package.json\" | head -n 1)\"",
     "else fact installed none; fi",
     "if [ -f \"$ROOT/port\" ]; then fact port \"$(cat \"$ROOT/port\")\"; P=$(cat \"$ROOT/port\"); else fact port none; P=$PORT; fi",
     "if health \"$P\" | grep -q '\"app\":\"openmausbot\"'; then fact running yes; else fact running no; fi",
@@ -355,28 +355,43 @@ export function installScript({ folder = DEFAULT_INSTALL_FOLDER, version, platfo
     // npm's cache stays in the install folder, never the person's own ~/.npm, and goes once the install is done.
     "npm_config_cache=\"$ROOT/npm-cache\"; export npm_config_cache",
     ...PRUNE_FUNCTIONS,
-    "present() { [ -f \"$ROOT/app/$1/node_modules/openmausbot/dist-server/openmausbot.js\" ]; }",
+    "present() { [ -f \"$ROOT/app/$1/node_modules/deepseek-bot/dist-server/openmausbot.js\" ]; }",
     // `atleast a b`: a is b or newer, by the same semver order as here.
     `atleast() { node -e ${shellQuote(`process.exit((${compareVersions.toString()})(process.argv[1], process.argv[2]) >= 0 ? 0 : 1);`)} "$1" "$2"; }`,
-    // An app version not on npm yet (a release still publishing) installs the newest one there instead, never one older
-    // than the version there now: that one is repaired as it is, or the run stops when it can't be.
-    "if ! present \"$VERSION\" && ! npm view \"openmausbot@$VERSION\" version 2>/dev/null | grep -q .; then",
-    "  V=$(npm view openmausbot version 2>/dev/null)",
-    "  isversion \"$V\" || V=",
-    "  if [ -n \"$V\" ] && { [ -z \"$FLOOR\" ] || atleast \"$V\" \"$FLOOR\"; }; then VERSION=$V",
-    "  elif [ -n \"$FLOOR\" ] && present \"$FLOOR\"; then VERSION=$FLOOR",
-    "  elif [ -n \"$FLOOR\" ]; then fail newerMissing \"$FLOOR isn't on npm and an older version is never installed over it\"",
+    // The server's JavaScript always comes from this project's release. npm resolves its dependencies only.
+    "DL=\"$ROOT/.server-download\"",
+    "asset() { printf 'https://github.com/DearLicy/DeepSeek-Bot/releases/download/v%s/DeepSeek-Bot-server-%s.tgz' \"$1\" \"$1\"; }",
+    "checksum() { (trap '' HUP; get \"$(asset \"$1\").sha256\" \"$DL/sha256\"); }",
+    "if ! present \"$VERSION\"; then",
+    "  rm -rf \"$DL\"; mkdir -p \"$DL\" || fail folder \"Could not stage the server release\"",
+    "  if ! checksum \"$VERSION\"; then",
+    "    V=",
+    "    if get 'https://api.github.com/repos/DearLicy/DeepSeek-Bot/releases/latest' \"$DL/latest.json\"; then",
+    "      V=$(node -e 'const tag = require(process.argv[1]).tag_name; if (/^v[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$/.test(tag)) process.stdout.write(tag.slice(1))' \"$DL/latest.json\" 2>/dev/null)",
+    "    fi",
+    "    if isversion \"$V\" && { [ -z \"$FLOOR\" ] || atleast \"$V\" \"$FLOOR\"; } && checksum \"$V\"; then VERSION=$V",
+    "    elif [ -n \"$FLOOR\" ] && present \"$FLOOR\"; then VERSION=$FLOOR",
+    "    elif [ -n \"$FLOOR\" ]; then fail newerMissing \"No verified release can replace $FLOOR\"",
+    "    else fail download \"No published DeepSeek Bot server package with a checksum is available\"",
+    "    fi",
     "  fi",
     "fi",
     "APP=\"$ROOT/app/$VERSION\"",
     "if ! present \"$VERSION\"; then",
     "  say step package",
-    // Room first: versions nothing points at go before the new one comes in.
     "  prune \"$VERSION\"",
+    "  FILE=\"$DL/server.tgz\"",
+    "  (trap '' HUP; get \"$(asset \"$VERSION\")\" \"$FILE\") || fail download \"Could not download the DeepSeek Bot server\"",
+    "  EXPECTED=$(head -n 1 \"$DL/sha256\" | cut -d' ' -f1)",
+    "  if have sha256sum; then GOT=$(sha256sum <\"$FILE\" | cut -d' ' -f1); else GOT=$(shasum -a 256 <\"$FILE\" | cut -d' ' -f1); fi",
+    "  [ -n \"$GOT\" ] && [ \"$GOT\" = \"$EXPECTED\" ] || fail checksum \"Server package checksum mismatch\"",
+    "  tar -xOzf \"$FILE\" package/package.json | node -e 'const pkg = JSON.parse(require(\"node:fs\").readFileSync(0, \"utf8\")); if (pkg.name !== \"deepseek-bot\" || pkg.version !== process.argv[1]) process.exit(1)' \"$VERSION\" || fail package \"Unexpected server name or version\"",
     "  rm -rf \"$APP.partial\"; mkdir -p \"$APP.partial\"",
-    "  (trap '' HUP; exec npm install --prefix \"$APP.partial\" \"openmausbot@$VERSION\" --no-audit --no-fund --omit=dev --loglevel=error) >\"$ROOT/logs/install.log\" 2>&1 || fail package \"$(tail -n 4 \"$ROOT/logs/install.log\")\"",
+    "  (trap '' HUP; exec npm install --prefix \"$APP.partial\" \"$FILE\" --no-audit --no-fund --omit=dev --loglevel=error) >\"$ROOT/logs/install.log\" 2>&1 || fail package \"Could not install the DeepSeek Bot server dependencies\"",
+    "  [ -f \"$APP.partial/node_modules/deepseek-bot/dist-server/openmausbot.js\" ] || fail package \"The server entry is missing\"",
     "  rm -rf \"$APP\"; mv \"$APP.partial\" \"$APP\" || fail package \"Couldn't finish the install\"",
     "fi",
+    "rm -rf \"$DL\"",
     // Nobody is there any more to start it and check it answers: leave app/$VERSION ready for the next run.
     "if gone; then exit 3; fi",
     "if C=$(inapp \"$ROOT/current\") && [ \"$C\" != \"$VERSION\" ]; then ln -sfn \"app/$C\" \"$ROOT/previous\"; fi",
@@ -424,7 +439,7 @@ export function serviceLayout({ home, folder = DEFAULT_INSTALL_FOLDER, port }) {
   const dataDir = `${root}/data`;
   return {
     root, dataDir,
-    command: [node, `${root}/current/node_modules/openmausbot/dist-server/openmausbot.js`, "serve", "--port", String(port), "--data-dir", dataDir],
+    command: [node, `${root}/current/node_modules/deepseek-bot/dist-server/openmausbot.js`, "serve", "--port", String(port), "--data-dir", dataDir],
     env: { HOME: home, OMB_DATA_DIR: dataDir, OMB_INSTALLED_BY: "desktop-ssh", PATH: `${root}/node/${NODE_PIN.version}/bin:${home}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
     log: `${root}/logs/service.log`,
   };
@@ -433,9 +448,9 @@ export function serviceLayout({ home, folder = DEFAULT_INSTALL_FOLDER, port }) {
 /** A systemd user unit: runs as the person, needs no root, starts with their user manager (at boot once linger is on). */
 export function userSystemdUnit(layout) {
   return [
-    "# Written by the MausBot app. Setting the server up again from the app rewrites it.",
+    "# Written by the DeepSeek Bot app. Setting the server up again from the app rewrites it.",
     "[Unit]",
-    "Description=MausBot server",
+    "Description=DeepSeek Bot server",
     "After=network-online.target",
     "",
     "[Service]",

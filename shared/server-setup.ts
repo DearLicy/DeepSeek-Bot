@@ -1,7 +1,7 @@
 // The wire shapes of setting up a server over ssh (electron/server-install.mjs): what main sends Settings → Devices.
 
 /** The defaults Advanced mode shows; electron/server-install-plan.mjs uses the same (its test checks). */
-export const SETUP_DEFAULTS = { folder: ".openmausbot-server", port: 8799 } as const;
+export const SETUP_DEFAULTS = { folder: ".deepseek-bot-server", port: 8799 } as const;
 
 export type InstallStep = "connect" | "check" | "install" | "start" | "pair";
 export type InstallStepState = "waiting" | "running" | "done" | "failed";

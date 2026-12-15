@@ -1,19 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, Cloud, Monitor, X } from "lucide-react";
-import modelgoDark from "@/assets/whats-new/modelgo-dark.mp4";
-import modelgoDarkStill from "@/assets/whats-new/modelgo-dark.webp";
-import modelgoLight from "@/assets/whats-new/modelgo-light.mp4";
-import modelgoLightStill from "@/assets/whats-new/modelgo-light.webp";
-import serverDark from "@/assets/whats-new/server-dark.mp4";
-import serverDarkStill from "@/assets/whats-new/server-dark.webp";
-import serverLight from "@/assets/whats-new/server-light.mp4";
-import serverLightStill from "@/assets/whats-new/server-light.webp";
-import teamDark from "@/assets/whats-new/team-dark.mp4";
-import teamDarkStill from "@/assets/whats-new/team-dark.webp";
-import teamLight from "@/assets/whats-new/team-light.mp4";
-import teamLightStill from "@/assets/whats-new/team-light.webp";
 import { productName } from "@/lib/brand";
 import { cn } from "@/lib/cn";
+import { releaseMedia } from "./release-media";
 import { useColorScheme } from "@/lib/color-scheme";
 import { t } from "@/lib/i18n";
 import { reducedMotion } from "@/lib/onboarding";
@@ -42,13 +31,13 @@ function body(slide: WhatsNewSlide): string {
 }
 /** Slides that only tell: they offer no Not now, and the last slide, when it is one, ends with Got it. */
 const TELLING: readonly WhatsNewSlide[] = ["together"];
-type Clip = { video: string; still: string };
+type Clip = { video?: string; still?: string };
 type Clips = { label: LocaleKey; focus: string; dark: Clip; light: Clip };
 /** `focus`: where a clip's pointer clicks, kept in view when a taller slide crops the clip's sides. */
-const TEAM_CLIP: Clips = { label: "whatsNew.team.videoLabel", focus: "object-[40%_50%]", dark: { video: teamDark, still: teamDarkStill }, light: { video: teamLight, still: teamLightStill } };
+const TEAM_CLIP: Clips = { label: "whatsNew.team.videoLabel", focus: "object-[40%_50%]", dark: { video: releaseMedia("team-dark.mp4"), still: releaseMedia("team-dark.webp") }, light: { video: releaseMedia("team-light.mp4"), still: releaseMedia("team-light.webp") } };
 const PICTURES: Record<"server" | "modelgo" | "team", Clips> = {
-  server: { label: "whatsNew.server.videoLabel", focus: "object-[100%_50%]", dark: { video: serverDark, still: serverDarkStill }, light: { video: serverLight, still: serverLightStill } },
-  modelgo: { label: "modelgoOffer.videoLabel", focus: "object-[80%_50%]", dark: { video: modelgoDark, still: modelgoDarkStill }, light: { video: modelgoLight, still: modelgoLightStill } },
+  server: { label: "whatsNew.server.videoLabel", focus: "object-[100%_50%]", dark: { video: releaseMedia("server-dark.mp4"), still: releaseMedia("server-dark.webp") }, light: { video: releaseMedia("server-light.mp4"), still: releaseMedia("server-light.webp") } },
+  modelgo: { label: "modelgoOffer.videoLabel", focus: "object-[80%_50%]", dark: { video: releaseMedia("modelgo-dark.mp4"), still: releaseMedia("modelgo-dark.webp") }, light: { video: releaseMedia("modelgo-light.mp4"), still: releaseMedia("modelgo-light.webp") } },
   team: TEAM_CLIP,
 };
 const TEAM_POINTS: readonly LocaleKey[] = ["whatsNew.team.apps", "whatsNew.team.groupChats", "whatsNew.team.memory", "whatsNew.team.handoff", "whatsNew.team.accessUse"];
@@ -99,9 +88,10 @@ function TogetherPicture() {
 function ClipPicture({ slide, active }: { slide: keyof typeof PICTURES; active: boolean }) {
   const scheme = useColorScheme();
   const { label, focus, ...clips } = PICTURES[slide], clip = clips[scheme === "dark" ? "dark" : "light"];
+  if (!clip.still) return null;
   const fill = cn("absolute inset-0 size-full select-none object-cover", focus);
   return <div data-whats-new-picture={slide} className="relative aspect-[2/1] shrink-0 grow overflow-hidden bg-ink/[0.035] [@media(max-height:600px)]:hidden">
-    {active && !reducedMotion()
+    {active && clip.video && !reducedMotion()
       ? <video src={clip.video} poster={clip.still} autoPlay muted loop playsInline disablePictureInPicture aria-label={t(label)} className={fill} />
       : <img src={clip.still} alt={t(label)} decoding="async" draggable={false} className={fill} />}
   </div>;

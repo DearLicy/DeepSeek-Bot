@@ -54,9 +54,19 @@ function store(options: Partial<ConstructorParameters<typeof ModelManifestStore>
     dir,
     log,
     advance: (ms: number) => { time += ms; },
-    manifest: new ModelManifestStore({ dataDir: dir, bundled, now: () => time, log, env: {}, ...rest }),
+    manifest: new ModelManifestStore({ dataDir: dir, bundled, now: () => time, log, env: { [MANIFEST_DISABLE_ENV]: "0" }, ...rest }),
   };
 }
+
+it("uses the bundled model list without contacting a remote manifest by default", async () => {
+  const fetch = vi.fn();
+  const subject = store({ env: {}, fetch });
+  expect(subject.manifest.current()).toEqual(bundled);
+  await subject.manifest.refresh({ force: true });
+  await subject.manifest.refreshOnDemand();
+  subject.manifest.refreshInBackground();
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 function writeCache(dir: string, data: unknown, fetchedAtMs = NOW - 1000): void {
   const path = modelManifestCachePath(dir);

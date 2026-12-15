@@ -362,7 +362,7 @@ describe("with \"Share usage data and fetch website icons\" off", () => {
     const said = fx.store.activePath("scout-main").at(-1)!;
     expect(said).toMatchObject({ role: "bot", kind: "text" });
     expect(said.text).toContain("@devs feedback is off");
-    expect(said.text).toContain("(openmausbot://settings/privacy)");
+    expect(said.text).toContain("(deepseek-bot://settings/privacy)");
     expect(fx.reports.note("scout-main", true)).toBe("");
     const answer = await fx.call("scout", "scout-main", { went_wrong: "The send button froze" });
     expect(answer.status).toBe(409);
@@ -379,7 +379,7 @@ describe("with \"Share usage data and fetch website icons\" off", () => {
     fx.person("scout-main", "@devs the send button froze");
     const said = fx.store.activePath("scout-main").at(-1)!.text ?? "";
     expect(said).toContain("Off the grid is on");
-    expect(said).toContain("(openmausbot://settings/privacy)");
+    expect(said).toContain("(deepseek-bot://settings/privacy)");
     fx.advance(LONGEST_WAIT_MS * 2);
     await fx.settle();
     expect([fx.sent.length, fx.asked.length]).toEqual([0, 0]);

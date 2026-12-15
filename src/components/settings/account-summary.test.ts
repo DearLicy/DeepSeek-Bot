@@ -14,7 +14,7 @@ const line = (summary: Partial<AccountSummary>) =>
   accountLine({ signedIn: null, email: null, plan: null, paid: false, ...summary }, { browser: false, place: "croissant.home.arpa", openSource: false });
 
 it("never says Signed in for an account this page could not read", () => {
-  expect(line({})).toBe("MausBot account");
+  expect(line({})).toBe("DeepSeek Bot account");
   expect(line({ signedIn: true, email: "ada@example.com" })).toBe("ada@example.com");
   expect(line({ signedIn: false })).toBe("Not signed in");
 });

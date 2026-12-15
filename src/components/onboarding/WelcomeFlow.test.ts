@@ -83,7 +83,7 @@ afterEach(async () => {
 describe("a new install with an AI working", () => {
   it("lands straight in MausBot's chat: no screens, no test message, the greeting arriving part by part", async () => {
     await show();
-    for (const gone of ["Meet MausBot", "Next", "Introducing your Chief of Staff", "Create Chief of Staff", "Hand off any task"]) expect(text()).not.toContain(gone);
+    for (const gone of ["Meet DeepSeek Bot", "Next", "Introducing your Chief of Staff", "Create Chief of Staff", "Hand off any task"]) expect(text()).not.toContain(gone);
     expect(host.querySelector("h1, [role=dialog], [data-demo-composer]")).toBeNull();
     expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
     expect(f.dispatch).toHaveBeenCalledWith({ type: "updateBot", botId: "maus", patch: { welcomed: true } });
@@ -159,11 +159,13 @@ describe("the usage-data box", () => {
   const box = () => host.querySelector<HTMLInputElement>("[data-welcome-usage-data]");
   const privacy = () => saved().filter((patch) => patch.privacy).map((patch) => patch.privacy);
 
-  it("is ticked on the first screen, links to the privacy docs, and left ticked keeps usage data on, here and on the server", async () => {
+  it("keeps sharing off until the user chooses it and links to the privacy docs", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
+    expect(box()?.checked).toBe(false);
+    await act(async () => { box()!.click(); });
     expect(box()?.checked).toBe(true);
-    expect(box()!.closest("label")!.querySelector("a")?.getAttribute("href")).toBe("https://docs.openmausbot.com/docs/security/analytics");
+    expect(box()!.closest("label")!.querySelector("a")?.getAttribute("href")).toBe("https://github.com/DearLicy/DeepSeek-Bot/blob/main/docs/analytics.md");
     await press("Set up later");
     expect(f.usageData).toHaveBeenCalledExactlyOnceWith(true);
     expect(privacy()).toEqual([{ usageData: true }]);
@@ -172,7 +174,6 @@ describe("the usage-data box", () => {
   it("unticked, keeps it off, here and on the server", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
-    await act(async () => { box()!.click(); });
     expect(box()?.checked).toBe(false);
     await press("Set up later");
     expect(f.usageData).toHaveBeenCalledExactlyOnceWith(false);
@@ -203,7 +204,7 @@ describe("with no AI working yet", () => {
   it("shows one screen with the sign-ins and nothing that looks like it works but doesn't", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
-    expect(host.querySelector("h1")?.textContent).toBe("Welcome to MausBot");
+    expect(host.querySelector("h1")?.textContent).toBe("Welcome to DeepSeek Bot");
     expect(text()).toContain("Connect an AI to start.");
     expect(host.querySelector("[data-demo-composer]")).toBeNull();
     expect(button("Next")).toBeUndefined();

@@ -132,7 +132,10 @@ export function updateRouteDeps(where: {
 }): UpdateCheckRouteDeps {
   const install = installKind({ ...where, serverRoot: SERVER_ROOT });
   const channel = updateChannel();
-  const check = createUpdateChecker({ current: serverVersion(), install, serverRoot: SERVER_ROOT, channel });
+  const check = createUpdateChecker({
+    current: serverVersion(), install, serverRoot: SERVER_ROOT, channel,
+    automatic: process.env.DEEPSEEK_BOT_AUTO_CHECK_UPDATES === "1",
+  });
   const dir = process.env[SERVER_UPDATE_DIR_ENV]?.trim() || (install === "docker" ? SERVER_UPDATE_DIR : undefined);
   const server = createServerUpdater({ dir, dataDir: where.dataDir, install, serverRoot: SERVER_ROOT, version: serverVersion(), check, activeTurns: where.activeTurns, followsStable: channel === "stable" });
   const engines = where.engines ? { ...where.engines, activeTurns: where.activeTurns, desktopManaged: where.desktopManaged } : undefined;

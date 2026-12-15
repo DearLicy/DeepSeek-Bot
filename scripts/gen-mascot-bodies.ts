@@ -10,6 +10,7 @@
 import { writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
+import { SHAPE_BODIES } from "../packages/phone-protocol/src/object-bodies.ts"
 import { MOUTH_STROKE } from "../src/components/cursor-face-data.ts"
 import { BODY_DEFS, type BodyDef } from "./mascot-bodies/builders.ts"
 import { applyFit, boundsOf, fitTransform, flatten } from "./mascot-bodies/geometry.ts"
@@ -55,8 +56,8 @@ const CLOUD_SETS = AIMS.map(aim => buildClouds(LOOK_AROUND, MOUTH_STROKE, aim))
  * placement. */
 const ALL_CLOUDS = CLOUD_SETS.flat()
 
-/** The cursor's scale cap. 1.0 reproduces the proportions the expressions were drawn at. */
-const CAP = 1
+/** The default bubble keeps the original face scale across themes and saved profiles. */
+const CAP = 0.791
 
 /** Every other body wears the largest face it holds, up to this cap... */
 const ROOMY_CAP = 1.5
@@ -204,7 +205,7 @@ function emit(bodies: Baked[]): string {
  * \`scripts/gen-mascot-bodies.ts\`, which solves each face placement against the real
  * expression geometry and verifies that nothing clips.
  *
- * The cursor keeps the face it shipped with. Every other body wears the largest face it
+ * The bubble keeps its original face scale. Every other body wears the largest face it
  * holds with room to spare, never smaller than the cursor's, so the face leads the shape.
  *
  * The fields match \`CursorSilhouette\` exactly, so a body can be handed to the renderer
@@ -460,7 +461,10 @@ function main(): void {
   const baked: Baked[] = []
   const clipped: string[] = []
   for (const body of solved) {
-    const anchor = anchorAt(body.sdf, body.seed, scaleOf(body))
+    const { x, y } = SHAPE_BODIES.cursor.eyes
+    const anchor = body === cursor
+      ? { x: round(x * body.fit.scale + body.fit.tx, 2), y: round(y * body.fit.scale + body.fit.ty, 2), scale: scaleOf(body) }
+      : anchorAt(body.sdf, body.seed, scaleOf(body))
     const clipping = clippingAt(body.sdf, anchor)
     clipping.forEach((expressions, i) => {
       if (expressions.length === 0) return

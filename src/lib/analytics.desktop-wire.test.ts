@@ -7,8 +7,10 @@ import { gunzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 
 /** What Electron makes of the packaged app's name and version, the same on every platform but for the system part. */
-const DESKTOP_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) OpenMausBot/0.1.186 Chrome/150.0.7871.250 Electron/43.8.13 Safari/537.36";
-const TOKEN = "phc_m2hP39w8y2gLPvHgDvSXAu6xcZ3agjf4ruL56rGcMZEe";
+const DESKTOP_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) DeepSeekBot/0.1.206 Chrome/150.0.7871.250 Electron/43.8.13 Safari/537.36";
+const TOKEN = "fixture-project";
+vi.stubEnv("VITE_DSB_USAGE_PROJECT", TOKEN);
+vi.stubEnv("VITE_DSB_USAGE_ORIGIN", "https://metrics.example");
 
 const sent: Array<{ url: string; body: unknown }> = [];
 class RecordingXhr {
@@ -53,12 +55,12 @@ Object.defineProperty(navigator, "webdriver", { configurable: true, get: () => f
 Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => DESKTOP_USER_AGENT });
 vi.stubGlobal("sessionStorage", memoryStorage());
 vi.stubGlobal("localStorage", memoryStorage());
-// The desktop app's bridge on this computer's own page, with no analytics choice kept yet. Main deletes its analytics
+// The desktop app's bridge on this computer's own page, with a saved opt-in. Main deletes its analytics
 // id when the switch goes off and makes a new one when it comes back on.
 const INSTALL_IDS = ["install-AAAAAAAAAAAAAAAAAAAAAAAAAAAA", "install-BBBBBBBBBBBBBBBBBBBBBBBBBBBB"];
 let installId: string | null = INSTALL_IDS[0]!;
 Object.assign(window, { ogb: { environments: {}, desktopAnalytics: {
-  enabled: () => null, id: () => installId,
+  enabled: () => true, id: () => installId,
   set: async (enabled: boolean) => { installId = enabled ? INSTALL_IDS[1]! : null; },
 } } });
 // PostHog's CDN config for this project, as posthog-js would have loaded it.
@@ -103,7 +105,7 @@ it("sends the desktop app's page events although the app's user agent carries a 
       expect((await events()).map(({ event }) => event)).toEqual(expect.arrayContaining(["app_first_open", "app_opened", "app_snapshot"]));
     }, { timeout: 30_000, interval: 20 });
 
-    expect(sent.map(({ url }) => { const { origin, pathname } = new URL(url); return `${origin}${pathname}`; }).filter((url) => url !== "https://us.i.posthog.com/i/v0/e/")).toEqual([]);
+    expect(sent.map(({ url }) => { const { origin, pathname } = new URL(url); return `${origin}${pathname}`; }).filter((url) => url !== "https://metrics.example/i/v0/e/")).toEqual([]);
     const all = await events();
     for (const { properties } of all) {
       expect(properties).toMatchObject({ platform: "desktop", surface: "local" });

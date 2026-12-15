@@ -314,7 +314,7 @@ describe("routine editor", () => {
   it("shows a saved startup choice when the simple editor opens", () => {
     const html = editor({ ...routine, runOnStartup: true });
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toMatch(/<input type="checkbox" aria-label="Also run when MausBot starts"[^>]*checked[^>]*>/);
+    expect(html).toMatch(/<input type="checkbox" aria-label="Also run when DeepSeek Bot starts"[^>]*checked[^>]*>/);
   });
 
   it("shows a saved phone alert line when the simple editor opens, saves a changed one, and clears an emptied one", () => {

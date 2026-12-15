@@ -45,7 +45,7 @@ describe("the licence card", () => {
   it("shows the plan, where the licence came from, seats used of seats, the renewal date and the paste line", () => {
     draw(createElement(LicenceRows, { state: STATE }));
     expect(text()).toContain("Business (self-hosted)");
-    expect(text()).toContain("Connected to MausBot, which renews it automatically");
+    expect(text()).toContain("Connected to DeepSeek Bot, which renews it automatically");
     expect(text()).toContain("7 of 20 used");
     expect(text()).toContain("Renews");
     expect(text()).toContain("December 31, 2026");

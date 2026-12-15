@@ -334,7 +334,7 @@ test("the listening line ends the wait between probes once; later waits run thei
     sleep: (ms) => new Promise((resolve) => {
       const wait = { ms, done: false, finish: () => { wait.done = true; resolve(); } };
       waits.push(wait);
-      if (waits.length === 1) listening.hear("openmausbot server on http://127.0.0.1:8799\n");
+      if (waits.length === 1) listening.hear("deepseek-bot server on http://127.0.0.1:8799\n");
       if (waits.length === 2) queueMicrotask(() => queueMicrotask(wait.finish));
     }),
     fetchImpl: async () => {

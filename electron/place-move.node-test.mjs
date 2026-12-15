@@ -898,7 +898,7 @@ test("this computer's own server not answering is said as that, not as the place
   const w = relayWorld();
   w.beforeWrite = () => { w.beforeWrite = null; w.reachable.computer = false; };
   await w.moves.start({ bot: ROVER, key: STUDIO_KEY, from: KEY });
-  assert.deepEqual([w.view().state, w.view().error], ["waiting", "OpenMausBot on this computer isn't answering. The move goes on when it is."]);
+  assert.deepEqual([w.view().state, w.view().error], ["waiting", "DeepSeek Bot on this computer isn't answering. The move goes on when it is."]);
 });
 
 test("carried while someone else can sign in to this computer: refused before anything is held anywhere", async () => {

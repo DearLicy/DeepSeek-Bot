@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 import { writeFileAtomic } from "../atomic.ts";
 
-/** "1" stops the download and everything these files show on this server's pages, the bundled copies included. */
+/** Only "0" enables remote project announcements and their bundled cards. */
 export const ANNOUNCEMENTS_DISABLE_ENV = "OMB_DISABLE_ANNOUNCEMENTS";
 export const REMOTE_FILE_TTL_MS = 60 * 60 * 1000;
 /** Back off failed fetches, so an offline computer does not try on every page load. */
@@ -66,7 +66,7 @@ export class RemoteJsonFile<T> {
   }
 
   get disabled(): boolean {
-    return (this.options.env ?? process.env)[ANNOUNCEMENTS_DISABLE_ENV] === "1";
+    return (this.options.env ?? process.env)[ANNOUNCEMENTS_DISABLE_ENV] !== "0";
   }
 
   /** The newest usable copy. Reads the disk cache once and never waits on the network. */

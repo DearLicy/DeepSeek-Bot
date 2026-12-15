@@ -66,7 +66,7 @@ export interface DesktopPrefs {
   /** True until the person turns the window's frame off. */
   windowFrame(): boolean;
   setWindowFrame(on: boolean): void;
-  /** True until the person turns automatic updates off. */
+  /** True only after the person enables automatic updates. */
   autoUpdates(): boolean;
   setAutoUpdates(on: boolean): void;
 }

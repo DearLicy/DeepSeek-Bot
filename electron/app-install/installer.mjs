@@ -1,6 +1,6 @@
-// Installs a saved app as a launcher of its own on this computer: a bundle in ~/Applications/MausBot Apps on macOS, a
-// Start menu shortcut in "MausBot Apps" on Windows, a desktop entry in ~/.local/share/applications on Linux, and, when
-// asked, a copy of it on the Desktop. Each one opens openmausbot://app/<id>?window=1: the app in a window of its own.
+// Installs a saved app as a launcher of its own on this computer: a bundle in ~/Applications/DeepSeek Bot Apps on macOS, a
+// Start menu shortcut in "DeepSeek Bot Apps" on Windows, a desktop entry in ~/.local/share/applications on Linux, and, when
+// asked, a copy of it on the Desktop. Each one opens deepseek-bot://app/<id>?window=1: the app in a window of its own.
 //
 // Security invariants: nothing is written outside those folders, the Desktop folder, this app's own data folder and,
 // on Linux, its icon folder; an existing file is replaced or removed only when it names the same app id inside it (a
@@ -18,7 +18,7 @@ const MANIFEST = "installed.json";
 /**
  * `platform`, `path` (the platform's flavour), `home`, `userData` (this app's data folder), `appData` (Windows roaming
  * folder), `desktop` (the Desktop folder on macOS and Windows; Linux asks xdg-user-dir), `dataHome` (Linux XDG data
- * folder), `executable` (MausBot's own executable or AppImage), `hostBundleId` (MausBot's macOS bundle id), `enabled`
+ * folder), `executable` (DeepSeek Bot's own executable or AppImage), `hostBundleId` (DeepSeek Bot's macOS bundle id), `enabled`
  * (false in an unpackaged build), and the effects: `fs` (node:fs/promises shape), `run(file, args)` resolving
  * `{ code, stdout }`, `shell` (Electron's: `trashItem`, `writeShortcutLink`, `readShortcutLink`), `resizePng(png, side)`
  * returning a PNG or null, `log(line)`.
@@ -34,7 +34,7 @@ export function createAppInstaller(options) {
   const roots = {
     darwin: { launchers: path.join(home ?? "", "Applications", FOLDER_NAME) },
     win32: { launchers: path.join(options.appData ?? "", "Microsoft", "Windows", "Start Menu", "Programs", FOLDER_NAME) },
-    linux: { launchers: path.join(dataHome, "applications"), icons: path.join(dataHome, "icons", "mausbot-apps") },
+    linux: { launchers: path.join(dataHome, "applications"), icons: path.join(dataHome, "icons", "deepseek-bot-apps") },
   }[platform] ?? {};
 
   const childOf = (dir, file) => {
@@ -143,7 +143,7 @@ export function createAppInstaller(options) {
    * `writeIcon(file)` writes the .icns and says whether it did. */
   async function placeMacBundle(id, dir, chosen, writeIcon) {
     const bundle = path.join(dir, `${chosen}.app`);
-    const staging = path.join(dir, `.mausbot-${appKey(id)}.staging`);
+    const staging = path.join(dir, `.deepseek-bot-${appKey(id)}.staging`);
     await fs.rm(staging, { recursive: true, force: true });
     try {
       await fs.mkdir(staging);
@@ -205,12 +205,12 @@ export function createAppInstaller(options) {
 
   async function installLinux(manifest, { id, name, iconPng }) {
     await fs.mkdir(roots.launchers, { recursive: true });
-    const file = path.join(roots.launchers, `mausbot-app-${id}.desktop`);
+    const file = path.join(roots.launchers, `deepseek-bot-app-${id}.desktop`);
     if ((await lstat(file)) && !(await ownedBy(id, file, "desktop-entry"))) return { error: "taken" };
     let icon = null;
     try {
       await fs.mkdir(roots.icons, { recursive: true });
-      const iconPath = path.join(roots.icons, `mausbot-app-${appKey(id)}.png`);
+      const iconPath = path.join(roots.icons, `deepseek-bot-app-${appKey(id)}.png`);
       await fs.writeFile(iconPath, await squareIcon(iconSource(id, name, iconPng, 256), 256));
       icon = { path: iconPath, kind: "icon" };
     } catch (error) { log(`[app-install] no icon for ${id}: ${error?.message ?? error}`); }
@@ -386,13 +386,13 @@ export function createAppInstaller(options) {
       if (platform === "darwin" && roots.launchers) {
         const names = await fs.readdir(roots.launchers).catch(() => []);
         for (const name of names) {
-          if (/^\.mausbot-[0-9a-f]{16}\.staging$/.test(name)) await fs.rm(path.join(roots.launchers, name), { recursive: true, force: true }).catch(() => {});
+          if (/^\.deepseek-bot-[0-9a-f]{16}\.staging$/.test(name)) await fs.rm(path.join(roots.launchers, name), { recursive: true, force: true }).catch(() => {});
         }
       }
       return removed;
     }),
 
-    /** Windows and Linux launchers name MausBot's executable: after it moved (a new AppImage, another install folder)
+    /** Windows and Linux launchers name DeepSeek Bot's executable: after it moved (a new AppImage, another install folder)
      * each one is written again with the current one. */
     refreshTargets: () => serial(async () => {
       if (!enabled || platform === "darwin") return [];

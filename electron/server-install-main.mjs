@@ -61,7 +61,7 @@ export function setUpServerInstall({ ipcMain, guard, send, userData, state, pers
       persist(next);
       return next.environments.find((saved) => saved.origin === entry.origin)?.id ?? entry.id;
     },
-    deviceLabel: hostname().replace(/\.local$/i, "").slice(0, 60) || "MausBot app",
+    deviceLabel: hostname().replace(/\.local$/i, "").slice(0, 60) || "DeepSeek Bot app",
     freePort: () => freeLoopbackPort(ports),
     newId: () => randomUUID(),
     onChange: (view) => { channels?.stateChanged(view); watch.install(view); },

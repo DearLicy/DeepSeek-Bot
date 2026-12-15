@@ -8,24 +8,32 @@ import { checkinSilenced, createDailyCheckin, DAILY_CHECKIN_FILE } from "./daily
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function server(options: { enabled?: () => boolean; ok?: boolean } = {}) {
+function server(options: { enabled?: () => boolean; ok?: boolean; noDestination?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "omb-checkin-"));
   dirs.push(dataDir);
   const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
   let clock = new Date(2026, 11, 4, 12).getTime();
   const checkin = createDailyCheckin({ dataDir, enabled: options.enabled ?? (() => true), kind: "docker", version: "0.1.200", platform: "linux", now: () => clock,
+    destination: options.noDestination ? undefined : { endpoint: "https://metrics.example/events", writeKey: "fixture" },
     fetch: (async (url: string, init: RequestInit) => { sent.push({ url, body: JSON.parse(String(init.body)) }); return new Response(null, { status: options.ok === false ? 503 : 200 }); }) as typeof fetch });
   return { checkin, sent, file: join(dataDir, DAILY_CHECKIN_FILE), nextDay: () => { clock += 24 * 3_600_000; } };
 }
 
 describe("a server's daily check-in", () => {
+  it("has no built-in collector or identifier, even if an old config opts in", async () => {
+    const one = server({ noDestination: true });
+    expect(await one.checkin.opened()).toBe(false);
+    expect(one.sent).toHaveLength(0);
+    expect(existsSync(one.file)).toBe(false);
+  });
+
   it("sends one app_active a day under its own random id, with the version, the operating system and the kind of server only", async () => {
     const one = server();
     expect(await one.checkin.opened()).toBe(true);
     expect(await one.checkin.opened()).toBe(false);
     expect(one.sent).toHaveLength(1);
     const [{ url, body }] = one.sent as [{ url: string; body: Record<string, unknown> }];
-    expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
+    expect(url).toBe("https://metrics.example/events");
     expect(body.event).toBe("app_active");
     expect(body.distinct_id).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(body.properties).toEqual({ app_version: "0.1.200", platform: "docker", $os: "Linux", $process_person_profile: false, $geoip_disable: true });

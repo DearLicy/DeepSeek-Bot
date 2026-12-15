@@ -80,7 +80,7 @@ export function pointerSupported(version) {
 export function pointerHelperPath({ packaged, resourcesPath, build }) {
   if (packaged) {
     return () => {
-      const binary = path.join(resourcesPath ?? "", "OpenMausBot Pointer.app", "Contents", "MacOS", "pointer-helper");
+      const binary = path.join(resourcesPath ?? "", "DeepSeek Bot Pointer.app", "Contents", "MacOS", "pointer-helper");
       return resourcesPath && existsSync(binary) ? binary : null;
     };
   }
@@ -131,7 +131,7 @@ export function createPointAndAsk({ BrowserWindow, screen, request, origin, avai
         if (win && localVoice && value === true) localVoice.start(win, {});
         else if (win && localVoice) localVoice.finish(win);
       } else if (channel === "point-card:open-in-app") {
-        if (ID.test(value?.botId ?? "") && ID.test(value?.threadId ?? "")) openLink(`openmausbot://thread/${encodeURIComponent(value.threadId)}?bot=${encodeURIComponent(value.botId)}`);
+        if (ID.test(value?.botId ?? "") && ID.test(value?.threadId ?? "")) openLink(`deepseek-bot://thread/${encodeURIComponent(value.threadId)}?bot=${encodeURIComponent(value.botId)}`);
       }
     },
   });

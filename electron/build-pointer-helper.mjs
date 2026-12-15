@@ -9,7 +9,7 @@ const electronDir = path.dirname(fileURLToPath(import.meta.url));
 const projectDir = path.dirname(electronDir);
 const packageDir = path.join(projectDir, "native", "pointer");
 
-export const pointerHelperBundle = path.join(electronDir, "resources", "OpenMausBot Pointer.app");
+export const pointerHelperBundle = path.join(electronDir, "resources", "DeepSeek Bot Pointer.app");
 export const pointerHelperBinary = path.join(pointerHelperBundle, "Contents", "MacOS", "pointer-helper");
 
 function newestSource(dir = packageDir) {

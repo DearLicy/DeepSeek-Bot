@@ -6,14 +6,27 @@ import { describe, expect, it, vi } from "vitest";
 import { createUpdateChecker, installKind, isNewerVersion, LATEST_RELEASE_URL, STABLE_CHANNEL_URL, updateChannel, updateCommand } from "./update-check.ts";
 
 const release = (tag: string) =>
-  ({ ok: true, status: 200, json: async () => ({ tag_name: tag, html_url: `https://github.com/milind-soni/OpenMausBot/releases/tag/${tag}` }) }) as Response;
+  ({ ok: true, status: 200, json: async () => ({ tag_name: tag, html_url: `https://github.com/DearLicy/DeepSeek-Bot/releases/tag/${tag}` }) }) as Response;
 
 const promoted = (version: string) =>
-  ({ ok: true, status: 200, json: async () => ({ channel: "stable", version, image: `ghcr.io/milind-soni/openmausbot@sha256:${"a".repeat(64)}`, releaseUrl: `https://github.com/milind-soni/OpenMausBot/releases/tag/v${version}` }) }) as Response;
+  ({ ok: true, status: 200, json: async () => ({ channel: "stable", version, image: `ghcr.io/dearlicy/deepseek-bot@sha256:${"a".repeat(64)}`, releaseUrl: `https://github.com/DearLicy/DeepSeek-Bot/releases/tag/v${version}` }) }) as Response;
 const missing = { ok: false, status: 404, json: async () => ({}) } as Response;
 /** GitHub's newest release is `newest`; the stable channel names `stable`, or does not exist yet. */
 const github = (newest: string, stable: string | null) => vi.fn(async (url: string | URL | Request) =>
   String(url) === STABLE_CHANNEL_URL ? (stable ? promoted(stable) : missing) : release(newest));
+
+it("makes no background request on an opt-in server and shares a manual answer with its updater", async () => {
+  const fetch = github("v0.1.210", null);
+  const check = createUpdateChecker({ current: "0.1.206", install: "docker", automatic: false, fetch });
+  expect(await check()).toMatchObject({ available: false });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await check({ fresh: true })).toMatchObject({ available: true, latest: "0.1.210" });
+  expect(await check()).toMatchObject({ available: true, latest: "0.1.210" });
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/channels/stable.json",
+    "https://api.github.com/repos/DearLicy/DeepSeek-Bot/releases/latest",
+  ]);
+});
 
 describe("server update check", () => {
   it("tells how this server was installed", () => {
@@ -25,14 +38,14 @@ describe("server update check", () => {
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: root, exists: (path) => path === "/run/.containerenv" })).toBe("podman");
     expect(installKind({
       desktopManaged: false, managed: false, exists: none,
-      serverRoot: ["", "usr", "lib", "node_modules", "openmausbot", "dist-server"].join(sep),
+      serverRoot: ["", "usr", "lib", "node_modules", "deepseek-bot", "dist-server"].join(sep),
     })).toBe("npm");
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: root, exists: (path) => path === join(root, "..", ".git") })).toBe("git");
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: root, exists: none })).toBe("unknown");
   });
 
   it("knows a server the desktop app set up over ssh by its unit's mark, and names no command: that app updates it", () => {
-    const npm = ["", "home", "maus", ".openmausbot-server", "current", "node_modules", "openmausbot", "dist-server"].join(sep);
+    const npm = ["", "home", "maus", ".deepseek-bot-server", "current", "node_modules", "deepseek-bot", "dist-server"].join(sep);
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: npm, exists: () => false, env: { OMB_INSTALLED_BY: "desktop-ssh" } })).toBe("desktop-ssh");
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: npm, exists: () => false, env: {} })).toBe("npm");
     expect(updateCommand("desktop-ssh", { version: "0.1.194", stable: true })).toBeUndefined();
@@ -40,29 +53,29 @@ describe("server update check", () => {
 
   it("uses a local npm prefix only when its manifest declares this installed package", async () => {
     const prefix = mkdtempSync(join(tmpdir(), "omb-npm-update-"));
-    const serverRoot = join(prefix, "node_modules", "openmausbot", "dist-server");
+    const serverRoot = join(prefix, "node_modules", "deepseek-bot", "dist-server");
     mkdirSync(serverRoot, { recursive: true });
     const check = () => createUpdateChecker({ current: "0.1.199", install: "npm", serverRoot, fetch: github("v0.1.201", "0.1.200") })();
-    const expectedGlobal = { command: "npm install -g openmausbot@0.1.200", restart: true };
+    const expectedGlobal = { command: "npm install -g deepseek-bot@0.1.200", restart: true };
     try {
       expect(await check()).toMatchObject(expectedGlobal);
       mkdirSync(join(prefix, "package.json"));
       expect(await check()).toMatchObject(expectedGlobal);
       rmSync(join(prefix, "package.json"), { recursive: true });
-      for (const manifest of ["{", "null", JSON.stringify({ dependencies: { unrelated: "1.0.0" } }), JSON.stringify({ dependencies: { openmausbot: false } })]) {
+      for (const manifest of ["{", "null", JSON.stringify({ dependencies: { unrelated: "1.0.0" } }), JSON.stringify({ dependencies: { "deepseek-bot": false } })]) {
         writeFileSync(join(prefix, "package.json"), manifest);
         expect(await check()).toMatchObject(expectedGlobal);
       }
-      writeFileSync(join(prefix, "package.json"), JSON.stringify({ dependencies: { openmausbot: "^0.1.199" } }));
+      writeFileSync(join(prefix, "package.json"), JSON.stringify({ dependencies: { "deepseek-bot": "^0.1.199" } }));
       const quoted = `'${prefix.replaceAll("'", "'\"'\"'")}'`;
-      const local = { command: `npm install --prefix ${quoted} openmausbot@0.1.200`, restart: true };
+      const local = { command: `npm install --prefix ${quoted} deepseek-bot@0.1.200`, restart: true };
       const target = { version: "0.1.200", stable: true };
       expect(updateCommand("npm", target, {}, { serverRoot, platform: "win32" })).toEqual(expectedGlobal);
       expect(updateCommand("npm", target, {}, { serverRoot, platform: "linux" })).toEqual(local);
       expect(updateCommand("npm", target, {}, { serverRoot, platform: "darwin" })).toEqual(local);
       expect(await check()).toMatchObject(process.platform === "linux" || process.platform === "darwin" ? local : expectedGlobal);
       expect(await createUpdateChecker({ current: "0.1.199", install: "npm", serverRoot: join(prefix, "node_modules", "another-app", "dist-server"), fetch: github("v0.1.201", "0.1.200") })()).toMatchObject(expectedGlobal);
-      expect(await createUpdateChecker({ current: "0.1.199", install: "npm", serverRoot: join(prefix, "lib", "openmausbot", "dist-server"), fetch: github("v0.1.201", "0.1.200") })()).toMatchObject(expectedGlobal);
+      expect(await createUpdateChecker({ current: "0.1.199", install: "npm", serverRoot: join(prefix, "lib", "deepseek-bot", "dist-server"), fetch: github("v0.1.201", "0.1.200") })()).toMatchObject(expectedGlobal);
     } finally {
       rmSync(prefix, { recursive: true, force: true });
     }
@@ -70,16 +83,16 @@ describe("server update check", () => {
 
   it("knows the rootless Podman service by its unit's mark, and gives its own update.sh, not the Compose recipe", () => {
     const root = ["", "app", "dist-server"].join(sep);
-    const env = { OMB_PODMAN_SERVICE: "~/.local/share/openmausbot" };
+    const env = { OMB_PODMAN_SERVICE: "~/.local/share/deepseek-bot" };
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: root, exists: (path) => path === "/run/.containerenv", env })).toBe("podman-service");
     expect(installKind({ desktopManaged: false, managed: false, serverRoot: root, exists: (path) => path === "/run/.containerenv", env: {} })).toBe("podman");
     expect(installKind({ desktopManaged: false, managed: true, serverRoot: root, exists: () => false, env })).toBe("managed");
-    expect(updateCommand("podman-service", undefined, env)).toEqual({ command: "~/.local/share/openmausbot/update.sh", restart: false });
-    expect(updateCommand("podman-service", { version: "0.1.170", stable: false }, env)?.command).toBe("~/.local/share/openmausbot/update.sh --version 0.1.170");
+    expect(updateCommand("podman-service", undefined, env)).toEqual({ command: "~/.local/share/deepseek-bot/update.sh", restart: false });
+    expect(updateCommand("podman-service", { version: "0.1.170", stable: false }, env)?.command).toBe("~/.local/share/deepseek-bot/update.sh --version 0.1.170");
     expect(updateCommand("podman-service", { version: "0.1.170", stable: true }, { OMB_PODMAN_SERVICE: "/srv/omb@corp/" })?.command).toBe("/srv/omb@corp/update.sh");
     // Anything but a plain path stands for nothing: the installer's own folder.
     for (const bad of ["1", "~/x; rm -rf /", "/srv/../etc", "relative/dir", "$(id)"]) {
-      expect(updateCommand("podman-service", undefined, { OMB_PODMAN_SERVICE: bad })?.command, bad).toBe("~/.local/share/openmausbot/update.sh");
+      expect(updateCommand("podman-service", undefined, { OMB_PODMAN_SERVICE: bad })?.command, bad).toBe("~/.local/share/deepseek-bot/update.sh");
     }
     expect(updateCommand("docker", { version: "0.1.170", stable: false })?.command).toBe("git pull && ./update.sh --version 0.1.170");
     expect(updateCommand("docker", { version: "0.1.170", stable: true })?.command).toBe("git pull && ./update.sh");
@@ -110,13 +123,13 @@ describe("server update check", () => {
       channel: "stable",
       latest: "0.1.93",
       available: true,
-      releaseUrl: "https://github.com/milind-soni/OpenMausBot/releases/tag/v0.1.93",
+      releaseUrl: "https://github.com/DearLicy/DeepSeek-Bot/releases/tag/v0.1.93",
       command: "git pull && ./update.sh",
       restart: false,
     });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(STABLE_CHANNEL_URL, expect.anything());
-    expect(await createUpdateChecker({ current: "0.1.92", install: "npm", fetch })()).toMatchObject({ latest: "0.1.93", command: "npm install -g openmausbot@0.1.93", restart: true });
+    expect(await createUpdateChecker({ current: "0.1.92", install: "npm", fetch })()).toMatchObject({ latest: "0.1.93", command: "npm install -g deepseek-bot@0.1.93", restart: true });
   });
 
   it("offers nothing to a server that is already on the stable version or past it", async () => {
@@ -166,7 +179,7 @@ describe("server update check", () => {
     let now = 0;
     const fetch = github("v0.1.92", "0.1.92");
     const check = createUpdateChecker({ current: "0.1.92", install: "npm", fetch, now: () => now });
-    expect(await check()).toMatchObject({ available: false, latest: "0.1.92", command: "npm install -g openmausbot@0.1.92", restart: true });
+    expect(await check()).toMatchObject({ available: false, latest: "0.1.92", command: "npm install -g deepseek-bot@0.1.92", restart: true });
     now = 59 * 60_000;
     await check();
     expect(fetch).toHaveBeenCalledTimes(1);

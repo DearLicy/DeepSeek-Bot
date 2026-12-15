@@ -12,7 +12,7 @@ import { offeredHost, parseSshG, sshConfigHosts, sshConfigIncludes } from "./ser
 export function sshConfigText(home, systemConfig = "/etc/ssh/ssh_config", exists = existsSync) {
   const user = join(home, ".ssh", "config");
   return [
-    "# Written by the MausBot app for the servers it sets up. Regenerated; your own ~/.ssh/config wins.",
+    "# Written by the DeepSeek Bot app for the servers it sets up. Regenerated; your own ~/.ssh/config wins.",
     ...(exists(user) ? [`Include ${JSON.stringify(user)}`] : []),
     ...(exists(systemConfig) ? [`Include ${JSON.stringify(systemConfig)}`] : []),
     "",

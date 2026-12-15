@@ -243,7 +243,7 @@ describe("Image generation settings", () => {
     expect(options("Base provider model")).toEqual([["Recommended", "gpt-image-2"], ["More models", "minimax-h3-image"], ["", "\u0000other"]]);
     expect(view.querySelector('[data-media-connection="modelgo"]')?.textContent).toContain("Uses your ModelGo connection");
     await act(async () => { [...view.querySelectorAll("button")].find((item) => item.textContent === "Test")!.click(); });
-    expect(view.textContent).toContain("ModelGo has gpt-image-2, but not on an API MausBot can make images with (it needs ModelGo's OpenAI Images or Gemini API). Pick another model.");
+    expect(view.textContent).toContain("ModelGo has gpt-image-2, but not on an API DeepSeek Bot can make images with (it needs ModelGo's OpenAI Images or Gemini API). Pick another model.");
 
     await act(async () => { root?.unmount(); });
     container.remove();

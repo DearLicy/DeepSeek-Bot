@@ -32,7 +32,7 @@ test("wraps exit with its arguments, but a relaunch keeps its arguments out of t
   installQuitTrace({ app, log: (line) => lines.push(line) });
   assert.equal(app.exit(7), "exit 7");
   assert.match(lines[0], /app\.exit\(7\) requested from:/);
-  const deepLink = { args: ["openmausbot://install?url=https%3A%2F%2Fexample.test%2Fpkg%3Ftoken%3Dsecret"] };
+  const deepLink = { args: ["deepseek-bot://install?url=https%3A%2F%2Fexample.test%2Fpkg%3Ftoken%3Dsecret"] };
   // Electron still receives the arguments; only the log line leaves them out.
   assert.equal(app.relaunch(deepLink), `relaunch ${JSON.stringify(deepLink)}`);
   assert.match(lines[1], /app\.relaunch\(<arguments omitted>\) requested from:/);

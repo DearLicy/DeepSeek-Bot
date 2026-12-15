@@ -241,7 +241,7 @@ export function encodeResponse(
 export interface ServiceInfo {
   /** what a picker on the phone shows */
   name: string;
-  /** e.g. "_openmausbot._tcp" */
+  /** e.g. "_deepseek-bot._tcp" */
   type: string;
   port: number;
   /** the name our A records claim, e.g. "openmausbot-1a2b3c4d.local" */

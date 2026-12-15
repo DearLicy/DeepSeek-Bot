@@ -132,7 +132,7 @@ describe("the Google card", () => {
     expect(form.querySelectorAll("ol li")).toHaveLength(5);
     expect(form.textContent).toContain("Use this client for an AI-powered agent");
     expect(host.querySelector("[data-google-redirect]")!.textContent).toBe(REDIRECT);
-    expect(host.querySelector<HTMLAnchorElement>('a[href^="https://docs.openmausbot.com/"]')).toBeTruthy();
+    expect(host.querySelector<HTMLAnchorElement>('a[href^="https://github.com/DearLicy/DeepSeek-Bot/tree/main/docs"]')).toBeTruthy();
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Client secret"]')!.type).toBe("password");
     await act(async () => host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Gmail"]')!.click());
     expect(button("Connect")!.disabled).toBe(true);
@@ -297,12 +297,12 @@ describe("the Google card", () => {
     await act(async () => root.unmount());
     host.remove();
     await mount({ ...statusOf(["drive"], ["drive"], { source: "built-in" }), problem: "agent-app" });
-    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Google turned down MausBot’s Google app. That’s a problem on our side: try again later, or use your own Google app.");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Google turned down DeepSeek Bot’s Google app. That’s a problem on our side: try again later, or use your own Google app.");
   });
 
   it("says MausBot's Google app isn't available right now, and offers the person's own", async () => {
     await mount({ ...statusOf([], [], { source: "none" }), builtInUnavailable: true });
-    expect(host.querySelector("[data-google-built-in-unavailable]")!.textContent).toBe("MausBot's Google app isn't available right now.");
+    expect(host.querySelector("[data-google-built-in-unavailable]")!.textContent).toBe("DeepSeek Bot's Google app isn't available right now.");
     expect(host.querySelector("[data-google-own-app]")).toBeTruthy();
   });
 });

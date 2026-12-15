@@ -242,8 +242,8 @@ describe("the name a new device gets on the pair page", () => {
   const MAC_APP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) MausBot/0.1.187 Chrome/148.0.7778.97 Electron/43.8.13 Safari/537.36";
 
   it("names the desktop app after the app, not the Chrome inside it", () => {
-    expect(defaultDeviceLabel(WINDOWS_APP, true)).toBe("MausBot on Windows");
-    expect(defaultDeviceLabel(MAC_APP, true)).toBe("MausBot on Mac");
+    expect(defaultDeviceLabel(WINDOWS_APP, true)).toBe("DeepSeek Bot on Windows");
+    expect(defaultDeviceLabel(MAC_APP, true)).toBe("DeepSeek Bot on Mac");
   });
 
   it("still names a browser after the browser", () => {
@@ -254,7 +254,7 @@ describe("the name a new device gets on the pair page", () => {
   it("knows it is in the desktop app from the app's own window bridge", () => {
     vi.stubGlobal("window", { ogb: { workspaces: {} } });
     try {
-      expect(defaultDeviceLabel(WINDOWS_APP)).toBe("MausBot on Windows");
+      expect(defaultDeviceLabel(WINDOWS_APP)).toBe("DeepSeek Bot on Windows");
     } finally {
       vi.unstubAllGlobals();
     }

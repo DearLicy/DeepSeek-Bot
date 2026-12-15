@@ -68,7 +68,7 @@ describe("the connection check", () => {
     flushSync(() => root.render(createElement(PairingFailureCheck, { account: { available: false, status: "signed-out" }, state, setupTimedOut: false })));
     expect(host.querySelector("[data-remote-access-headline]")).toBeNull();
     expect(host.querySelector('[data-step="account"]')?.getAttribute("data-result")).toBe("failed");
-    expect(host.textContent).toContain("This computer can't reach MausBot right now.");
+    expect(host.textContent).toContain("This computer can't reach DeepSeek Bot right now.");
     expect(button("Copy diagnostics")).not.toBeNull();
   });
 });

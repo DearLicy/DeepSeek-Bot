@@ -50,7 +50,7 @@ describe("an app's own window", () => {
     await show();
     const go = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Go to chat"))!;
     act(() => go.click());
-    expect(openChat).toHaveBeenCalledWith("openmausbot://thread/sales?bot=mira");
+    expect(openChat).toHaveBeenCalledWith("deepseek-bot://thread/sales?bot=mira");
   });
 
   it("offers no chat outside the desktop app", async () => {

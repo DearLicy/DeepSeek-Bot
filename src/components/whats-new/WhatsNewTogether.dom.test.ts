@@ -107,7 +107,7 @@ describe("What's new's together slide", () => {
     await show();
     expect(q("h2")!.textContent).toBe("Your own server, no terminal needed");
     await key("ArrowRight");
-    expect(q("h2")!.textContent).toBe("ModelGo is now in MausBot");
+    expect(q("h2")!.textContent).toBe("ModelGo is now in DeepSeek Bot");
     expect(q("[data-whats-new-got-it]"), "not the last slide: Next, not Got it").toBeNull();
     await key("ArrowRight");
     expect(host.querySelector("[data-whats-new]")!.getAttribute("data-whats-new")).toBe("together");

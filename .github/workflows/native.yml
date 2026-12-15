@@ -45,3 +45,47 @@ jobs:
           path: evidence/
           if-no-files-found: error
           retention-days: 30
+
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate desktop and Web artwork from the project SVG
+        run: node migration/brand-icons.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: product-artwork
+          if-no-files-found: error
+          path: |
+            build/icon*.png
+            build/icon.iconset/
+            build/icon.icns
+            build/icon.ico
+            public/app-icon*.png
+            public/apple-touch-icon.png
+            electron/resources/app-icon.png
+      - run: pnpm i18n:check
+      - name: Verify desktop identity, links and data separation
+        if: ${{ !cancelled() }}
+        run: |
+          node --test electron/{app-link,chat-link,desktop-distribution,updater-coordinator,desktop-prefs,server-install-plan,server-supervisor}.node-test.mjs
+      - name: Check product defaults and original app controls
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm exec vitest run \
+            server/{enterprise,legacy-migration,privacy,brand,data-dir,data-dir-entry-points,daily-checkin,devs-report-send,update-check,local-computer,service-unit,service-cli}.test.ts \
+            server/fleet*.test.ts server/announcements/ server/model-manifest/manifest.test.ts \
+            shared/{announcements,object-bodies,pairing-code,pairing-link}.test.ts \
+            scripts/mascot-bodies/{builders,catalog,generated}.test.mjs scripts/linux-after-install.test.mjs scripts/after-pack.test.mjs electron/updater.test.mjs \
+            src/components/{Avatar,BotProfileAvatarCard,BotSettingsDialog.simple}.test.ts \
+            src/lib/{brand,analytics,i18n,steel-body,thread-refs}.test.ts \
+            src/components/settings/settings-places.test.ts src/components/onboarding/WelcomeFlow.test.ts src/pair/PairPage.test.ts

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useConnectAiPlace, useConnectAiSteps, useDialogOpened } from "@/lib/connect-ai-events";
 import { t } from "@/lib/i18n";
 import { engineDisplayName } from "@/lib/engine-name";
+import { promotionsEnabled } from "@/lib/feature-flags";
 import { modelgoOfferable } from "@/lib/modelgo-offer";
 import { aiChoices, aiWorks, firstAis, organisationSignIn, signInFollows } from "@/lib/onboarding";
 import { claudeSignInWay } from "@/lib/claude-sign-in";
@@ -91,7 +92,7 @@ export function ConnectAi({ hosted = false, tested, onChoose }: { hosted?: boole
   const others = offered.filter((instance) => !leading.includes(instance));
   const modelgoReady = state.instances.some((instance) => instance.driverKind === "modelgo" && engineReady(instance));
   // Hosted: the organization provides the AI and refuses a key of the person's own.
-  const showModelgo = !hosted && !modelgoReady && modelgoOfferable(state.config?.managedPolicy);
+  const showModelgo = promotionsEnabled(state.config) && !hosted && !modelgoReady && modelgoOfferable(state.config?.managedPolicy);
   const modelgo = others.find((instance) => instance.driverKind === "modelgo");
   const otherRows = others.filter((instance) => !(showModelgo && instance === modelgo));
 

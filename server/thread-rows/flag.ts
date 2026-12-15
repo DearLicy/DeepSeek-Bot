@@ -16,7 +16,7 @@ import { DATA_DIR } from "../config.ts";
 import { RemoteJsonFile, type RemoteFileOptions } from "../announcements/remote-file.ts";
 
 export const THREAD_ROWS_FLAG_FILE = "announcements/thread-rows.json";
-export const THREAD_ROWS_FLAG_URL = `https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/${THREAD_ROWS_FLAG_FILE}`;
+export const THREAD_ROWS_FLAG_URL = `https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/${THREAD_ROWS_FLAG_FILE}`;
 /** A list of versions and a flag: a few hundred bytes. */
 export const THREAD_ROWS_FLAG_MAX_BYTES = 16 * 1024;
 
@@ -80,7 +80,7 @@ let refreshTimer: ReturnType<typeof setTimeout> | null = null;
  * random, so servers started together do not ask together), and calls `refreshed` after each ask (a failed one keeps
  * the copy it had). Idempotent; never keeps the process alive; never throws. */
 export function startThreadRowsFlagRefresh(flag: () => ThreadRowsFlagStore = threadRowsFlagStore, random: () => number = Math.random, refreshed: () => void = () => {}): () => void {
-  if (refreshTimer) return stopThreadRowsFlagRefresh;
+  if (refreshTimer || flag().disabled) return stopThreadRowsFlagRefresh;
   const next = (delay: number) => {
     refreshTimer = setTimeout(() => {
       void flag().refresh().catch(() => undefined).finally(() => {

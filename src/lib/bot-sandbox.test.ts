@@ -35,7 +35,7 @@ describe("the bots' sandbox row", () => {
     expect(old).toEqual({
       value: "Off", tone: "danger",
       detail: "Bots run beside the server, as its own user, able to read its settings and keys. This server's host isn't prepared for it.",
-      command: "curl -fsSL https://raw.githubusercontent.com/milind-soni/OpenMausBot/main/deploy/install.sh | sudo sh -s -- --domain maus.example.com",
+      command: "curl -fsSL https://raw.githubusercontent.com/DearLicy/DeepSeek-Bot/main/deploy/install.sh | sudo sh -s -- --domain maus.example.com",
     });
     const asked = botSandboxLines({ state: "off", reason: "switched-off", required: false, checks: null }, "maus.example.com");
     expect(asked.tone).toBe("quiet");
