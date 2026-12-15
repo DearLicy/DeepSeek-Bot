@@ -84,9 +84,11 @@ async function act(path, method, action) {
   return response;
 }
 async function query(path) {
-  const response = await page.request.get(origin + path);
-  assert.ok(response.ok());
-  const data = await response.json();
+  const data = await page.evaluate(async endpoint => {
+    const response = await fetch(endpoint, { cache: "no-store", redirect: "error" });
+    if (!response.ok) throw new Error("读取状态失败。");
+    return response.json();
+  }, path);
   assert.ok(!JSON.stringify(data).includes(key));
   return data;
 }
@@ -204,15 +206,31 @@ try {
   const invite = locator("[data-grok-move-popup]");
   await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
   await composer().locator("textarea").waitFor();
-  botId = await locator('[data-sidebar-bot-row][aria-current="page"]:visible').first().getAttribute("data-sidebar-bot-row");
+  assert.ok((await query("/api/config")).deepseek?.configured);
+  done();
+
+  stage = "用原版接口创建逐次审批的工程师，在名册中进入原生会话";
+  botId = await page.evaluate(async model => {
+    const response = await fetch("/api/bots", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "工程师", useDefaults: false, settings: { approvalMode: "ask", color: "teal" },
+        modelSelection: { instanceId: "deepseekOfficial", model },
+      }),
+    });
+    if (!response.ok) return;
+    const { bot } = await response.json();
+    if (bot?.approvalMode === "ask") return bot.id;
+  }, scenario.model);
   assert.ok(botId);
+  await locator('[data-sidebar-bot-row="' + botId + '"]:visible').first().click();
+  await locator('main[data-look="chat"] [data-chathead-identity]').filter({ hasText: "工程师" }).waitFor();
   await until(async () => {
     const state = await thread();
     threadId = state.threadId;
     return threadId && state.model?.instanceId === "deepseekOfficial" && state.model.model === scenario.model;
   });
   workPath = "/api/work/bots/" + encodeURIComponent(botId) + "/threads/" + encodeURIComponent(threadId);
-  assert.ok((await query("/api/config")).deepseek?.configured);
   done();
 
   stage = "核对三款受管引擎，原生输入框确认 DSH 与当前工作目录";

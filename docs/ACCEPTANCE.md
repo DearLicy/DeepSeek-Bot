@@ -7,7 +7,7 @@
 | P0 原工程 | 上游 Git 树、导入差异、许可证、Actions、原版截图 | [已通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49533776676) · [导入清单](UPSTREAM.md) |
 | P1 体验 | 入口、侧栏、会话、菜单、频道、计算机逐屏比对 | [原生检查通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936314) · [78 组对照通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49543936278) |
 | P2 原生能力 | 官方与自定义渠道、充值和赠金、搜索引用、语音 | [原生实测通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49549474673) · 计费接口与实机通话待验 |
-| P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | 待验证 |
+| P3 DSH | 同一 Session 贯通审批、接管、文件和结果 | [真实引擎及视图通过](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554076121) · 全链路复验中 |
 | P4 协作 | 授权、记忆隔离、定时与多 Bot 交接 | 待验证 |
 | P5 插件 | 社区分发、双层扩展、依赖和回滚 | 待验证 |
 | P6 Web | 静态聊天、HTTPS 配对、撤销和重连 | 待验证 |
@@ -59,6 +59,13 @@
 ## P3 内置引擎
 
 `ebfdd0f` 在 Linux 空路径、无个人登录的环境下[实际安装并启动](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49550568283/job/152563387584)锁定的 Codex、Claude Code 和 DSH。独立安装与交互测试通过。同一轮 DSH 原生会话测试在选择模型时出现 `session/model-unavailable`，会话全流程仍待复验。
+
+### 模型接管、原生会话与审批
+
+- [真实 Codex 和 Claude Code](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49551350917/job/152566208243)在 Linux 上分别启动并完成两轮，第二轮更换回环端口与临时令牌。原生会话编号和上下文连续，验证使用程序选择的模型，未读取个人登录。厂商用模拟服务。
+- DSH 的内置模型名和额外厂商补丁已修正。首次复验通过了原生会话，另一个兼容配置启动失败。后续[真实 DSH 复验](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554614005/job/152577692516)覆盖兼容渠道和官方动态模型、同一请求去重、第二个客户端独立查看、追问、取消、冷恢复、提问及拒绝和一次性批准插件清单查询。两个已授权客户端只接受一次有效应答。模型响应均为夹具。
+- [913db7c 工作流](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49553153659)修复了新建会话的测试时序问题，桌面视图断言通过，图片缺少中文字形。安装中文字体后，[1624264 宽窄实窗](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554076121/artifacts/16885263674)已查看，压缩档 SHA-256 为 `e9016d4742465721735fa4d22290a9e08bb5cdf1b9d602ea0d2bbe2b3ece55cc`。隐藏后原工作继续，重开仍是“工程师”，未重复提交。
+- `1624264` 接通原生输入框、工作目录确认、队列、事件总线和工作区查看授权。88 个服务端测试与 248 个前端用例通过。修复一处遗漏的默认权限参数后，[dfc90f8 原生构建](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554613888)、[官方聊天](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554613916)和[逐屏对照](https://github.com/DearLicy/DeepSeek-Bot/actions/runs/49554613965)均通过。以上证据未替代从工程师输入框到原生审批再到文件交付的全链路验收。
 
 ## 旧原型证据
 

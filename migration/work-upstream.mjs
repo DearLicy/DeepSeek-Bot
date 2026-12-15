@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { isMainThread } from "node:worker_threads";
 
 export const scenario = {
   model: "deepseek-flash",
@@ -150,7 +151,7 @@ function install(digest, local, official) {
     note("completed");
     return answer(scenario.reply);
   };
-  note("ready");
+  if (isMainThread) note("ready");
 }
 
 if (process.env.DSB_FIXTURE_HASH) {

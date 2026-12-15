@@ -89,3 +89,17 @@ jobs:
           path: evidence/work-browser/
           if-no-files-found: error
           retention-days: 30
+      - name: 从桌面主进程进入已提交的同一原生会话
+        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        env:
+          NODE_OPTIONS: '--max-old-space-size=7168'
+        run: |
+          pnpm build:server
+          xvfb-run -a -s '-screen 0 1440x900x24' node electron/work-view-app.test.cjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        with:
+          name: work-desktop
+          path: evidence/work-desktop/
+          if-no-files-found: error
+          retention-days: 30
