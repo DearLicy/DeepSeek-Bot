@@ -1,12 +1,3 @@
-DeepSeek Bot incorporates and adapts the open-source edition of OpenMausBot.
-The upstream project is licensed under Apache-2.0. Its original license and
-third-party notices are preserved below. This product is an independent
-community project, is not an OpenMausBot white-label release, and is not
-associated with Supamaus Software Private Limited, DeepSeek or xAI.
-DeepSeek Bot web-chat source also adapts DeepSeek chat-demo under MIT. See
-apps/pages/LICENSE. DeepSeek Harness is bundled only in desktop releases under
-its own MIT license.
-
 OpenMausBot
 Copyright 2026 Milind Soni and OpenMausBot contributors
 
