@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { ChevronRight, Loader2, PanelTop } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { followBounds } from "@/lib/follow-bounds";
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { useNativeViewObscured } from "@/lib/native-view-obscured";
 import { usePageVisible } from "@/lib/page-visible";
 import { relayLink } from "@/lib/relay-server";
@@ -82,6 +83,7 @@ function NativeView({ bridge, botId, threadId, sessionId }: Target & { bridge: B
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<"opening" | "ready" | "failed">("opening");
   const visible = usePageVisible();
+  const advanced = useAdvancedMode();
   const obscured = useNativeViewObscured(false);
   const shown = useRef(false);
   const place = useRef<() => void>(() => {});
@@ -116,9 +118,11 @@ function NativeView({ bridge, botId, threadId, sessionId }: Target & { bridge: B
     shown.current = visible && !obscured && phase !== "failed";
     place.current();
   }, [visible, obscured, phase, attempt]);
+  // 简洁模式的 EdgePull 在窗口右侧保留 w-8 热区。原生视图与它相交时会被当作弹窗下的内容隐藏。
   return (
     <div {...tabPanelProps("computer")} ref={host} data-native-view-host data-work-view={phase}
-      className={cn("mx-3 mb-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px] text-ink-secondary", TAB_PANEL_FOCUS)}>
+      className={cn("mx-3 mb-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px] text-ink-secondary",
+        !advanced && "md:mr-8", TAB_PANEL_FOCUS)}>
       {phase === "opening" && (
         <div role="status" className="flex items-center gap-2">
           <Loader2 size={15} className="motion-safe:animate-spin" aria-hidden="true" /> 正在打开当前 DSH 会话

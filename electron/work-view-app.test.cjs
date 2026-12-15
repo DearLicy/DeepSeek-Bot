@@ -97,7 +97,12 @@ async function run() {
     await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
     await $("[data-sidebar-bot-row]:visible").first().waitFor();
     // 首屏启动窗口可能正在销毁。等名册可交互后只聚焦实际承载聊天的窗口。
-    await page.bringToFront();
+    const windowHandle = await application.browserWindow(page);
+    await windowHandle.evaluate(win => {
+      win.setBounds({ x: 20, y: 15, width: 1400, height: 870 });
+      win.focus();
+    });
+    await windowHandle.dispose();
     mark("从原版应用创建工程师会话");
     const target = await page.evaluate(async (model) => {
       const response = await fetch("/api/bots", {
@@ -186,11 +191,35 @@ async function run() {
     const capture = async (name) => {
       const body = await $("body").innerText();
       assert.ok(!body.includes(key) && !/[?&]token=/.test(body));
-      const png = await application.evaluate(async ({ desktopCapturer }) => {
-        const [screen] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1440, height: 900 } });
-        return !screen?.thumbnail.isEmpty() && screen.thumbnail.toPNG().toString("base64");
-      });
-      assert.ok(png);
+      // WebContents 即使未显示也能接收 sendInputEvent。须从系统桌面核对面板区域已经绘制，
+      // 直接截取子页无法验证用户看到了内容。Xvfb 使用固定分辨率和 1 倍缩放。
+      const png = await until(async () => {
+        const host = await panel.locator("[data-work-view=ready]").boundingBox();
+        if (!host || host.width < 250 || host.height < 350) return false;
+        const { frame, ...metrics } = await application.evaluate(async ({ BrowserWindow, desktopCapturer, session }, host) => {
+          const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && /^http:\/\/127\.0\.0\.1:/.test(w.webContents.getURL()));
+          const view = win?.contentView.children.find(v => v.webContents && !v.webContents.isDestroyed() &&
+            v.webContents.session !== session.defaultSession && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(v.webContents.getURL()));
+          const visible = view?.getVisible() && win.isVisible();
+          const bounds = view?.getBounds();
+          if (!visible || Object.keys(host).some(k => Math.abs(host[k] - bounds[k]) > 1)) return { visible, bounds, host };
+          const [screen] = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1440, height: 900 } });
+          if (!screen || screen.thumbnail.isEmpty()) return { visible, bounds };
+          const content = win.getContentBounds();
+          const rect = { ...bounds, x: bounds.x + content.x, y: bounds.y + content.y };
+          const pixels = screen.thumbnail.crop(rect).toBitmap();
+          let dark = 0, light = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const sum = pixels[i] + pixels[i + 1] + pixels[i + 2];
+            if (sum < 450) dark++;
+            if (sum > 650) light++;
+          }
+          const frame = dark > 600 && light > 600 ? screen.thumbnail.toPNG().toString("base64") : null;
+          return { visible, bounds, dark, light, frame };
+        }, host);
+        (report.panels ??= {})[name] = metrics;
+        return frame;
+      }, 15_000);
       await writeFile(join(output, name + ".png"), Buffer.from(png, "base64"));
       report.screenshots.push(name);
     };
@@ -239,6 +268,16 @@ async function run() {
     progress();
     if (page) report.visible = await page.evaluate(() => ({
       ready: document.readyState,
+      visibility: document.visibilityState,
+      overlays: [...document.querySelectorAll(".fixed,.absolute,[data-native-view-overlay]")].flatMap(item => {
+        const host = document.querySelector("[data-work-view]")?.getBoundingClientRect();
+        const rect = item.getBoundingClientRect();
+        const style = getComputedStyle(item);
+        if (!host || !item.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+          !(parseInt(style.zIndex) >= 10) || rect.left >= host.right || rect.right <= host.left ||
+          rect.top >= host.bottom || rect.bottom <= host.top) return [];
+        return [{ tag: item.tagName, z: style.zIndex, pointers: style.pointerEvents, rect: rect.toJSON() }];
+      }).slice(0, 8),
       welcome: !!document.querySelector("[data-welcome]"),
       dialogs: document.querySelectorAll("[role=dialog]").length,
       composer: !!document.querySelector("[data-tour=composer]"),
@@ -248,13 +287,28 @@ async function run() {
     })).catch(() => undefined);
     process.exitCode = 1;
   } finally {
+    if (application) {
+      const child = application.process();
+      await Promise.race([application.close().catch(() => {}), delay(10_000, undefined, { ref: false })]);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+        await until(() => child.exitCode !== null || child.signalCode !== null, 5_000);
+      }
+    }
+    // Chromium 的独立服务有时稍后才写完缓存。只清理本轮创建的临时目录，等待子进程彻底退出。
+    try {
+      await delay(500);
+      await rm(home, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
+    } catch (error) {
+      report.cleanup = error.code;
+      report.passed = false;
+      process.exitCode = 1;
+    }
     console.log(JSON.stringify(report));
     progress();
-    if (application) {
-      await Promise.race([application.close().catch(() => {}), delay(10_000)]);
-      if (application.process().exitCode === null) application.process().kill("SIGKILL");
-    }
-    await rm(home, { recursive: true, force: true, maxRetries: 2 });
   }
 }
-void run().catch(() => { console.error("桌面工作验证未能完成"); process.exitCode = 1; });
+void run().catch((error) => {
+  console.error("桌面工作验证未能完成", error.name, error.code, error.stack?.match(/work-view-app\.test\.cjs:(\d+)/)?.[1]);
+  process.exitCode = 1;
+});
