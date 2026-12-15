@@ -43,6 +43,7 @@ import { inputCls } from "./field";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useMinuteTick } from "@/lib/minute-tick";
 import { ThreadMemoryCard } from "../bot-panel/MemoryText";
+import { ScopedMemoryFields } from "../bot-panel/ScopedMemory";
 import { MemoryModelSetting } from "./MemoryModelSetting";
 import { useMemoryUpkeepStatus } from "./use-memory-upkeep-status";
 
@@ -334,7 +335,9 @@ export function MemorySection({ bot, active = true, onToggle }: { bot: Bot; acti
         )}
       </div>
 
-      <ThreadMemoryCard bot={bot} />
+      {active && !placed && !state.config?.team && bot.memoryEnabled !== false
+        ? <ScopedMemoryFields key={bot.id + ":" + bot.threadId} bot={bot} advanced><ThreadMemoryCard bot={bot} /></ScopedMemoryFields>
+        : <ThreadMemoryCard bot={bot} />}
 
       {lendingReview && (
         <LendingReviewNotice

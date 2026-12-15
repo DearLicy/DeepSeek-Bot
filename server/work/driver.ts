@@ -478,7 +478,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
           } else {
             const runtime = await options.runtime(engine);
             if (runtime.id !== engine || stopped || done()) throw new Error("工作环境不可用。");
-            gate = await gateway({ engine, target });
+            gate = await gateway({ engine, target: { ...target, currentNotes: undefined } });
             if (done() || stopped) throw new Error("任务已停止。");
             cli = await (options.cli ?? createWorkCli)({
               engine, home: home(row), workspace, cli: runtime.command, cliArgs: runtime.args, nodeBin: runtime.node,

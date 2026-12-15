@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -12,12 +12,14 @@ type Status = "idle" | "saving" | "saved" | "error";
 
 /** One notes file as plain text, saved as the person types. A save carries the hash it was read at; when the file
  * changed underneath (the bot wrote meanwhile), what is on disk wins and replaces the text here. */
-export function MemoryText({ label, doc, placeholder, save, attr }: {
+export function MemoryText({ label, doc, placeholder, save, attr, controls, onSelection }: {
   label: string;
   doc: MemoryDoc;
   placeholder: string;
   save: (text: string, expectedHash: string) => Promise<TextSaveResult<MemoryDoc>>;
   attr: string;
+  controls?: ReactNode;
+  onSelection?: (value: string) => void;
 }) {
   const [text, setText] = useState(doc.text);
   const [status, setStatus] = useState<Status>("idle");
@@ -81,6 +83,7 @@ export function MemoryText({ label, doc, placeholder, save, attr }: {
     <section data-memory-scope={attr} className="group/memory flex flex-col gap-1">
       <div className="flex min-h-4 items-baseline gap-2 px-3.5">
         <h3 id={`memory-${attr}`} className="text-[12px] font-medium leading-4 text-ink-tertiary transition-colors duration-[120ms] group-focus-within/memory:text-ink-secondary motion-reduce:transition-none">{label}</h3>
+        {controls}
         <span role="status" aria-live="polite" className={cn("text-[12px] leading-4 transition-opacity duration-[120ms] motion-reduce:transition-none", status === "error" ? "text-warning" : "text-ink-tertiary", hint ? "opacity-100" : "opacity-0")}>{hint}</span>
       </div>
       <textarea
@@ -92,6 +95,10 @@ export function MemoryText({ label, doc, placeholder, save, attr }: {
         className="chat-text block w-full resize-none overflow-hidden rounded-[8px] bg-transparent px-3.5 py-1.5 text-[15px] font-normal text-ink caret-accent outline-none [overflow-wrap:anywhere] whitespace-pre-wrap placeholder:text-ink-tertiary hover:bg-ink/[0.02] focus:bg-ink/[0.03] transition-colors duration-[120ms] motion-reduce:transition-none"
         value={text}
         placeholder={placeholder}
+        onSelect={onSelection && (event => {
+          const input = event.currentTarget;
+          onSelection(input.value.slice(input.selectionStart, input.selectionEnd));
+        })}
         onChange={(event) => {
           latest.current = event.target.value;
           setText(event.target.value);

@@ -1,3 +1,4 @@
+import { attachWorkNotes } from "../memory/attach.ts";
 import { createHash } from "node:crypto";
 import { compatibleEndpoint, compatibleModelText } from "../../../shared/compatible-endpoint.ts";
 import { includesOfficialCredential, OFFICIAL_KEY_REFUSAL } from "../../compatible-credential.ts";
@@ -21,6 +22,7 @@ export interface WorkModelTarget {
   effort?: string;
   signal?: AbortSignal;
   active?: () => boolean;
+  currentNotes?: () => string;
 }
 
 const OFFICIAL = "https://api.deepseek.com";
@@ -45,7 +47,7 @@ function customHeaders(values: WorkModelTarget["headers"]) {
 }
 
 export function pinTarget(source: WorkModelTarget) {
-  const { instanceId, key, model, thinking, search, effort, active, signal } = source;
+  const { instanceId, key, model, thinking, search, effort, active, signal, currentNotes } = source;
   const official = instanceId === "deepseekOfficial";
   const base = official ? OFFICIAL : compatibleEndpoint(source.url ?? "");
   if (!instanceId || !base || base.length > 2048 ||
@@ -66,7 +68,7 @@ export function pinTarget(source: WorkModelTarget) {
   const alias = /^[a-z0-9][a-z0-9._:/+-]{0,255}$/i.test(model)
     ? model : "bot-" + createHash("sha256").update(model).digest("hex").slice(0, 16);
   const secrets = [key, ...Object.values(headers)].filter(value => value.length >= 8);
-  return { official, base, headers, protocol, key, model, alias, secrets, thinking, search, effort, active, signal };
+  return { official, base, headers, protocol, key, model, alias, secrets, thinking, search, effort, active, signal, currentNotes };
 }
 
 export type PinnedTarget = ReturnType<typeof pinTarget>;
@@ -153,6 +155,7 @@ export function routeRequest(target: PinnedTarget, incoming: EngineRequest, inpu
   body.model = target.model;
   if (wire === "chat" && input.stream) body.stream_options = { include_usage: true };
   applyThinking(body, target, wire);
+  if (target.currentNotes) attachWorkNotes(wire, body, target.currentNotes());
   const headers: Record<string, string> = {
     ...target.headers,
     "content-type": "application/json",

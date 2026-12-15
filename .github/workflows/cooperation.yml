@@ -2,7 +2,7 @@ name: 多角色、记忆和事件处理
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'server/index.ts', 'server/*role*', 'server/*routine*', 'server/*webhook*', 'src/lib/*role*', 'src/lib/ready-bots*', 'src/components/NewBotDialog*', 'src/components/ReadyBotGallery*', 'src/components/*Memory*', '.github/workflows/cooperation.yml']
+    paths: ['server/work/**', 'shared/*role*', 'shared/memory*', 'server/index.ts', 'server/*role*', 'server/*routine*', 'server/*webhook*', 'src/lib/*role*', 'src/lib/ready-bots*', 'src/components/NewBotDialog*', 'src/components/ReadyBotGallery*', 'src/components/*Memory*', '.github/workflows/cooperation.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -32,3 +32,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           pnpm exec vitest run server/{routines,routine-catch-up,routine-due,routine-cron-text-zh,webhooks,webhook-idempotency,webhook-ingress,webhook-restart.e2e}.test.ts
+      - name: 记忆的四种范围、频道授权和历史
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run src/components/bot-panel/{ScopedMemory.dom,MemoryPage.dom,MemoryPage.team}.test.ts src/components/bot-settings/MemorySection{,.ime}.test.ts

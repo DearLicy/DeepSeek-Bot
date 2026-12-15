@@ -25,6 +25,7 @@ import { ThreadsPage } from "./Conversations";
 import { RoutinesPage } from "./Routines";
 import { SettingsPage } from "./SettingsPage";
 import { MemoryText } from "./MemoryText";
+import { ScopedMemoryFields } from "./ScopedMemory";
 import { LendingReviewNotice } from "../bot-settings/MemorySection";
 import { useTeamMemoryEntries } from "../conversation-share/conversation-share";
 import type { SettingPopupId, SimplePageId } from "./page-registry";
@@ -139,15 +140,19 @@ export function MemoryPage({ bot }: PageContext) {
   if (!index) return <Card><NoteRow>{t("common.checking")}</NoteRow></Card>;
   const thread = memory.thread;
   const topics = memory.mine ? memory.docs!.filter((doc) => doc.path !== MEMORY_INDEX) : [];
-  return (
-    <div key={`${bot.id}:${bot.threadId}`} data-panel-memory="" className="flex flex-col gap-4 px-1 pt-2">
-      {!memory.mine && <MemoryReviewNotice bot={bot} />}
+  const originalNotes = <>
       {thread && (thread.scoped || thread.text.trim()) && (
         <MemoryText attr="thread" label={t("memoryPage.thisThread")} doc={thread} placeholder={t("memoryPage.empty")}
           save={(text, hash) => saveThreadNotes(bot.id, bot.threadId, text, hash)} />
       )}
       <MemoryText attr="everywhere" label={t("memoryPage.everywhere")} doc={index} placeholder={t("memoryPage.empty")}
         save={(text, hash) => saveMemoryDoc(bot.id, MEMORY_INDEX, text, hash, memory.mine)} />
+  </>;
+  return (
+    <div key={`${bot.id}:${bot.threadId}`} data-panel-memory="" className="flex flex-col gap-4 px-1 pt-2">
+      {!memory.mine && <MemoryReviewNotice bot={bot} />}
+      {memory.mine || isPlaceId(bot.id) ? originalNotes :
+        <ScopedMemoryFields bot={bot}>{originalNotes}</ScopedMemoryFields>}
       {topics.map((doc) => (
         <MemoryText key={doc.path} attr={doc.path} label={doc.path.replace(/^memory\//, "").replace(/\.md$/, "")} doc={doc} placeholder={t("memoryPage.empty")}
           save={(text, hash) => saveMemoryDoc(bot.id, doc.path, text, hash, true)} />
