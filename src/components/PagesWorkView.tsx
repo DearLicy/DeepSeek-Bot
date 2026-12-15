@@ -44,7 +44,8 @@ function BrowserView({ botId, threadId, sessionId, model, children }: Props) {
         body: JSON.stringify({ action, sessionId, ...(action === "open" ? { confirm: true } : { previewId }) }),
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        // 接口仅返回有限的中文状态，读取完错误响应再释放连接。
+        await response.text().catch(() => {});
         throw new Error();
       }
       return response;

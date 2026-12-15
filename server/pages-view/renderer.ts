@@ -18,7 +18,13 @@ export type ViewOptions = {
   secret: (text: string) => boolean;
 };
 
-export class PreviewError extends Error {}
+export class PreviewError extends Error {
+  readonly stage?: keyof typeof waiting;
+  constructor(message: string, stage?: keyof typeof waiting) {
+    super(message);
+    this.stage = stage;
+  }
+}
 const invalid = () => new PreviewError("当前 DSH 会话暂时无法安全显示。");
 export const validSession = (id: string) => /^[a-zA-Z0-9_.:-]{1,256}$/.test(id) && id !== "." && id !== "..";
 
@@ -88,7 +94,16 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
     const expected = ${JSON.stringify(sessionId)};
     if (JSON.parse(localStorage.getItem("dsh.sessions.current") || "{}").sessionId !== expected) return "selection";
     const bodies = document.querySelectorAll(${JSON.stringify(scope)});
-    if (bodies.length !== 1) return "container";
+    if (bodies.length !== 1) {
+      const contents = [...document.querySelectorAll("[data-conversation-content]")];
+      if (!contents.length) return "loading";
+      const selected = contents.filter(node => node.getAttribute("data-conversation-session") === expected);
+      if (!selected.length) return "session";
+      const main = selected.find(node => node.dataset.conversationVariant === "main");
+      if (!main) return "variant";
+      if (main.dataset.contentPhase !== "active") return "phase";
+      return "container";
+    }
     const body = bodies[0];
     if (body.querySelectorAll("[data-chat-flow]").length !== 1) return "conversation";
     if (!body.hasAttribute("data-dsb-view-region")) {
@@ -117,6 +132,7 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
 type Snapshot = { text: string; clip: { x: number; y: number; width: number; height: number; scale: number } };
 const waiting = {
   location: "页面地址", selection: "会话选择", container: "会话容器", conversation: "聊天内容",
+  loading: "组件载入", session: "会话编号", variant: "主会话区域", phase: "就绪状态",
   isolation: "独立范围", prepare: "隐藏侧栏", style: "隔离样式", visibility: "区域可见性",
   empty: "对话文字", bounds: "区域尺寸", execution: "页面读取", stable: "画面稳定性",
 };
@@ -149,7 +165,7 @@ async function capture(page: CdpSession, contextId: number, expression: string, 
     }
     await delay(125, undefined, { signal });
   }
-  throw new PreviewError("未能核对原生对话的" + waiting[pending] + "。");
+  throw new PreviewError("未能核对原生对话的" + waiting[pending] + "。", pending);
 }
 
 export async function openReadonlyView(options: ViewOptions): Promise<ReadonlyView> {

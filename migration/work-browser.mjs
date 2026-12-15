@@ -281,10 +281,20 @@ try {
   done();
 
   stage = "只读查看当前原生 DSH 会话";
-  await (await import("../server/pages-view/view-browser.mjs")).verifyPreview({
-    page, workPath, sessionId: running.sessionId, capture,
-  });
-  done();
+  let previewFailure;
+  try {
+    await (await import("../server/pages-view/view-browser.mjs")).verifyPreview({
+      page, workPath, sessionId: running.sessionId, capture,
+    });
+    done();
+  } catch (error) {
+    previewFailure = error;
+    report.previewFailed = true;
+    await capture("preview-failure").catch(() => {});
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await composer().locator('[data-work-selector="work"]').waitFor();
+    await reply(scenario.reply).waitFor();
+  }
 
   stage = "验收同一会话的双层插件";
   await (await import("./plugin-browser.mjs")).verifyPlugins({
@@ -337,9 +347,13 @@ try {
   assert.equal(report.pageErrors + report.serverErrors, 0);
   assert.equal(server.exitCode, null);
   done();
+  if (previewFailure) {
+    stage = "只读查看当前原生 DSH 会话";
+    throw previewFailure;
+  }
   report.passed = true;
 } catch (error) {
-  report.failure = { stage, timeout: error?.name === "TimeoutError", line: Number(error?.stack?.match(/work-browser\.mjs:(\d+):/)?.[1]) || null };
+  report.failure = { stage, detailLine: error?.stack?.match(/(?:view|plugin)-browser\.mjs:(\d+)/)?.[1], timeout: error?.name === "TimeoutError", line: Number(error?.stack?.match(/work-browser\.mjs:(\d+):/)?.[1]) || null };
   if (page && code && !page.isClosed()) {
     if (workPath) await work().catch(() => {});
     await capture("failure").catch(() => { report.noFailureCapture = true; });
