@@ -7103,7 +7103,7 @@ function captureMessageModel(botId: string, threadId: string, workOwner: boolean
   return { selection, selectionRevision: queuedModelRevision(selection, botId, threadId, workOwner) };
 }
 
-async function startOrQueueDirectMessage(botId: string, threadId: string, text: string, replyTo?: ReplyTarget, sendId?: string, sender?: ResolvedSender, trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: DirectApp, mentions?: string[], apps?: string[], requestedModel = captureMessageModel(botId, threadId)) {
+async function startOrQueueDirectMessage(botId: string, threadId: string, text: string, replyTo?: ReplyTarget, sendId?: string, sender?: ResolvedSender, trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: DirectApp, mentions?: string[], apps?: string[], requestedModel = captureMessageModel(botId, threadId, false)) {
   const decision = admit("direct", {}, {
     atCapacity: botAtThreadCapacity(botId, threadId),
     threadBusy: threadBusy(botId, threadId),

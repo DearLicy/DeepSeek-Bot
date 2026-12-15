@@ -60,11 +60,10 @@ function validateLogin(value: string): URL {
   return url;
 }
 
-function waitForLogin(child: ChildProcess, signal: AbortSignal, diagnostics: boolean): Promise<URL> {
+function waitForLogin(child: ChildProcess, signal: AbortSignal): Promise<URL> {
   return new Promise((resolveLogin, reject) => {
     let buffer = "";
-    let diagnostic = "";
-    const stopped = () => reject(new Error("DSH stopped before Web startup" + (diagnostic ? " · " + diagnostic : "")));
+    const stopped = () => reject(new Error("DSH Web failed to start (exit " + (child.exitCode ?? "unknown") + ")"));
     const startup = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     startup.addEventListener("abort", stopped, { once: true });
     const lines = (chunk: string) => {
@@ -76,13 +75,7 @@ function waitForLogin(child: ChildProcess, signal: AbortSignal, diagnostics: boo
       try { resolveLogin(validateLogin(match[1])); } catch (error) { reject(error); }
     };
     child.stdout?.setEncoding("utf8").on("data", lines);
-    if (diagnostics) {
-      child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-        const hint = chunk.split("\n").find(line => /error|failed|unknown|invalid|cannot|missing/i.test(line));
-        if (!hint || diagnostic) return;
-        diagnostic = hint.replace(/[^A-Za-z0-9. _:-]/g, " ").replace(/[A-Za-z0-9_-]{18,}/g, "[id]").slice(0, 200);
-      });
-    } else child.stderr?.resume();
+    child.stderr?.resume();
     if (startup.aborted) stopped();
   });
 }
@@ -180,7 +173,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
       processChild.once("error", stop);
       processChild.once("close", stop);
     });
-    login = await waitForLogin(processChild, lifetime.signal, process.env.GITHUB_ACTIONS === "true");
+    login = await waitForLogin(processChild, lifetime.signal);
     await authenticate();
     const result = await rpc("workspace/create", { path: workspace });
     const registered = object(result.workspace);

@@ -74,16 +74,32 @@ async function desktop() {
         await delay(250);
       }
       assert.ok(matched);
+      meta.phase = "核对中文字体 " + shot;
+      // 只有中文 DOM 内容仍可能得到全是方框的截图。取正文实际字体，核对不同汉字的图形。
+      const glyphs = await page.executeJavaScript(`(async () => {
+        await document.fonts.ready;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 48;
+        const ctx = canvas.getContext("2d");
+        const content = document.querySelector("[data-conversation-scroll]");
+        ctx.font = "32px " + getComputedStyle(content).fontFamily;
+        return new Set(Array.from("工程师", char => {
+          ctx.clearRect(0, 0, 48, 48);
+          ctx.fillText(char, 4, 36);
+          return canvas.toDataURL();
+        })).size;
+      })()`);
       await delay(400);
       const screen = await page.capturePage();
       assert.ok(!screen.isEmpty());
       await writeFile(join(evidence, shot + ".png"), screen.toPNG());
+      assert.equal(glyphs, 3, "找不到可显示中文的字体");
       assert.equal(controller.layout({ viewId: input.viewId, bounds: null }), true);
       assert.equal(controller.hide({ viewId: input.viewId }), true);
       meta.checks.push(shot === "wide" ? "宽屏打开原生目标会话" : "独立分区在窄面板恢复同一会话");
     }
     assert.equal(partitions.size, 2);
-    meta.checks.push("中文界面、独立分区、登录信息与桌面接口隔离");
+    meta.checks.push("中文字形可区分、独立分区、登录信息与桌面接口隔离");
     meta.phase = "完成";
   } catch (error) {
     meta.error = { name: error.name, line: error.stack?.match(/work-view\.electron\.test\.cjs:(\d+)/)?.[1] };

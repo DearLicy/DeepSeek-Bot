@@ -18,9 +18,13 @@ let paused = false;
 let rejected = 0;
 let chatCalls = 0;
 let questionCalls = 0;
+const decisions = new Map();
 
-function messages(text, ask = false) {
-  const block = ask ? {
+function messages(text, ask = false, permission) {
+  const block = permission ? {
+    type: "tool_use", id: permission, name: "plugin_manager",
+    input: { action: "list_plugins", limit: 1 },
+  } : ask ? {
     type: "tool_use", id: "format-question", name: "ask_user_question",
     input: { questions: [{ id: "format", question: "Which format?", options: [{ label: "CSV" }, { label: "JSON" }] }] },
   } : { type: "text", text };
@@ -28,7 +32,7 @@ function messages(text, ask = false) {
     { type: "message_start", message: { id: randomUUID(), role: "assistant", model, usage: { input_tokens: 5, output_tokens: 0 } } },
     { type: "content_block_start", index: 0, content_block: block },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: ask ? "tool_use" : "end_turn" }, usage: { output_tokens: 3 } },
+    { type: "message_delta", delta: { stop_reason: ask || permission ? "tool_use" : "end_turn" }, usage: { output_tokens: 3 } },
     { type: "message_stop" },
   ];
   return events.map(item => "data: " + JSON.stringify(item) + "\n\n").join("");
@@ -63,6 +67,12 @@ const server = createServer(async (req, res) => {
       }) + "\n\n");
     }
     return res.end("data: [DONE]\n\n");
+  }
+  if (context.includes("DSB_PERMISSION_") && !context.includes("Generate the session title")) {
+    const marker = context.includes("DSB_PERMISSION_ALLOW") ? "ALLOW" : "DENY";
+    const count = (decisions.get(marker) ?? 0) + 1;
+    decisions.set(marker, count);
+    return res.end(messages("PERMISSION_RESULT_" + marker, false, count === 1 ? "inventory-" + marker : undefined));
   }
   if (context.includes("DSB_TEST_SHARED") && !context.includes("Generate the session title")) {
     questionCalls++;
@@ -206,6 +216,28 @@ try {
     await assert.rejects(host.respond(task.sessionId, question.requests[0].id, "CSV"), /expired/);
     assert.equal(questionCalls, 2);
     console.log("Real DSH dynamic model and two owner clients shared a tool question with a single accepted answer");
+
+    for (const marker of ["DENY", "ALLOW"]) {
+      const requestId = randomUUID();
+      await host.prompt({ sessionId: task.sessionId, requestId, text: "DSB_PERMISSION_" + marker });
+      const waiting = await waitFor(task.sessionId, state =>
+        state.activeRequestId === requestId && state.requests[0]?.kind === "approval"
+          && other.requests(task.sessionId)[0]?.kind === "approval", "two-party plugin inventory approval");
+      const card = waiting.requests[0];
+      const peer = other.requests(task.sessionId)[0];
+      assert.ok(card.approvalId && card.text.includes("plugin_manager"));
+      if (marker === "ALLOW") await host.respond(task.sessionId, card.id, "allow");
+      else await other.respond(task.sessionId, peer.id, "deny");
+      const settled = await waitFor(task.sessionId, state => state.outcomeRequestId === requestId
+        && !state.requests.length && !other.requests(task.sessionId).length, "single approval settlement");
+      const audit = settled.events.filter(e => e.approvalId === card.approvalId && e.kind === "approval/decided");
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0].ok, marker === "ALLOW");
+      assert.equal(decisions.get(marker), 2);
+      await assert.rejects(host.respond(task.sessionId, card.id, "deny"), /expired/);
+      await assert.rejects(other.respond(task.sessionId, peer.id, "allow"), /expired/);
+    }
+    console.log("DSH tool approval audit matched both owner clients, one denial and one one-shot inventory grant");
   } finally {
     other.close();
   }

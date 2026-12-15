@@ -73,3 +73,19 @@ jobs:
       - name: 验证真实 Codex、Claude Code 的模型接管、回复和续接
         if: matrix.mode == 'install'
         run: node migration/cli-smoke.mjs
+      - name: 构建并在 Chromium 验证原生工作模式、审批及结果
+        if: matrix.mode == 'install'
+        env:
+          NODE_OPTIONS: '--max-old-space-size=7168'
+        run: |
+          pnpm build
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          node migration/work-browser.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        with:
+          name: work-browser
+          path: evidence/work-browser/
+          if-no-files-found: error
+          retention-days: 30
