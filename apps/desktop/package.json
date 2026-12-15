@@ -1,0 +1,41 @@
+{
+  "name": "deepseek-bot-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeepSeek Bot desktop shell with a native DeepSeek Harness workbench",
+  "main": "main.mjs",
+  "scripts": {
+    "package": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.dearly.deepseekbot",
+    "productName": "DeepSeek Bot",
+    "asar": true,
+    "directories": {
+      "output": "../../.tmp/release"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "harness.mjs"
+    ],
+    "extraResources": [
+      { "from": "../../apps/pages/dist", "to": "web" },
+      { "from": "../../.tmp/dsh-bundle", "to": "dsh" }
+    ],
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    }
+  }
+}
