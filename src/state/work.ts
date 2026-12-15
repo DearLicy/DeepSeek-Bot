@@ -46,9 +46,9 @@ export function validDelegation(value: WorkDelegation) {
 
 function validProgress(value: WorkProgress) {
   const phases = ["running", "completed", "cancelled", "failed", "interrupted"];
-  return phases.includes(value?.phase) && Number.isSafeInteger(value.concurrency) && value.concurrency > 0 && value.concurrency <= 128
-    && Array.isArray(value.tasks) && value.tasks.length <= 128
-    && value.tasks.every((task) => Number.isSafeInteger(task?.index) && task.index >= 0 && task.index <= 128
+  return phases.includes(value?.phase) && Array.isArray(value.tasks)
+    && validDelegation({ count: value.tasks.length, concurrency: value.concurrency })
+    && value.tasks.every((task) => Number.isSafeInteger(task?.index) && task.index >= 0 && task.index < value.tasks.length
       && (task.phase === "waiting" || task.phase === "starting" || phases.includes(task.phase)))
     && new Set(value.tasks.map((task) => task.index)).size === value.tasks.length;
 }

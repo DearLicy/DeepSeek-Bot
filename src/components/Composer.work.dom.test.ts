@@ -9,7 +9,7 @@ import { setRelayLink } from "@/lib/relay-server";
 import { newChatThreadId } from "@/state/new-chat";
 import { initialState, type Bot, type InstanceInfo } from "@/state/store";
 import { StoreRefContext } from "@/state/store-ref-context";
-import { saveWorkThread, type WorkEngineStatus, type WorkThread } from "@/state/work";
+import { getWorkThread, saveWorkThread, type WorkEngineStatus, type WorkThread } from "@/state/work";
 
 const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), owner: true }));
 vi.mock("@/state/store", async (original) => {
@@ -460,4 +460,36 @@ it("请求发出前再次拒绝未确认、非 DSH、非法数量和并发", asy
     { ...work, delegation: { count: 4.5, concurrency: 1 } }, { ...work, delegation: { count: 4, concurrency: NaN } },
   ]) await expect(saveWorkThread(bot.id, bot.threadId, invalid)).rejects.toThrow(/分工/);
   expect(writes).toHaveLength(0);
+});
+
+it("回到会话后读取分工的消费进度，切换线程立即清除旧徽标", async () => {
+  thread = { ...thread, mode: "work", confirmed: true, delegation: { count: 128, concurrency: 8 } };
+  render();
+  await vi.waitFor(() => expect(button('[data-work-delegation-badge="pending"]')).toBeTruthy());
+  thread = {
+    ...thread, delegation: undefined,
+    current: { engine: "dsh", phase: "running", sessionId: "one", model: "deepseek-v4-flash", delegation: {
+      phase: "running", concurrency: 8, tasks: Array.from({ length: 128 }, (_, index) => ({
+        index, phase: index < 20 ? "completed" : index < 28 ? "running" : "waiting",
+      })),
+    } },
+  };
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(button('[data-work-delegation-badge="running"]')?.textContent).toBe("20/128"));
+  bot = { ...bot, threadId: "another" };
+  thread = { ...thread, current: undefined, mode: "chat", confirmed: false };
+  render();
+  expect(button("[data-work-delegation-badge]")).toBeNull();
+  expect(writes).toHaveLength(0);
+  expect(sent()).toHaveLength(0);
+});
+
+it("重复编号和超过上限的分工进度不交付界面", async () => {
+  for (const count of [4, 129]) {
+    thread.current = { engine: "dsh", phase: "running", sessionId: "one", model: "deepseek-v4-flash", delegation: {
+      phase: "running", concurrency: 4,
+      tasks: Array.from({ length: count }, (_, index) => ({ index: count === 4 ? 0 : index, phase: "running" })),
+    } };
+    await expect(getWorkThread(bot.id, bot.threadId)).rejects.toThrow(/工作区设置/);
+  }
 });

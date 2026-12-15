@@ -91,7 +91,6 @@ export function DelegationProgress({ progress }: { progress: WorkProgress }) {
   const totals = counts(progress);
   const total = progress.tasks.length;
   const settled = total - totals.waiting - totals.starting - totals.running;
-  const firstIndex = progress.tasks.some((task) => task.index === 0) ? 1 : 0;
   return (
     <section data-work-delegation-progress={progress.phase} className="mt-3 rounded-xl bg-inset px-3 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium">
@@ -111,7 +110,7 @@ export function DelegationProgress({ progress }: { progress: WorkProgress }) {
         <summary className="cursor-pointer text-accent-text">查看 {total} 项分工</summary>
         <ol className="mt-2 grid max-h-36 grid-cols-2 gap-1 overflow-y-auto overscroll-contain tabular-nums">
           {progress.tasks.map(({ index, phase }) => <li key={index} className={cn("truncate", phase === "failed" && "text-danger")}>
-            任务 {index + firstIndex} · {states[phase]}
+            任务 {index + 1} · {states[phase]}
           </li>)}
         </ol>
       </details>}

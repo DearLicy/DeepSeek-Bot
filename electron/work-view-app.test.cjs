@@ -3,6 +3,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { randomBytes, createHash } = require("node:crypto");
+const { writeFileSync } = require("node:fs");
 const { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } = require("node:fs/promises");
 const { dirname, join, resolve } = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -15,10 +16,12 @@ assert.ok(process.env.RUNNER_TEMP && process.env.OMB_DATA_DIR && process.env.DEE
 const key = "sk-" + randomBytes(24).toString("hex");
 const output = resolve("evidence/work-desktop");
 const report = { checks: [], screenshots: [], stage: "准备桌面资源" };
+const progress = () => writeFileSync(join(output, "report.json"), JSON.stringify(report, null, 2));
 const mark = (next) => {
   report.checks.push(report.stage);
   console.log("已通过 " + report.stage);
   report.stage = next;
+  progress();
 };
 
 async function until(probe, timeout = 60_000) {
@@ -71,6 +74,7 @@ async function prepare(home) {
 async function run() {
   const { scenario } = await import("../migration/work-upstream.mjs");
   await mkdir(output, { recursive: true });
+  progress();
   const home = await mkdtemp(join(process.env.RUNNER_TEMP, "desktop-work-"));
   const workspace = join(home, "工程");
   await mkdir(join(workspace, ".git"), { recursive: true });
@@ -81,6 +85,7 @@ async function run() {
     application = await _electron.launch(options);
     report.packaged = await application.evaluate(({ app }) => app.isPackaged);
     assert.equal(report.packaged, true);
+    mark("等待桌面窗口与本机服务连接");
     page = await until(() => application.windows().find(item => /^http:\/\/127\.0\.0\.1:\d+\//.test(item.url())));
     page.setDefaultTimeout(30_000);
     const $ = selector => page.locator(selector);
@@ -95,6 +100,7 @@ async function run() {
     });
     const fixtureLog = async () => (await readFile(join(home, "work.events"), "utf8").catch(() => "")).trim().split("\n");
     assert.ok((await fixtureLog()).includes("ready"));
+    mark("加载原版应用和内置模型");
     const invite = $("[data-grok-move-popup]");
     await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
     await $("[data-sidebar-bot-row]:visible").first().waitFor();
@@ -127,6 +133,7 @@ async function run() {
     await dialog.locator("[data-work-workspace]").fill(workspace);
     await dialog.locator("[data-work-save]:enabled").click();
     await dialog.waitFor({ state: "hidden" });
+    mark("等待原聊天出现审批请求");
     const send = async (text) => {
       await composer.locator("textarea").fill(text);
       await composer.locator("[data-composer-send]").click();
@@ -194,6 +201,7 @@ async function run() {
       report.screenshots.push(name);
     };
     await open();
+    mark("核对原生 DSH 的会话和单次审批按钮");
     await until(() => native("check"));
     await capture("approval");
     mark("在原生 DSH 批准一次并核对原卡片关闭、文件回传");
@@ -222,6 +230,16 @@ async function run() {
   } catch (error) {
     report.passed = false;
     report.failure = { name: error.name, line: error.stack?.match(/work-view-app\.test\.cjs:(\d+)/)?.[1] };
+    progress();
+    const events = await readFile(join(home, "work.events"), "utf8").catch(() => "");
+    report.events = events.split("\n").filter(value => /^(ready|auxiliary|review|write|present|completed|next|bad[A-Za-z]+)$/.test(value));
+    if (application) report.windows = application.windows().map(item => {
+      try {
+        const url = new URL(item.url());
+        return url.hostname === "127.0.0.1" ? "本机" : url.protocol;
+      } catch { return "未就绪"; }
+    });
+    progress();
     if (page) report.visible = await page.evaluate(() => ({
       ready: document.readyState,
       welcome: !!document.querySelector("[data-welcome]"),
@@ -234,7 +252,7 @@ async function run() {
     process.exitCode = 1;
   } finally {
     console.log(JSON.stringify(report));
-    await writeFile(join(output, "report.json"), JSON.stringify(report, null, 2));
+    progress();
     if (application) {
       await Promise.race([application.close().catch(() => {}), delay(10_000)]);
       if (application.process().exitCode === null) application.process().kill("SIGKILL");
