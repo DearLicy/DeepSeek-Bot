@@ -1,0 +1,110 @@
+name: 桌面安装、启动和数据恢复
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'electron-builder.yml'
+      - 'scripts/after-pack.mjs'
+      - 'scripts/prepare-*.mjs'
+      - 'migration/desktop-*.mjs'
+      - 'migration/bundle-runtime.mjs'
+      - 'migration/install-engines.mjs'
+      - 'electron/resources/**'
+      - 'server/work/installer.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            os: linux
+            arch: x64
+          - runner: windows-2025
+            os: windows
+            arch: x64
+          - runner: macos-15
+            os: macos
+            arch: arm64
+          - runner: macos-15-intel
+            os: macos
+            arch: x64
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      OMB_OFF_THE_GRID: '1'
+      OMB_TELEMETRY: '0'
+      OMB_DAILY_CHECKIN: '0'
+      DO_NOT_TRACK: '1'
+      NODE_OPTIONS: '--max-old-space-size=7168'
+    steps:
+      - name: 允许 Windows 检出原工程中的深层目录
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: 安装 Linux 依赖和中文字形
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth fonts-noto-cjk libgtk-3-0t64 libnss3 libasound2t64 libxss1 libxtst6 libgbm1 fakeroot
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: 核对原生架构并安装锁定依赖
+        run: |
+          node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.arch }}')"
+          pnpm install --frozen-lockfile
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - name: 准备应用内置运行环境、DSH 和插件安装器
+        run: |
+          node migration/install-engines.mjs --runtime-only --with-dsh
+          node migration/bundle-runtime.mjs
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 构建当前平台桌面端和安装包
+        run: node migration/desktop-build.mjs
+      - name: 准备实窗验证
+        run: npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+      - name: 安装、启动、检查中文和内置引擎、退出重开并核对会话
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1440x900x24' node migration/desktop-verify.mjs --dir release
+          else
+            node migration/desktop-verify.mjs --dir release
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-check-${{ matrix.os }}-${{ matrix.arch }}
+          path: evidence/desktop-verify/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: DeepSeek-Bot-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            release/*.dmg
+            release/*-setup.exe
+            release/*.deb
+            release/*.sha256
+            evidence/desktop-verify/report.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
