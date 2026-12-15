@@ -140,6 +140,8 @@ async function openPage() {
   });
   const navigation = await page.goto(sites.address, { waitUntil: "domcontentloaded" });
   assert.ok(navigation?.ok() && await page.evaluate(() => window.isSecureContext));
+  const simple = locator("[data-simple-mode-prompt]");
+  await page.addLocatorHandler(simple, () => simple.getByRole("button", { name: "完成", exact: true }).click());
   const popup = locator("[data-grok-move-popup]");
   await page.addLocatorHandler(popup, () => popup.locator("button:not([data-primary]):not([aria-label])").click());
 }

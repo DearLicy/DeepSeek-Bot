@@ -31,7 +31,12 @@ export async function verifyPreview({ page, workPath, sessionId, capture }) {
     assert.ok(!opened.url().includes("?") && !frame.url().includes("?"));
     if (frame.status() === 409) {
       const { error } = await frame.json();
-      if (/^[\u4e00-\u9fff。 ]{1,60}$/.test(error)) throw new Error(error);
+      // 外层工作流程不记录普通异常原文。这里只记录预定义的判断分支，不输出地址、会话和返回正文。
+      const check = /^未能核对原生对话的(页面地址|会话选择|会话容器|聊天内容|独立范围|隐藏侧栏|隔离样式|区域可见性|对话文字|区域尺寸|页面读取|画面稳定性)。/.exec(error);
+      const label = check?.[1] ?? (error?.startsWith("个人服务缺少") ? "缺少浏览器" :
+        error?.startsWith("个人服务的隔离浏览器") ? "浏览器启动" :
+        error?.startsWith("查看已结束") ? "授权变化" : "宿主环境");
+      console.error("原生只读查看未通过，需核对" + label);
     }
     assert.equal(frame.status(), 200);
     assert.equal(frame.headers()["content-type"], "image/png");

@@ -75,44 +75,62 @@ function snapshotExpression(endpoint: URL, sessionId: string) {
   const content = '[data-conversation-content][data-conversation-region="chat"][data-conversation-variant="main"]' +
     '[data-content-phase="active"][data-conversation-session="' + sessionId + '"]';
   const scope = content + ' [data-conversation-scroll]';
+  // :has() 相对当前节点求值，若放入「会话容器 滚动区域」，容器自身及其中的祖先就会被一起隐藏。
+  // 先核对完整会话，再只标记它的滚动区，祖先节点无需知道滚动区是第几层子节点。
+  const marker = "[data-dsb-view-region]";
   const css = [
-    'body *:not(:has(' + scope + ')):not(' + scope + '):not(' + scope + ' *) { opacity: 0 !important; }',
+    'body *:not(:has(' + marker + ')):not(' + marker + '):not(' + marker + ' *) { opacity: 0 !important; }',
     '[data-conversation-content]:not(' + content + '), [data-composer-seat], [role="dialog"], [role="menu"],',
     'iframe, object, embed, img, canvas, video, input, textarea, [contenteditable=true] { opacity: 0 !important; }',
   ].join("\n");
   return `(() => {
-    if (location.href !== ${JSON.stringify(endpoint.origin + "/")}) return null;
+    if (location.href !== ${JSON.stringify(endpoint.origin + "/")}) return "location";
     const expected = ${JSON.stringify(sessionId)};
-    if (JSON.parse(localStorage.getItem("dsh.sessions.current") || "{}").sessionId !== expected) return null;
+    if (JSON.parse(localStorage.getItem("dsh.sessions.current") || "{}").sessionId !== expected) return "selection";
     const bodies = document.querySelectorAll(${JSON.stringify(scope)});
-    if (bodies.length !== 1) return null;
+    if (bodies.length !== 1) return "container";
     const body = bodies[0];
-    if (body.querySelectorAll("[data-chat-flow]").length !== 1 || !body.checkVisibility({ opacityProperty: true })) return null;
+    if (body.querySelectorAll("[data-chat-flow]").length !== 1) return "conversation";
+    if (!body.hasAttribute("data-dsb-view-region")) {
+      for (const node of document.querySelectorAll("[data-dsb-view-region]")) node.removeAttribute("data-dsb-view-region");
+      body.setAttribute("data-dsb-view-region", "");
+    }
+    if (document.querySelectorAll("[data-dsb-view-region]").length !== 1) return "isolation";
     if (!globalThis.sheet || !globalThis.sheet.isConnected) {
       globalThis.sheet = document.createElement("style");
       globalThis.sheet.textContent = ${JSON.stringify(css)};
       document.head.appendChild(globalThis.sheet);
-      return null;
+      return "prepare";
     }
-    if (!globalThis.sheet.sheet || globalThis.sheet.sheet.cssRules.length !== 2) return null;
+    if (!globalThis.sheet.sheet || globalThis.sheet.sheet.cssRules.length !== 2) return "style";
+    if (!body.checkVisibility({ opacityProperty: true })) return "visibility";
     const rect = body.getBoundingClientRect();
     const x = Math.ceil(Math.max(0,rect.x)), y = Math.ceil(Math.max(0,rect.y));
     const width = Math.floor(Math.min(innerWidth,rect.right))-x, height = Math.floor(Math.min(innerHeight,rect.bottom))-y;
-    if (!body.querySelector("[data-chat-flow]").innerText.trim()) return null;
+    if (!body.querySelector("[data-chat-flow]").innerText.trim()) return "empty";
     const text = body.innerText.trim();
-    if (!text || text.length > 250000 || width < 220 || height < 120 || width > 900 || height > 1200) return null;
+    if (!text || text.length > 250000 || width < 220 || height < 120 || width > 900 || height > 1200) return "bounds";
     return { text, clip: { x, y, width, height, scale: 1 } };
   })()`;
 }
 
 type Snapshot = { text: string; clip: { x: number; y: number; width: number; height: number; scale: number } };
+const waiting = {
+  location: "页面地址", selection: "会话选择", container: "会话容器", conversation: "聊天内容",
+  isolation: "独立范围", prepare: "隐藏侧栏", style: "隔离样式", visibility: "区域可见性",
+  empty: "对话文字", bounds: "区域尺寸", execution: "页面读取", stable: "画面稳定性",
+};
 async function capture(page: CdpSession, contextId: number, expression: string, check: (text: string) => boolean, signal: AbortSignal) {
+  let pending: keyof typeof waiting = "execution";
   const inspect = async () => {
     signal.throwIfAborted();
-    const answer = await page.send<{ result: { value?: Snapshot } }>("Runtime.evaluate",
+    const answer = await page.send<{ result: { value?: Snapshot | keyof typeof waiting } }>("Runtime.evaluate",
       { expression, contextId, returnByValue: true }, { readOnly: true });
     const row = answer.result.value;
-    if (!row) return;
+    if (!row || typeof row === "string") {
+      pending = row && Object.hasOwn(waiting, row) ? row : "execution";
+      return;
+    }
     if (check(row.text) || redactSecretsInText(row.text) !== row.text ||
         /(?:127\.0\.0\.1|\[::1\]|localhost):\d+|[?&](?:token|access_token)=|\bbearer\s+\S{6,}/i.test(row.text)) throw invalid();
     return row;
@@ -121,6 +139,7 @@ async function capture(page: CdpSession, contextId: number, expression: string, 
   while (Date.now() < until) {
     const before = await inspect();
     if (before) {
+      pending = "stable";
       const { data } = await page.send<{ data: string }>("Page.captureScreenshot",
         { format: "png", clip: before.clip, fromSurface: true, captureBeyondViewport: false }, { readOnly: true });
       // 仅在截图前后显示同一会话、内容和位置时发出，切换中的半帧一律丢弃。
@@ -130,7 +149,7 @@ async function capture(page: CdpSession, contextId: number, expression: string, 
     }
     await delay(125, undefined, { signal });
   }
-  throw new PreviewError("未能核对原生对话画面。");
+  throw new PreviewError("未能核对原生对话的" + waiting[pending] + "。");
 }
 
 export async function openReadonlyView(options: ViewOptions): Promise<ReadonlyView> {

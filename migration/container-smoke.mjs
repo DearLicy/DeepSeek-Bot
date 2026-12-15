@@ -49,6 +49,8 @@ const bot = (...args) => compose("exec", "-T", "bot", ...args);
 const volume = (...args) => run("bash", ["deploy/deepseek/volume.sh", ...args]);
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const file = Buffer.from("容器升级后校验中文附件和换行。\n" + randomUUID());
+const picture = await readFile("dist/app-icon-192.png");
+const documentId = randomUUID();
 const workspace = "/data/项目";
 let token, botId, threadId, attachment;
 const work = () => "/api/work/bots/" + botId + "/threads/" + threadId;
@@ -100,8 +102,11 @@ async function up(tag, index) {
 async function persisted(confirmed) {
   const record = (await json("/api/bots")).bots.find(item => item.id === botId);
   assert.ok(record && record.threadId === threadId && record.name === "容器验收");
+  // 原服务的通用下载路由只允许图片和音频。文档需经会话授权读取，验收仅在容器内核对原件。
   const fetched = await request("/api/attachments/" + attachment);
-  assert.equal(digest(Buffer.from(await fetched.arrayBuffer())), digest(file));
+  assert.equal(digest(Buffer.from(await fetched.arrayBuffer())), digest(picture));
+  const sha = bot("sha256sum", "/data/.deepseek-bot/attachments/" + documentId + ".txt").split(" ")[0];
+  assert.equal(sha, digest(file));
   const state = await json(work());
   assert.ok(state.mode === "work" && state.engine === "dsh" && state.workspace === workspace);
   assert.equal(state.confirmed, confirmed);
@@ -176,8 +181,10 @@ try {
   botId = created.id;
   threadId = created.threadId;
   assert.ok(botId && threadId);
-  const saved = await json("/api/files?name=restore.txt&uploadId=" + randomUUID(), "POST", file, "text/plain");
-  attachment = basename(saved.path);
+  const saved = await json("/api/files?name=restore.txt&uploadId=" + documentId, "POST", file, "text/plain");
+  assert.equal(basename(saved.path), documentId + ".txt");
+  const uploaded = await json("/api/attachments?uploadId=" + randomUUID(), "POST", picture, "image/png");
+  attachment = basename(uploaded.path);
   bot("mkdir", "-p", workspace);
   await json(work(), "PATCH", { mode: "work", engine: "dsh", workspace, confirmed: true });
   await persisted(true);
