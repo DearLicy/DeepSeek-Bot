@@ -1,3 +1,4 @@
+import { WorkComputerAccess } from "./WorkComputerAccess";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Loader2, PanelTop } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -68,6 +69,7 @@ function SessionPanel({ botId, threadId, sessionId, model, children }: Target & 
           </button>
         )}
       </div>
+      {bridge && !active && <WorkComputerAccess botId={botId} threadId={threadId} sessionId={sessionId} />}
       {active
         ? <NativeView bridge={active} botId={botId} threadId={threadId} sessionId={sessionId} />
         : children}

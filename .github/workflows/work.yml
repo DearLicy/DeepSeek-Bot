@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -37,7 +37,7 @@ jobs:
         if: matrix.mode == 'contracts' && !cancelled()
         run: |
           node --test electron/work-view.node-test.mjs
-          pnpm exec vitest run src/components/ComputerPanelWork.dom.test.ts src/components/{Composer.work.dom,Composer.slash,Composer.phone,Composer.simple,DeepSeekChatControls.dom}.test.ts \
+          pnpm exec vitest run src/components/{WorkComputerAccess,ComputerPanelWork}.dom.test.ts src/components/{Composer.work.dom,Composer.slash,Composer.phone,Composer.simple,DeepSeekChatControls.dom}.test.ts \
             src/components/{EnginesSettings.work.dom,EngineLibrary,EnginesSettings}.test.ts src/components/keys/{KeyRow,key-catalog}.test.ts src/components/settings/closed-scale.test.ts
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         if: matrix.mode != 'contracts'
@@ -52,6 +52,9 @@ jobs:
       - name: 用真实 DSH 按两路并发执行四个子任务，验证一次授权和重启防重
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: node migration/delegation-smoke.mjs
+      - name: 检查计算机权限桥、授权撤销与不支持的平台
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        run: node migration/computer-smoke.mjs
       - name: 打开并复查原生 DSH 的独立 Electron 视图
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: |
@@ -77,12 +80,14 @@ jobs:
         if: matrix.mode == 'install'
         run: node migration/cli-smoke.mjs
       - name: 为真实工作验收构建原版客户端
+        id: web
         if: matrix.mode == 'install'
         env:
           NODE_OPTIONS: '--max-old-space-size=7168'
         run: |
           pnpm build
       - name: 准备浏览器和简体中文字体
+        id: browser
         if: matrix.mode == 'install'
         run: |
           npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
@@ -92,25 +97,26 @@ jobs:
         timeout-minutes: 8
         run: timeout --signal=TERM --kill-after=10 420 node migration/work-browser.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        if: ${{ !cancelled() && matrix.mode == 'install' && steps.browser.outcome == 'success' }}
         with:
           name: work-browser
           path: evidence/work-browser/
           if-no-files-found: error
           retention-days: 30
-      - name: 从桌面主进程进入已提交的同一原生会话
-        if: ${{ !cancelled() && matrix.mode == 'install' }}
+      - name: 构建桌面服务
+        id: desktop
+        if: ${{ !cancelled() && matrix.mode == 'install' && steps.web.outcome == 'success' && steps.browser.outcome == 'success' }}
         env:
           NODE_OPTIONS: '--max-old-space-size=7168'
         run: |
           pnpm build:server
       - name: 真实桌面接管、审批与文件回传
-        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        if: ${{ !cancelled() && matrix.mode == 'install' && steps.desktop.outcome == 'success' }}
         timeout-minutes: 7
         run: |
           xvfb-run -a -s '-screen 0 1440x900x24' node electron/work-view-app.test.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ !cancelled() && matrix.mode == 'install' }}
+        if: ${{ !cancelled() && matrix.mode == 'install' && steps.desktop.outcome == 'success' }}
         with:
           name: work-desktop
           path: evidence/work-desktop/

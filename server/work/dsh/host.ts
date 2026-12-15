@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { createWorkComputer } from "../computer/index.ts";
 import { delegationPrompt, prepareDelegation } from "../delegation/bridge.ts";
 import { watchInteractions } from "./interactions.ts";
 import { object, pendingApprovals, projectHistory, recordSeq } from "./projection.ts";
@@ -84,6 +85,7 @@ function waitForLogin(child: ChildProcess, signal: AbortSignal): Promise<URL> {
 export function createDshHost(input: DshHostOptions): DshHost {
   const options = { ...input };
   validate(options);
+  const computer = createWorkComputer(options);
   const lifetime = new AbortController();
   const sessions = new Set<string>();
   const chosen = new Map<string, string>();
@@ -163,7 +165,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
       );
     }
     delegationBridge = prepareDelegation(options.home);
-    patch.push(...delegationBridge.patch);
+    patch.push(...delegationBridge.patch, ...await computer.patch());
     if (patch.length) {
       patchPath = join(options.home, "bot-" + randomUUID() + ".patch.yml");
       await writeFile(patchPath, JSON.stringify(patch), { flag: "wx", mode: 0o600 });
@@ -172,7 +174,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
     args.push("--host", "127.0.0.1", "--port", "0", "--no-open");
     lifetime.signal.throwIfAborted();
     const processChild = spawn(options.nodeBin, args, {
-      cwd: workspace, env: environment(options), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      cwd: workspace, env: environment(options), windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
     child = processChild;
     exited = new Promise<void>(finish => {
@@ -188,6 +190,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
     if (typeof registered.path !== "string" || await realpath(registered.path) !== workspace
         || !Array.isArray(registered.sessionIds)) throw new Error("Unexpected DSH workspace");
     for (const id of registered.sessionIds) sessions.add(required(id, "session identity"));
+    await computer.attach(processChild, workspaceId, workspace, sessions);
     bridge = await watchInteractions({
       origin: login.origin, cookie, owned: id => sessions.has(id), signal: lifetime.signal, refreshCookie: authenticate,
     });
@@ -211,6 +214,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
       const timer = setTimeout(() => child?.kill("SIGKILL"), 7_000);
       try { await exited; } finally { clearTimeout(timer); }
     }
+    await computer.close();
     delegationBridge?.close();
     delegationBridge = undefined;
     if (patchPath) await rm(patchPath, { force: true });
