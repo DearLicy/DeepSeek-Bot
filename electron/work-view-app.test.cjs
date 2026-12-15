@@ -90,20 +90,14 @@ async function run() {
     page.setDefaultTimeout(30_000);
     const $ = selector => page.locator(selector);
     await page.waitForFunction(() => !!window.ogb?.workView);
-    await application.evaluate(({ BrowserWindow }) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.getURL().startsWith("http://127.0.0.1:")) continue;
-        win.setBounds({ x: 0, y: 0, width: 1400, height: 870 });
-        win.show();
-        win.focus();
-      }
-    });
     const fixtureLog = async () => (await readFile(join(home, "work.events"), "utf8").catch(() => "")).trim().split("\n");
     assert.ok((await fixtureLog()).includes("ready"));
     mark("加载原版应用和内置模型");
     const invite = $("[data-grok-move-popup]");
     await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
     await $("[data-sidebar-bot-row]:visible").first().waitFor();
+    // 首屏启动窗口可能正在销毁。等名册可交互后只聚焦实际承载聊天的窗口。
+    await page.bringToFront();
     mark("从原版应用创建工程师会话");
     const target = await page.evaluate(async (model) => {
       const response = await fetch("/api/bots", {
@@ -230,6 +224,9 @@ async function run() {
   } catch (error) {
     report.passed = false;
     report.failure = { name: error.name, line: error.stack?.match(/work-view-app\.test\.cjs:(\d+)/)?.[1] };
+    const hint = String(error.message).split("\n")[0].replaceAll(key, "…")
+      .replace(/https?:\/\/\S+|[\w-]{24,}|\/[^ ]+/gi, "…").slice(0, 156);
+    if (!/token|password|secret|cookie|key|authorization/i.test(hint)) report.failure.hint = hint;
     progress();
     const events = await readFile(join(home, "work.events"), "utf8").catch(() => "");
     report.events = events.split("\n").filter(value => /^(ready|auxiliary|review|write|present|completed|next|bad[A-Za-z]+)$/.test(value));

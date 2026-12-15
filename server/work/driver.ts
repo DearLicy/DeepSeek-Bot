@@ -204,6 +204,9 @@ export function createWorkDriver(options: WorkDriverOptions) {
       const cards = new Map<string, Card>();
       const settled = new Set<string>();
       const sentFiles = new Set<string>();
+      let delegated = !fresh;
+      const activeChildren = new Map<string, string | undefined>();
+      const reportedChildren = new Set<string>();
       const done = () => closed || disposed || workFinished(row.phase);
       const safe = (value: string) => {
         let text = value;
@@ -325,11 +328,20 @@ export function createWorkDriver(options: WorkDriverOptions) {
             emit({ type: "item.completed", itemType: "tool", itemId, ok: ev.ok !== false, output: text.slice(0, 8192) });
             break;
           case "subagent/start":
-            if (ev.subagentId) emit({ type: "subagent.started", agentId: ev.subagentId, parentItemId: itemId,
-              description: text || "处理子任务", model: target.model });
+            if (ev.subagentId) {
+              if (delegated) {
+                activeChildren.set(ev.subagentId, undefined);
+                reportedChildren.delete(ev.subagentId);
+              }
+              emit({ type: "subagent.started", agentId: ev.subagentId, parentItemId: itemId,
+                description: text || "处理子任务", model: target.model });
+            }
             break;
           case "subagent/end":
-            if (ev.subagentId) emit({ type: "subagent.completed", agentId: ev.subagentId, status: ev.ok === false ? "failed" : "done", output: text });
+            if (ev.subagentId && !reportedChildren.has(ev.subagentId)) {
+              activeChildren.delete(ev.subagentId);
+              emit({ type: "subagent.completed", agentId: ev.subagentId, status: ev.ok === false ? "failed" : "done", output: text });
+            }
             break;
           case "deliverables/presented":
           case "workspace/changes":
@@ -338,6 +350,33 @@ export function createWorkDriver(options: WorkDriverOptions) {
             emit({ type: "item.completed", itemType: "tool", itemId, ok: ev.ok !== false, output: text.slice(0, 8192) });
             if (ev.ok !== false) await forwardFiles(ev);
             break;
+        }
+      }
+
+      // delivery=caller 的子任务把结果交给工具，不会产生发给父模型的 subagent-settled 消息。
+      function syncChildren() {
+        if (!activeChildren.size || !host?.delegationStatus || !row.sessionId) return;
+        let batch;
+        try {
+          batch = host.delegationStatus(row.sessionId, row.requestId);
+        } catch {
+          // 分工记录可能暂时不可读，保持原生事件流畅通，下一轮重试。
+          return;
+        }
+        if (!batch || batch.sessionId !== row.sessionId || batch.requestId !== row.requestId) return;
+        const labels = { completed: "已完成", failed: "失败", cancelled: "已取消", interrupted: "已中断" };
+        for (const { index, phase, childId, runId } of batch.tasks) {
+          if (!childId || !runId || !activeChildren.has(childId)) continue;
+          const boundRun = activeChildren.get(childId);
+          if (boundRun && boundRun !== runId) continue;
+          if (phase === "waiting" || phase === "starting" || phase === "running") {
+            activeChildren.set(childId, runId);
+            continue;
+          }
+          activeChildren.delete(childId);
+          reportedChildren.add(childId);
+          emit({ type: "subagent.completed", agentId: childId, status: phase === "completed" ? "done" : "failed",
+            output: `子任务 ${index + 1} ${labels[phase]}` });
         }
       }
 
@@ -362,7 +401,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
           cards.set(requestId, { ...request });
           const approval = request.kind === "approval";
           emit({ type: "request.opened", requestId, requestType: approval ? "permission" : "question",
-            tool: approval ? "DSH 操作" : "DSH 提问", summary: safe(request.text), requiresExplicitApproval: approval });
+            tool: approval ? "执行 DSH 操作" : "请你回答 DSH 的问题", summary: safe(request.text), requiresExplicitApproval: approval });
         }
       }
 
@@ -392,6 +431,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
           if (state.cursor > row.seq) sessions.save(row, { seq: state.cursor });
           if (state.activeRequestId === row.requestId && row.phase !== "running") sessions.save(row, { phase: "running" });
           syncCards(state);
+          syncChildren();
           if (result) {
             if (result === "completed" && !row.replySeq && state.outcomeRequestId === row.requestId && state.output) {
               emit({ type: "item.completed", itemType: "assistant_text", itemId: "reply-" + row.seq, text: safe(state.output) });
@@ -466,6 +506,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
             emit({ type: "turn.started" });
             if (fresh) {
               const delegation = selection.claimDelegation?.();
+              delegated = !!delegation;
               sessions.save(row, { phase: "submitted" });
               try {
                 await host.prompt({ sessionId, requestId: row.requestId, text: input.text, model: gate.model, ...(delegation ? { delegation } : {}) });
@@ -478,7 +519,7 @@ export function createWorkDriver(options: WorkDriverOptions) {
           } else {
             const runtime = await options.runtime(engine);
             if (runtime.id !== engine || stopped || done()) throw new Error("工作环境不可用。");
-            gate = await gateway({ engine, target: { ...target, currentNotes: undefined } });
+            gate = await gateway({ engine, target });
             if (done() || stopped) throw new Error("任务已停止。");
             cli = await (options.cli ?? createWorkCli)({
               engine, home: home(row), workspace, cli: runtime.command, cliArgs: runtime.args, nodeBin: runtime.node,

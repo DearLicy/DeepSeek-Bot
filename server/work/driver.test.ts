@@ -120,6 +120,64 @@ describe("同一工作会话", () => {
     log.stop();
   });
 
+  it("分工只为本轮已启动的子智能体补发一次结束，保留原生结果和父模型回复", async () => {
+    const delegation = { count: 4, concurrency: 2 };
+    const claimDelegation = vi.fn(() => delegation);
+    const { adapter } = work.forTurn(instance, { engine: "dsh", target, turnId, claimDelegation });
+    const log = recordEvents(adapter);
+    await adapter.sendTurn(input);
+    const { requestId } = current();
+    expect(claimDelegation).toHaveBeenCalledOnce();
+    expect(host.prompt).toHaveBeenCalledWith(expect.objectContaining({ requestId, delegation }));
+    const parent = { sessionId: "工作游标", requestId, phase: "running" as const, concurrency: 2 };
+    const first = { index: 0, childId: "甲", runId: "运行一" };
+    const second = { index: 1, childId: "乙", runId: "运行二" };
+    const third = { index: 2, childId: "丙", runId: "运行三" };
+    const fourth = { index: 3, childId: "丁", runId: "运行四" };
+    const progress = host.delegationStatus = vi.fn<NonNullable<DshHost["delegationStatus"]>>()
+      .mockImplementationOnce(() => { throw new Error("暂时不可读"); })
+      .mockReturnValueOnce({ ...parent, requestId: "另一轮", tasks: [{ ...first, phase: "failed" }] })
+      .mockReturnValueOnce({ ...parent, sessionId: "另一个会话", tasks: [{ ...first, phase: "failed" }] })
+      .mockReturnValueOnce({ ...parent, tasks: [{ ...first, phase: "running" }] })
+      .mockReturnValue({ ...parent, tasks: [
+        { ...first, runId: "其他运行", phase: "failed" }, { ...second, phase: "completed" },
+        { ...third, phase: "failed" }, { ...fourth, phase: "cancelled" },
+      ] });
+    state.cursor = 3;
+    state.events = [
+      { seq: 1, requestId, kind: "subagent/start", subagentId: "甲", text: "检查" },
+      { seq: 2, requestId, kind: "subagent/start", subagentId: "乙", text: "复核" },
+      { seq: 3, requestId: "另一轮", kind: "subagent/start", subagentId: "丁", text: "不应串入" },
+    ];
+    await log.until(e => e.type === "subagent.completed" && e.agentId === "乙");
+    expect(progress).toHaveBeenCalledWith(parent.sessionId, requestId);
+    expect(events.filter(e => e.type === "subagent.completed")).toHaveLength(1);
+    progress.mockReturnValue({ ...parent, tasks: [
+      { ...first, phase: "completed" }, { ...second, phase: "completed" },
+      { ...third, phase: "cancelled" }, { ...fourth, phase: "failed" },
+    ] });
+    state.cursor = 9;
+    state.events.push(
+      { seq: 4, requestId, kind: "subagent/end", subagentId: "乙", text: "晚到的结束" },
+      { seq: 5, requestId, kind: "subagent/end", subagentId: "甲", text: "原生结果" },
+      { seq: 6, requestId, kind: "subagent/start", subagentId: "丙", text: "汇总" },
+      { seq: 7, requestId, kind: "subagent/start", subagentId: "丁", text: "复查" },
+      { seq: 8, requestId, kind: "assistant/message", text: "父模型回复" },
+      { seq: 9, requestId, kind: "turn/end", text: "completed", ok: true },
+    );
+    await log.until(e => e.type === "turn.completed");
+    expect(events.filter(e => e.type === "subagent.completed")).toMatchObject([
+      { agentId: "乙", status: "done", output: "子任务 2 已完成" },
+      { agentId: "甲", status: "done", output: "原生结果" },
+      { agentId: "丙", status: "failed", output: "子任务 3 已取消" },
+      { agentId: "丁", status: "failed", output: "子任务 4 失败" },
+    ]);
+    expect(events.filter(e => e.type === "item.completed")).toMatchObject([{ itemType: "assistant_text", text: "父模型回复" }]);
+    expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: true });
+    expect(host.prompt).toHaveBeenCalledOnce();
+    log.stop();
+  });
+
   it("重启和回执丢失只恢复已提交的请求，按已应用的游标排除重复输出", async () => {
     vi.mocked(host.prompt).mockRejectedValueOnce(new Error("回执丢失"));
     await turn().adapter.sendTurn(input);

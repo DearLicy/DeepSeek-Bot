@@ -43,6 +43,7 @@ export interface PermissionContext {
     getSectionOrder(name: "TOOL_COMPUTER_USE"): number;
     section(section: { name: string; order: number; text(ctx: { session?: { id: string } }): string }): () => void;
   } | undefined;
+  on(event: "settings/document-updated", listener: (ns: string, revision: number) => void): () => void;
   on(event: "cua/operation-submit", listener: (entry: { sessionId: string; target?: { appName: string } }) => void): () => void;
   on(event: "tools/execute", listener: (exec: Execution, next: () => Promise<ToolResult>) => Promise<ToolResult>,
      config?: { prepend: boolean }): () => void;
@@ -164,6 +165,13 @@ export function installPermissionBridge(ctx: PermissionContext, platform: Platfo
     else await access.openSettings(input.permission, "zh");
     return status(sessionId);
   }
+  // 从原生 DSH 设置停用也必须中止在途操作。再次打开设置不会恢复旧会话授权。
+  const removeSettings = ctx.on("settings/document-updated", ns => {
+    if (!grant || ns !== "ui-cua") return;
+    try {
+      if (entry()?.value.enabled !== true) forget();
+    } catch { forget(); }
+  });
   // 只暂存 DSH 通过应用权限核验后的应用显示名。忽略原始操作、按键、截图和全部准备事件。
   const removeActivity = ctx.on("cua/operation-submit", ({ sessionId, target }) => {
     if (!target || !current(grant, sessionId) || typeof target.appName !== "string") return;
@@ -260,6 +268,7 @@ export function installPermissionBridge(ctx: PermissionContext, platform: Platfo
     port.off("message", onCommand);
     remove();
     removeActivity();
+    removeSettings();
     removeGuidance?.();
   };
   port.on("message", onCommand);

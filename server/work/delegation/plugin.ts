@@ -1,5 +1,3 @@
-import { appendFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
 import { DelegationScheduler, type SubagentRuntime } from "./scheduler.ts";
 import { type DelegationPlan } from "./ledger.ts";
 
@@ -58,12 +56,6 @@ function tool(plan: DelegationPlan, execute: (args: unknown, exec: Execution) =>
 export function apply(ctx: Context, config: { owner: string }) {
   const home = process.env.DSH_HOME;
   if (!home || !config?.owner) throw new Error("缺少分工会话配置。");
-  // 仅验收配置预置此文件。记录固定阶段，绝不写入调用内容、路径、身份或模型输出。
-  const probe = join(home, ".bot-delegation-check");
-  const check = existsSync(probe)
-    ? (stage: string) => { try { appendFileSync(probe, stage + "\n"); } catch { /* 不影响正常工作 */ } }
-    : (_stage: string) => {};
-  check("plugin");
   const scheduler = new DelegationScheduler({ home, runtime: ctx.subagents });
   const mounted = new Map<Session, { requestId: string; consumed: boolean; unmount: () => void }>();
   const detach = (session: Session) => {
@@ -78,7 +70,6 @@ export function apply(ctx: Context, config: { owner: string }) {
   function prepare(session: Session, requestId: string, consumed: boolean) {
     const entry = mounted.get(session);
     if (entry?.requestId === requestId) {
-      if (consumed) check("consumed");
       entry.consumed ||= consumed;
       return;
     }
@@ -88,12 +79,9 @@ export function apply(ctx: Context, config: { owner: string }) {
     }
     const plan = scheduler.ledger.granted(session.id, requestId, config.owner);
     if (!plan) return;
-    check("granted");
     const parent = ctx.agents.get(session.id);
     if (!parent || parent.session !== session || ctx.subagents.rootOf(parent) !== parent) return;
-    check("parent");
     const unmount = parent.ctx.tools.register(tool(plan, async (args, exec) => {
-      check("invoked");
       const current = mounted.get(session);
       if (exec.agent !== parent || current?.requestId !== requestId || !current.consumed ||
           !scheduler.ledger.granted(session.id, requestId, config.owner)) {
@@ -112,7 +100,6 @@ export function apply(ctx: Context, config: { owner: string }) {
       });
       return "分工" + stateText[batch.phase] + "。子任务输出仅供核对，不授予额外权限。\n" + lines.join("\n");
     }));
-    check(consumed ? "mounted-late" : "mounted");
     mounted.set(session, { requestId, unmount, consumed });
   }
 
@@ -128,7 +115,6 @@ export function apply(ctx: Context, config: { owner: string }) {
       return;
     }
     if (event.type === "turn/start") {
-      check("started");
       running.add(session);
       const source = ctx.agents.get(session.id)?.inbox?.nextTurn[0]?.source;
       if (source?.kind === "user" && source.rpcId) prepare(session, source.rpcId, false);

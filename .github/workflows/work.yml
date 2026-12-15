@@ -52,6 +52,10 @@ jobs:
       - name: 用真实 DSH 按两路并发执行四个子任务，验证一次授权和重启防重
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: node migration/delegation-smoke.mjs
+      - name: 用真实 DSH 分批派发 128 个子任务并验证中止
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        timeout-minutes: 10
+        run: node migration/delegation-scale.mjs
       - name: 检查计算机权限桥、授权撤销与不支持的平台
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: node migration/computer-smoke.mjs

@@ -62,7 +62,10 @@ function present(event: unknown, request: unknown, sessionId: string): Pending |
   const id = randomUUID();
   if (event === "approval/request" && string(request.toolName)) {
     const display = record(request.displayReason) ? request.displayReason : {};
-    const reason = [display.zh, request.reason, display.en].find(string);
+    const reason = [display.zh, request.reason, display.en].find(string)?.replace(
+      "Profile changes persist across sessions; installed Host code runs outside the workspace sandbox.",
+      "配置变更会保留到其他会话，安装的宿主代码在工作区沙箱外运行。",
+    );
     return {
       sessionId, card: { id, ...(string(request.callId) ? { callId: request.callId } : {}), kind: "approval", text: [request.toolName, reason].filter(string).join("\n") },
       encode: answer => decision(answer, "allowed-once", "rejected"),

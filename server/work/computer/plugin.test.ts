@@ -8,6 +8,7 @@ const sessionId = "first";
 const topic = "deepseek-bot/computer";
 
 function fixture(platform: Platform = "macos") {
+  let changed!: (ns: string, revision: number) => void;
   let activity!: (entry: { sessionId: string; target: { appName: string }; input: string }) => void;
   let dispatch!: Parameters<PermissionContext["on"]>[1];
   const bus = new EventEmitter();
@@ -52,8 +53,9 @@ function fixture(platform: Platform = "macos") {
       if (name === "settings") return settings;
       return name === "cuaAccess" && state.enabled ? new Proxy(access, {}) : undefined;
     },
-    on(event: string, callback: typeof dispatch | typeof activity) {
+    on(event: string, callback: typeof dispatch | typeof activity | typeof changed) {
       if (event === "tools/execute") dispatch = callback as typeof dispatch;
+      else if (event === "settings/document-updated") changed = callback as typeof changed;
       else activity = callback as typeof activity;
       return () => {};
     },
@@ -70,7 +72,7 @@ function fixture(platform: Platform = "macos") {
   const operation = (method: string, params: object = {}, next = async () => ({ isError: false }), session = sessionId) =>
     dispatch({ name: "cua", arguments: { method, params: { appHandle: "app", windowId: "window", ...params } },
       signal: new AbortController().signal, agent: { id: session } }, next);
-  return { state, command, send, dispatch, activity, operation, access, settings, bus, channel, guidance };
+  return { state, command, send, dispatch, activity, operation, access, settings, bus, channel, guidance, changed };
 }
 
 it("遵循原生提示词顺序，只给当前授权会话提供桌面操作要求", async () => {
@@ -197,4 +199,25 @@ it("进程失联后保留拒绝检查，Linux 上无法请求 DSH 系统权限",
   const other = fixture("other");
   expect(await other.send("enable")).toBeUndefined();
   expect(other.settings.update).not.toHaveBeenCalled();
+});
+
+it("原生 DSH 设置停用后立即取消在途操作，再开启时仍需要重新确认", async () => {
+  const { send, state, changed, dispatch, operation } = fixture();
+  await send("enable");
+  const input = {
+    name: "cua", agent: { id: sessionId }, signal: new AbortController().signal,
+    arguments: { method: "getState", params: { appHandle: "fixture" } },
+  };
+  await expect(dispatch(input, async () => {
+    changed("unrelated", 1);
+    expect(input.signal.aborted).toBe(false);
+    state.enabled = false;
+    changed("ui-cua", ++state.revision);
+    expect(input.signal.aborted).toBe(true);
+    state.enabled = true;
+    changed("ui-cua", ++state.revision);
+    return { isError: false };
+  })).rejects.toMatchObject({ name: "AbortError" });
+  expect(await send("status")).toMatchObject({ enabled: false });
+  await expect(operation("getState")).rejects.toThrow("确认");
 });
