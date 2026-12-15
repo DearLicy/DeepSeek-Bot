@@ -64,8 +64,9 @@ export function pageTurns(db: PagesDatabase, events: PageEvents, models: PageMod
       if (edit && (!original || original.role !== "user")) throw notFound();
       const parentId = original ? original.parentId ?? null : thread.activeLeafId;
       const path = activeMessages(thread, parentId);
+      const incomplete = new Set(thread.incomplete);
       const history = path.flatMap<PageChat["history"][number]>(message => {
-        if (message.kind !== "text" || !message.text) return [];
+        if (message.kind !== "text" || !message.text || (message.turnId && incomplete.has(message.turnId))) return [];
         const clean = splitTranscriptAttachments(message.text).display;
         return clean ? [{ role: message.role === "user" ? "user" : "assistant", text: clean }] : [];
       });
@@ -77,6 +78,7 @@ export function pageTurns(db: PagesDatabase, events: PageEvents, models: PageMod
       thread.messages.push(message);
       thread.activeLeafId = message.id;
       thread.sources[message.id] = request.selection.instanceId;
+      (thread.incomplete ??= []).push(turnId);
       task.updatedAt = task.lastThreadOrderAt = message.at;
       const system = [
         "请使用简体中文回答。此对话在浏览器中运行，无法访问用户的桌面或运行本地程序。",
@@ -178,6 +180,7 @@ export function pageTurns(db: PagesDatabase, events: PageEvents, models: PageMod
         const { bot, task, thread } = findThread(data, botId, threadId);
         if (!thread.messages.some(item => item.id === entry.message.id)) throw notFound();
         thread.messages.push(...calls.values(), message);
+        if (!failure) thread.incomplete = thread.incomplete?.filter(id => id !== turnId);
         if (thread.activeLeafId === entry.message.id) thread.activeLeafId = message.id;
         task.updatedAt = task.lastThreadOrderAt = at;
         task.unread = task.threadId !== bot.threadId;

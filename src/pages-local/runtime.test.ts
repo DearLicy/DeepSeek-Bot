@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { relayEventSource, type ServerLink } from "../lib/relay-server";
+import { relayEventSource, serverFetch, setRelayLink, type ServerLink } from "../lib/relay-server";
 import { initialData, type PageFile, type PagesDatabase } from "./database";
 import { pageEvents } from "./events";
 import type { PageChat, PageModels } from "./model";
@@ -56,7 +56,7 @@ function fixture() {
   const link = open();
   const { id, threadId } = data.bots[0];
   const base = "/api/bots/" + id;
-  const send = (text: string, sendId = crypto.randomUUID() as string) =>
+  const send = (text: string, sendId: string = crypto.randomUUID()) =>
     request(link, base + "/messages", "POST", { text, sendId, threadId });
   const messages = () => data.threads[threadId].messages;
   return {
@@ -78,6 +78,20 @@ async function request(page: ServerLink, path: string, method = "GET", body?: un
 }
 
 describe("原版页面的本地接口", () => {
+  it("配对切换期间不把尚未发出的配置请求转给静态站点", async () => {
+    const f = fixture();
+    const native = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("不应访问站点"));
+    try {
+      setRelayLink(f.link);
+      setRelayLink(null);
+      await expect(serverFetch("/api/config", { method: "PATCH", body: f.secret })).rejects.toMatchObject({ name: "AbortError" });
+      expect(native).not.toHaveBeenCalled();
+    } finally {
+      setRelayLink({ fetch: async () => json({}), close() {} });
+      setRelayLink(null);
+      native.mockRestore();
+    }
+  });
   it("用原快照打开内置助手并保存欢迎记录，模型凭据不进入对话库", async () => {
     const f = fixture();
     expect(await request(f.link, "/api/auth/session")).toEqual({ kind: "loopback" });
@@ -203,6 +217,10 @@ describe("原版页面的本地接口", () => {
     await f.finish();
     expect(f.conversation).toHaveBeenCalledTimes(1);
     expect(f.messages().at(-1)?.text).toContain("凭据已变化");
+    await f.send("确认后的第一条");
+    await f.finish();
+    expect(f.conversation.mock.calls.at(-1)?.[0].history).toEqual([]);
+    expect(f.messages().some(row => row.text === "下一条")).toBe(true);
   });
 
   it("取消排队和中止当前轮各自生效，旧停止请求不能打断后续轮次", async () => {

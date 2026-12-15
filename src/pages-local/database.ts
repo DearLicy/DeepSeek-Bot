@@ -8,8 +8,10 @@ export type PageFile = { path: string; name: string; mime: string; blob: Blob };
 export type PageThread = {
   messages: Message[];
   activeLeafId: string | null;
-  /** 附件仅在同一来源的历史中再次使用。导入的会话默认没有这些授权。 */
+  /** 只保留用户发送时选择的渠道编号，绝不保存密钥或临时授权。 */
   sources: Record<string, string>;
+  /** 这些消息保留供本人查看，只有成功完成的轮次才可被后续模型当作历史读取。 */
+  incomplete?: string[];
   prepared?: string;
 };
 export interface PageData {

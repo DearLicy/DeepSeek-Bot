@@ -41,7 +41,7 @@ function updateSettings(settings: PageData["settings"], input: Record<string, un
   }
   if (input.profile) {
     const profile = object(input.profile);
-    const current = settings.profile ??= { name: "", email: "" };
+    const current: NonNullable<ConfigStatus["profile"]> = settings.profile ??= { name: "", email: "" };
     for (const key of ["name", "email", "aboutMe", "avatarUrl"] as const) {
       if (typeof profile[key] === "string") current[key] = profile[key];
     }
@@ -49,7 +49,7 @@ function updateSettings(settings: PageData["settings"], input: Record<string, un
   if (typeof input.everyBotRules === "string") settings.everyBotRules = input.everyBotRules;
   if (input.features) {
     const source = object(input.features);
-    const current = settings.features ??= { skillAuthoring: false };
+    const current: NonNullable<ConfigStatus["features"]> = settings.features ??= { skillAuthoring: false };
     for (const key of featureKeys) if (typeof source[key] === "boolean") current[key] = source[key];
   }
   if (models.secret(JSON.stringify(settings))) throw new ModelProblem("个人资料和设置不能包含密钥。");
@@ -79,8 +79,7 @@ function passive(path: string) {
     case "/api/notifications": return json({ notifications: [] });
     case "/api/webhooks": return json({ webhooks: [], attempts: [], ingress: null });
     case "/api/live/call": return json(null);
-    case "/api/themes/active": return json({ id: null, theme: null });
-    case "/api/themes": return json({ themes: [] });
+    case "/api/themes": return json({ active: null, themes: [] });
     case "/api/skills": return json({ skills: [] });
     case "/api/mcp/servers": return json({ servers: [] });
     case "/api/groups": return json({ groups: [] });
@@ -97,11 +96,14 @@ function passive(path: string) {
 export function createPagesLocalLink(options: Environment = {}): ServerLink {
   const events = pageEvents();
   let closed = false;
-  let current: PageData | undefined;
+  let editable = new Map<string, Set<string>>();
   let plugins: BrowserPlugins | undefined;
   let channel: BroadcastChannel | undefined;
   let models: PageModels;
-  const refreshCatalog = (data: PageData) => { current = data; };
+  const refreshCatalog = (data: PageData) => {
+    editable = new Map(data.bots.filter(bot => !bot.hidden)
+      .map(bot => [bot.id, new Set(bot.tasks?.map(task => task.threadId))]));
+  };
   const db = options.db ?? createPagesDatabase(() => models.selection(), {
     committed(data) {
       refreshCatalog(data);
@@ -121,7 +123,7 @@ export function createPagesLocalLink(options: Environment = {}): ServerLink {
       channel = new BroadcastChannel(options.channel ?? "deepseek-bot.pages.updated.v1");
       channel.onmessage = event => {
         if (closed || event.data !== "updated") return;
-        current = undefined;
+        editable.clear();
         events.invalidate();
       };
     } catch { /* 浏览器禁用跨窗口通知时，事务仍在 IndexedDB 中串行提交。 */ }
@@ -135,6 +137,11 @@ export function createPagesLocalLink(options: Environment = {}): ServerLink {
     if (method === "GET") {
       if (path === "/api/events") return events.subscribe(url.searchParams.get("since"), init.signal);
       if (path === "/api/config") return json(await config());
+      if (path === "/api/themes/active") {
+        const { wornTheme } = await import("../lib/theme/runtime");
+        const current = wornTheme();
+        return json(current?.id === "browser-extension" ? current : { id: null, theme: null });
+      }
       const basic = passive(path);
       if (basic) return basic;
     }
@@ -157,8 +164,7 @@ export function createPagesLocalLink(options: Environment = {}): ServerLink {
       refreshCatalog(await db.read());
       if (closed) throw cancelled();
       plugins ??= createBrowserPluginApi({
-        canEdit: (botId, threadId) => !closed && !!current?.bots.some(bot =>
-          bot.id === botId && !bot.hidden && bot.tasks?.some(task => task.threadId === threadId)),
+        canEdit: (botId, threadId) => !closed && editable.get(botId)?.has(threadId) === true,
         secret: models.secret,
       });
       const answer = await plugins.dispatch(path, method, body);
@@ -186,6 +192,7 @@ export function createPagesLocalLink(options: Environment = {}): ServerLink {
   }
 
   return {
+    staticSite: true,
     localPages: true,
     localMediaUrl: files.localMediaUrl,
     async fetch(path, init = {}) {
@@ -209,7 +216,7 @@ export function createPagesLocalLink(options: Environment = {}): ServerLink {
     close() {
       if (closed) return;
       closed = true;
-      current = undefined;
+      editable.clear();
       channel?.close();
       turns.close();
       models.clear();

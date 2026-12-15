@@ -12,6 +12,7 @@ if (import.meta.env.VITE_DEEPSEEK_PAGES === "1" && typeof window !== "undefined"
     return link;
   });
   setRelayLink({
+    staticSite: true,
     get localPages() { return current?.localPages; },
     localMediaUrl: path => current?.localMediaUrl?.(path),
     async fetch(path, init) {

@@ -7,6 +7,8 @@
 export interface ServerLink {
   /** 仅在独立网页使用本机浏览器存储时存在。配对连接不能读取本机附件。 */
   readonly localPages?: boolean;
+  /** 整个页面都没有同源服务器。连接关闭时须中止请求，不能回退到静态站点。 */
+  readonly staticSite?: boolean;
   localMediaUrl?(path: string): string | undefined;
   fetch(path: string, request?: { method?: string; headers?: Headers | Record<string, string>; body?: Uint8Array | null; signal?: AbortSignal }): Promise<Response>;
   close(): void;
@@ -22,6 +24,7 @@ export interface LiveEventSourceLike {
 }
 
 let link: ServerLink | null = null;
+let staticSite = false;
 
 /** Sends this page's `/api` requests and live events through `next` from now on; null goes back to plain requests. A link
  * that is replaced is closed. */
@@ -29,6 +32,7 @@ export function setRelayLink(next: ServerLink | null): void {
   if (link === next) return;
   link?.close();
   link = next;
+  if (next) staticSite = next.staticSite === true;
 }
 
 export function relayLink(): ServerLink | null {
@@ -58,7 +62,8 @@ function ownApiPath(path: string): string | null {
  * and ends with it. */
 export async function serverFetch(path: string, init?: RequestInit): Promise<Response> {
   const current = link;
-  const own = current ? ownApiPath(path) : null;
+  const own = current || staticSite ? ownApiPath(path) : null;
+  if (staticSite && !current && own !== null) throw new DOMException("连接已切换，请等待页面重新载入。", "AbortError");
   // Called as the caller called it: with no options when it gave none.
   if (!current || own === null) return init ? fetch(path, init) : fetch(path);
   // A Request turns any body fetch takes (FormData, Blob, URLSearchParams…) into bytes and gives it its content type.
