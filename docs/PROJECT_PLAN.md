@@ -1,47 +1,86 @@
-# DeepSeek Bot 项目计划书 v1.0
+# DeepSeek Bot 二次开发计划书 v2
 
-## 目标与首个验收场景
+**唯一应用基线为 [OpenMausBot 开源版 v0.1.206](https://github.com/milind-soni/OpenMausBot/tree/7ba542e05ee533c97db254984ba2e2b185a483f3)。** 本版取代 v1。直接在原工程中扩展 DeepSeek，桌面、服务端和 Pages 共用原版 React 应用。Chat Demo 仅供核对官方 API 协议、提取必要的编解码逻辑和测试样例。
 
-面向个人用户的开源智能体工作台。安装后默认选用 DeepSeek 官方服务。用户填入一个 Key 即可与助手交流，向工程师交办任务，在聊天中看到执行进度、文件和审批，打开同一个 Harness 会话接管工作，最后在原对话中收到成果。桌面与网页共享 React 界面。网页版无需自己的服务器即可聊天，需要持续执行时可以配对个人工作服务。
+## 1. 用户体验与变更边界
 
-对标 [Grok Bot](https://docs.grok.com/grok-bot/overview) 的分工、记忆和持续工作体验。锁定版本见 [上游清单](../upstream.lock.json)。复用 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 开源版交互、主题和布局，保留许可证及第三方声明，排除 enterprise、商标与吉祥物。聊天基于 [Chat Demo](https://github.com/deepseek-ai/chat-demo)，执行和可运行插件交给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。REA 与 Craft Anything 用于排查有复现步骤的上游兼容问题。
+用户打开应用，看到与锁定版本一致的 Bot 名册、会话、输入框和计算机入口。首次使用只填 DeepSeek 官方 Key。用户在同一对话中做研究、整理文件、修改项目，能看见 Bot 操作、回答追问、批准或拒绝请求、打开原生 Harness 继续工作，最终从原聊天拿到成果。关闭网页后，交给自托管服务的工作继续执行。
 
-## 界面和角色
-
-桌面左侧提供工作区、收件箱、Bot、频道、会话搜索及设置，中间是带模型选择、余额、思考、搜索、上传和语音的会话，右侧按需展开 Bot 详情或工作台。移动端改用抽屉。覆盖明暗主题、系统跟随、中英文、触控和键盘操作。
-
-预设主助手、工程师、研究员、办公助手、自动化助手。支持创建、编辑、置顶、复制、隐藏、未读、删除。每个角色独立绑定职责、模型、工作区、记忆、插件与权限。频道指定负责人、成员和共享说明，@成员交接上下文，支持并行分工。持久 Bot 与单次任务子智能体分别展示。分享单个角色或团队时仅包含预设、技能和默认关闭的自动化，不传递历史、凭据、设备授权和私人记忆。
-
-## 架构与数据边界
-
-- 保持 React、TypeScript、Rspack、Electron。按实际复用需求提取模型、任务协议、记忆、宿主和 SDK。浏览器 IndexedDB 持久化会话与附件。全局、Bot、项目、会话记忆均可查来源、编辑、删除和关闭。
-- 官方渠道使用 Messages、Files、搜索、网页读取、引用、OCR、ASR 和 TTS。支持深度思考档位、语音轮流对话、编辑分支、续写、Markdown、数学、Mermaid、导入导出。通过 /models 获取能力，通过 /user/balance 分币种显示赠金和充值，启动、回到前台、每分钟及手动刷新。
-- 自定义渠道按 Base URL、Key 和模型独立管理。支持 OpenAI 兼容流、模型发现和手填。后续扩展 Anthropic、Ollama。请求固定发送时的渠道和模型，官方专属功能不能向错误端点泄漏数据。桌面用系统安全存储，Web 默认会话保存，可选择记住。
-- 工作面板有自动、聊天、工作三种模式及 /work、/dsh。统一工作接口负责启动、提交、跟踪、审批、停止与查看会话。持久关联 Bot、聊天、工作区、Session、Request 和事件游标。区分受理、排队、执行、等待、成功、取消和失败。恢复时仅跟踪已有任务，取消当前轮次保留待处理队列。
-- 桌面内置 Node、DSH 和插件环境。主进程管理回环服务、登录和 WebContentsView。原生界面承载终端、文件、Diff、交付物、权限、子智能体和市场，隐藏后继续运行。macOS、Windows 按系统和应用授权启用 Computer Use。Linux 与无桌面服务按宿主能力提供文件、终端和浏览器工具，浏览器首选 Playwright MCP。
-- Pages 通过 HTTPS 一次性配对个人服务。限定设备、来源和工作区，支持撤销。REST 和 SSE 提供任务、状态与审批，原生管理界面单独认证。浏览器关闭时由宿主持续执行。自托管交付 Node、Docker 和 Compose。
-- 自动化支持周期、定时和经过身份校验的 Webhook，关联目标会话、执行记录与失败通知。用户可以查看、暂停和移除任务。
-
-## 两层插件生态
-
-Bot 层提供跨端声明式预设、命令、表单、消息卡片、面板、主题、技能、工作流、触发器和团队模板。用户可预览动作。静态站不执行导入脚本。可执行扩展由授权宿主的 DSH Profile、Cordis 与 Bundle 管理，保留上游配置层、引擎兼容检查、MCP、子智能体、工具、客户端模块及 npm、Git 和本地来源。
-
-市场区分来源、执行位置、平台、权限、依赖、版本与重启要求。支持检索、导入、启停、按 Bot 或项目限定、升级和失败恢复。开放 SDK、Schema、CLI、中文示例、第三方索引和 GitHub PR 审核发布。首批交付至少 12 个办公、编程、研究、自动化扩展，3 个团队模板及真实工具调用示例。
-
-## 里程碑与交付标准
-
-| 阶段 | 目标 | 交付证据 |
+| 原工程部分 | 保留 | 本项目改动 |
 |---|---|---|
-| M0 | 代码与授权归档、CI | 全量提交、Actions 记录 |
-| M1 · 0.1 | 聊天、界面、官方和自定义渠道 | 单 Key 对话、搜索、语音、余额和换模型 |
-| M2 · 0.2 | 多 Bot、记忆、频道 | 三角色跨会话交接且私有记忆隔离 |
-| M3 · 0.3 | 桌面 DSH | 工程师完成项目修改、审批、文件及结果回传 |
-| M4 · 0.4 | 双层市场、SDK | 第三方扩展可安装和调用 |
-| M5 · 0.5 | 计算机、浏览器、应用连接 | 平台授权、实时活动、接管及撤销 |
-| M6 · 0.6 | 自托管配对 | Pages 关闭后任务继续，恢复进度 |
-| M7 · 0.7 | 定时、事件、工作流 | 重复执行与失败恢复 |
-| M8 · 0.8 | 社区分发 | 独立发布、多源发现、更新回滚 |
-| M9 · 0.9 | 迁移与稳定性 | 断网、崩溃、余额不足、冲突、去重、旧数据回归 |
-| M10 · 1.0 | 发布 | 三系统安装验证、Pages、镜像、校验和、更新日志 |
+| React、Vite、Tailwind、Electron | 原目录、依赖锁、启动链和打包入口 | 改品牌、数据目录、默认服务及发行目标 |
+| 侧栏、会话、成员面板、模型选择器、输入框 | 原组件、菜单、快捷键、字号、间距、动效、主题和移动布局 | 增加余额、思考、搜索、语音和 DSH 入口 |
+| 多 Bot、群聊、频道、收件箱、团队模板 | 原身份、会话归属、@、委派、权限、存储和恢复逻辑 | 预置 DeepSeek、工程师、研究员、办公助手、自动化助手 |
+| 计算机、应用、Skills、MCP、定时任务、审批 | 原状态流、授权、控件、设置和操作记录 | 接入 DSH 事件与扩展目录，同一个操作只审批一次 |
+| 模型服务 | 原驱动注册、实例配置、目录和可用性判断 | 默认 DeepSeek 官方，保留现有可选供应商和自定义实例 |
+| 网络与发行 | 原本机与个人服务器能力 | 默认关闭上游遥测、商业引导和上游自动更新，使用本项目发布渠道 |
 
-本地缓存和临时文件放在仓库 .tmp。编译、Web 构建、容器与桌面打包统一由 GitHub Actions 执行。桌面目标为 macOS arm64/x64 DMG、Windows x64 NSIS、Linux x64 AppImage 与 deb。缺少证书的包注明未签名。交付时分列纯逻辑测试、模拟交互、真实 API、桌面和线上验证，并更新[验收记录](ACCEPTANCE.md)。仅有界面或测试替身的功能仍标记为开发中。
+以 OpenMausBot 作为逐屏比对对象，以 [Grok Bot](https://docs.grok.com/grok-bot/overview) 作为任务能力对标对象。新增控件沿用上游设计语言和已有设置入口。不得替换成 Chat Demo 页面、另建同功能组件库、套 iframe 或让两个客户端各自维护一份 Bot 和消息。保留 OSS 功能。原品牌商标、吉祥物和企业专有代码不随本项目发布。
+
+## 2. 基线迁移与回退
+
+1. 保存旧原型和未提交工作，记录 Git 对象及来源。基于现有仓库在迁移分支工作，保留 main 历史，禁止覆盖用户其他改动和强推。先核实仓库状态和归档完整性。
+2. 取上游提交 `7ba542e05ee533c97db254984ba2e2b185a483f3`。以该提交的 Git 树校验文件路径、内容、执行位和符号链接。将 OSS 工作树直接置于仓库根，使用上游 pnpm workspace 和锁文件。遗漏或损坏的下载不能作为基线。排除 enterprise、上游发布密钥及面向其基础设施的自动发布任务，保留 LICENSE、NOTICE、第三方许可和变更说明。记录排除清单及原因。
+3. 将导入、品牌变更、DeepSeek 功能、DSH 适配分开提交。第一个可运行版本必须能追溯到原版入口。保留一份上游干净构建的 screenshot 和 DOM，用于校验实际差异。禁止先重写首页再补上游文件。
+4. 旧原型只迁移经过测试的协议逻辑、插件清单、SDK、配对凭据处理和 DSH 桥接测试。迁移后移除旧入口、独立 Electron 壳和重复状态仓库。现有 Pages 预览在新版通过验收前继续提供。老用户可导出并主动导入聊天和附件，导入前预览、去重、备份，禁止自动读取或分享密钥。
+5. 原版数据目录、应用 ID、URL scheme 与更新源改为 DeepSeek Bot 独立命名。用真实数据迁移副本测试，失败可恢复。后续更新上游单独开分支，先跑基线套件再合并。
+
+### 逐屏验收
+
+用相同测试数据和固定时钟在 CI 构建上游和二开版。至少覆盖 1280×778、1440×900、390×844、浅色和深色。对比首次启动、空闲主页、长对话、Bot 编辑、模型菜单、频道、审批、计算机、插件和设置。遮盖动态时间和头像后检查成对截图，逐项记录品牌和明确新增控件之外的偏差。验证键盘焦点、折叠恢复、滚动、窄屏和空状态。没有真实渲染证据不标记为还原完成。
+
+## 3. 已定位的二次开发入口
+
+| 上游源码 | 操作 |
+|---|---|
+| [package.json](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/package.json)、[src/main.tsx](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/src/main.tsx) | 沿用 pnpm 10.33.0、Vite、原启动和主题逻辑，以及 electron/boot.mjs 桌面入口 |
+| [src/components](https://github.com/milind-soni/OpenMausBot/tree/v0.1.206/src/components) | 原地扩展 Sidebar、Composer、ModelPicker、ApprovalCard、ComputerPanel 和 Bot 设置 |
+| [src/state](https://github.com/milind-soni/OpenMausBot/tree/v0.1.206/src/state) | 复用首屏快照、API、流式回复、队列回执、频道和会话导航 |
+| [server/instance-fleets.ts](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/server/instance-fleets.ts) | 保留已有 deepseekAgent，区分原生聊天模型与 DSH 工作模型，保留其他实例 |
+| [server/drivers/acp/deepseek.ts](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/server/drivers/acp/deepseek.ts) | 延用模型标识、推理档位、用量和审批适配，检查新版 DSH 与 ACP 的兼容性 |
+| [server/drivers/openai-compat.ts](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/server/drivers/openai-compat.ts) | 复用多实例、模型拉取、工具与图像能力，完善图形配置和错误反馈 |
+| [server/tts/deepseek.ts](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/server/tts/deepseek.ts) | 复用 transcribe、synthesize 与音色选择，接到官方凭据 |
+| [server/harness](https://github.com/milind-soni/OpenMausBot/tree/v0.1.206/server/harness) | 通过 Registry 和事件总线接入 DSH，延用原有 HTTP、SSE 和客户端状态流 |
+
+### 3.1 聊天与模型
+
+- 用户配置一次官方 Key，聊天、余额、语音和 DSH 共享同一凭据引用。桌面和服务器在宿主管理密钥，渲染端仅展示配置状态。纯网页默认会话内保存，用户主动选择后可记住。日志、导出和插件目录不得含密钥。
+- 在上游驱动契约下补齐官方聊天。依据 [Chat Demo](https://github.com/deepseek-ai/chat-demo/tree/v0.1.4) 对接 Messages、Files、SSE、思考档位、联网搜索、网页引用、OCR、ASR、TTS。保留上游流式渲染、停止、编辑、重试、附件和语音通话控件。对照真实协议样例验证中文分片、断流、引用编号、语音中断。
+- 通过 [模型接口](https://api-docs.deepseek.com/zh-cn/api/list-models/) 拉取模型和能力。官方余额按 [余额接口](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/) 分币种展示，详情有赠金和充值。启动、回到前台及可见时每 60 秒静默刷新，提供手动刷新。更换 Key 清空旧余额，防止过期请求回写。
+- 延用上游 [自定义实例](https://github.com/milind-soni/OpenMausBot/blob/v0.1.206/docs/custom-engines.md)。允许地址、密钥、测试连接、发现模型、手填和逐 Bot 默认值。模型请求锁定发送时的渠道。第三方渠道不接收官方 Key、内部消息签名和不支持的工具。遇到浏览器跨域限制显示原因及自托管连接选项。
+
+### 3.2 工作与 DSH
+
+- 工作按“聊天、自动、工作”选择，支持 /work、/dsh。新任务先确认目标设备与工作区。沿用上游 Bot、线程和 turn 身份，持久化到 DSH workspace、session、request 和已确认事件序号的映射。重复提交与重连必须去重。
+- 内置固定版本的 Node 和 [DSH](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.2)。保留上游 ACP 驱动兼容旧配置。要求直接查看原生 Web UI 的新工作会话，由同一 DSH Web profile 和 Session Controller 执行，走原有 ProviderDriver 和事件总线。禁止 ACP 和 Web 两边同时提交同一个任务。先在 CI 验证一条真实 Session 的提交、查看、追问和停止。
+- 将 follow 和状态快照映射到原卡片。显示队列、步骤、工具、子智能体、文件、Diff、用量、错误及成果。受理和完成分开记录，取消活动轮次保留队列。审批按会话与请求 ID 应答，原生端和 Bot 端任一处理后同步关闭。断线恢复只能读取已有任务。
+- 在原 Electron 计算机面板打开隔离的 WebContentsView，主进程持有回环登录地址，定位相同会话。隐藏后持续执行。原生 UI 提供终端、文件、设置、市场及接管。macOS、Windows 按系统与应用授权开放 DSH Computer Use，其他平台保留上游可用能力并显示实际支持状态。浏览器任务优先沿用原浏览器集成，额外 MCP 显式启用。
+- 长期 Bot 和临时子智能体分别呈现。全局、项目、Bot 和会话记忆可查看、停用、修改、删除及追溯。频道共享上下文限明确授权内容。自动化沿用上游 routines，映射定时、事件触发、暂停和历史。只允许一个调度器负责同一任务。
+
+### 3.3 插件生态和 Web 配对
+
+- 沿用上游 Apps、Skills、MCP 和团队导入入口，统一呈现 Bot 声明式扩展和 DSH 原生 Bundle。区分来源、权限、版本、适用 Bot、工作区、平台及执行宿主。保留 DSH Profile、Cordis、Patch、引擎兼容性、市场、工具和客户端模块。
+- Bot 层提供预设、快捷命令、表单、卡片、主题、工作流、触发器和团队。仅解析已知声明，预览后执行。可执行插件放到 DSH 运行。管理依赖、冲突、启停、配置迁移、锁定、回滚及卸载。提供 SDK、Schema、CLI、社区 PR 发布、多源索引、摘要校验、12 个实用扩展、3 套团队、DSH 和 MCP 示例。
+- 桌面与自托管使用上游 Server。Pages 构建同一份 Vite 应用，配置仓库子路径。纯网页模式在现有 API 和快照边界实现浏览器适配，提供本地持久化、官方聊天和跨端插件。不能依赖 Node 的操作显示配对入口。首屏、刷新和静态资源均需从真实 Pages 地址测试。
+- 配对沿用上游会话和远程传输机制。个人服务提供 HTTPS、短时一次性配对码、设备撤销、来源和工作区检查。工作通过受限 API、SSE 和独立授权的 DSH 查看入口完成。断开浏览器不停止宿主。提供 Docker、Compose、备份和升级说明。
+
+## 4. 实施顺序和交付门槛
+
+| 顺序 | 可独立验收的交付 | 通过条件 |
+|---|---|---|
+| P0 | 上游 OSS 基线 | 版本、树校验、差异与许可清单，Actions 原工程构建、原版截图、首屏可交互 |
+| P1 | DeepSeek Bot 品牌与原版体验 | 原入口、原组件和原服务端连通，逐屏对照，原有 Bot、频道和设置可用 |
+| P2 | 单 Key 聊天 | 原模型菜单、余额、思考、搜索、引用、附件、语音和自定义模型切换 |
+| P3 | DSH 工作 | 从工程师会话提交修改，原卡片审批，同一原生界面接管，结果与文件回传 |
+| P4 | 计算机、协作与自动化 | 三角色接力、并行子任务、权限撤销、定时和事件去重 |
+| P5 | 双层插件生态 | 从空模板开发、审核、安装、绑定、执行、更新、回滚、移除全过程 |
+| P6 | Pages 与自托管 | 无服务可聊天，配对后运行任务，关闭再恢复，撤销后拒绝旧设备 |
+| P7 | 桌面发行和升级 | macOS arm64/x64、Windows x64、Linux x64，安装、启动、数据恢复、校验文件和签名状态 |
+
+**第一轮先完成 P0 和 P1 的可运行提交。** 在同一迁移分支连续推进后续阶段。每轮记录提交、Actions、截图、真实接口及未验证项。测试失败追踪到原因并重跑。纯逻辑、模拟模型、真实 DSH、真实计费 API 和各平台实机验收分别记录，禁止相互替代。
+
+## 5. 工程约束
+
+- 本机全部临时文件、上游下载、工具缓存和日志放在仓库根的 `.tmp/`，保持 Git 忽略。禁止本机编译、构建、打包或生成容器镜像。使用 Actions 执行类型检查、上游测试、Vite、Playwright、Electron 安装包和 Docker 验证。
+- 复用上游适用的测试和打包脚本，工作流限定最小权限。禁止直接启用上游部署、签名、反馈、遥测及更新服务。PR 使用无凭据夹具，真实渠道测试仅用获准凭据，报告不得包含密钥和个人路径。
+- 每个阶段更新[验收记录](ACCEPTANCE.md)。默认分支切换前保留旧版可回退提交。需要核对运行行为时优先使用 REA 和 Craft Anything，UI 以锁定的原工程为准。

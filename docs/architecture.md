@@ -1,4 +1,6 @@
-# 架构
+# 历史原型架构
+
+> 以下仅描述旧原型。当前开发依据为 [OpenMausBot 二次开发计划书 v2](PROJECT_PLAN.md)。
 
 DeepSeek Bot 将 Bot 身份、对话、模型连接、工作运行时与插件目录分开。Web Chat Demo 来自 DeepSeek 官方开源样例，保留 DeepSeek Messages API、搜索、思考、文件和语音请求链路。桌面工作端由 DeepSeek Harness 提供，并将用户的项目目录作为工作区。
 
