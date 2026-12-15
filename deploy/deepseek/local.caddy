@@ -1,0 +1,8 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	import /app/gateway/routes.caddy
+}

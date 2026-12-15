@@ -1,0 +1,44 @@
+name: deepseek-bot
+x-common: &common
+  image: ${DEEPSEEK_BOT_IMAGE:?请指定已通过验收的 DeepSeek Bot 镜像及其摘要}
+  restart: unless-stopped
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,mode=1777,size=512m
+services:
+  bot:
+    <<: *common
+    shm_size: 512m
+    stop_grace_period: 90s
+    environment:
+      OMB_PUBLIC_URL: http://127.0.0.1:${DEEPSEEK_BOT_LOCAL_PORT:-8080}
+      OMB_SERVER_NAME: ${DEEPSEEK_BOT_NAME:-DeepSeek Bot}
+      DEEPSEEK_BOT_DSH_PREVIEW: "${DEEPSEEK_BOT_DSH_PREVIEW:-0}"
+    volumes:
+      - data:/data
+      - sockets:/run/deepseek-bot
+  gateway:
+    <<: *common
+    command: ["caddy", "run", "--config", "/app/gateway/local.caddy", "--adapter", "caddyfile"]
+    depends_on:
+      bot:
+        condition: service_started
+    environment:
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /data/config
+    healthcheck:
+      disable: true
+    ports:
+      - "127.0.0.1:${DEEPSEEK_BOT_LOCAL_PORT:-8080}:8080"
+    volumes:
+      - certificates:/data
+      - sockets:/run/deepseek-bot:ro
+volumes:
+  data:
+    name: ${DEEPSEEK_BOT_DATA_VOLUME:-deepseek-bot_data}
+    external: ${DEEPSEEK_BOT_DATA_EXTERNAL:-false}
+  sockets:
+  certificates:

@@ -1,0 +1,10 @@
+{
+	admin off
+	http_port 8080
+	https_port 8443
+	skip_install_trust
+}
+
+{$DEEPSEEK_BOT_HOST} {
+	import /app/gateway/routes.caddy
+}

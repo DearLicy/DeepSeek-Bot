@@ -1,0 +1,58 @@
+# 构建上下文仅包含 GitHub Actions 验证过的发行文件。源目录和个人配置均不送进 Docker。
+FROM caddy:2.10.2 AS caddy
+RUN cp /usr/bin/caddy /caddy
+
+FROM node:24-bookworm-slim
+ARG DEBIAN_FRONTEND=noninteractive
+WORKDIR /app
+# 保留原生服务依赖和浏览器工具。宿主无需单独安装命令行引擎。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tini curl git openssh-client \
+    chromium fonts-noto-cjk fonts-noto-color-emoji bubblewrap socat \
+    jq ripgrep fd-find sqlite3 zstd xz-utils zip unzip file less procps python3 poppler-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -s /usr/bin/fdfind /usr/local/bin/fd \
+ && npm install --global --cache /tmp/npm-cache --no-audit --no-fund agent-browser@0.45.0 \
+ && agent-browser --version \
+ && rm -rf /tmp/npm-cache /tmp/node-compile-cache \
+ && install -d -m 0700 -o node -g node /data /run/deepseek-bot \
+ && printf '#!/bin/sh\nexec node /app/dist-server/openmausbot.js "$@"\n' > /usr/local/bin/deepseek-bot \
+ && chmod 0755 /usr/local/bin/deepseek-bot
+COPY --from=caddy /caddy /usr/local/bin/caddy
+COPY duckdb ./duckdb
+COPY work-runtime ./work-runtime
+COPY gateway ./gateway
+COPY LICENSE NOTICE ./
+COPY third_party ./third_party
+ARG APP_DIR=current
+COPY ${APP_DIR}/skills ./skills
+COPY ${APP_DIR}/dist ./dist
+COPY ${APP_DIR}/dist-server ./dist-server
+ARG REVISION
+LABEL org.opencontainers.image.title="DeepSeek Bot" \
+      org.opencontainers.image.source="https://github.com/DearLicy/DeepSeek-Bot" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.licenses="Apache-2.0"
+ENV HOME=/data \
+    NODE_ENV=production \
+    AGENT_BROWSER_EXECUTABLE_PATH=/usr/lib/chromium/chromium \
+    OMB_DUCKDB_DIR=/app/duckdb \
+    OMB_DATA_DIR=/data/.deepseek-bot \
+    OMB_STATIC_DIR=/app/dist \
+    OMB_PORT=8799 OMB_WEBHOOK_PORT=8800 \
+    OMB_TUNNEL_SOCKET=/run/deepseek-bot/http.sock \
+    OMB_WEBHOOK_SOCKET=/run/deepseek-bot/hooks.sock \
+    OMB_SERVER_IMAGE=1 OMB_OFF_THE_GRID=1 OMB_TELEMETRY=0 OMB_DAILY_CHECKIN=0 DO_NOT_TRACK=1 \
+    OMB_CLI_PREFIX="docker compose -f compose.deepseek.yml exec bot deepseek-bot" \
+    DEEPSEEK_BOT_RUNTIME_DIR=/app/work-runtime
+USER node:node
+RUN test -x /app/work-runtime/bin/node \
+ && test -r /app/work-runtime/package-manager/bin/pnpm.cjs \
+ && test -r /app/work-runtime/bundled/tools/standalone/work/dsh/current.json \
+ && test -r /app/dist-server/server-launcher.js \
+ && test -r /app/dist/index.html \
+ && caddy version
+HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=5 \
+  CMD curl -fsS --max-time 4 http://127.0.0.1:8799/api/health >/dev/null && test -S /run/deepseek-bot/http.sock || exit 1
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+CMD ["node", "/app/dist-server/server-launcher.js"]

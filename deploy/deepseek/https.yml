@@ -1,0 +1,15 @@
+# 与 compose.deepseek.yml 一起使用。显式启用后替换默认回环端口。
+services:
+  bot:
+    environment:
+      OMB_PUBLIC_URL: https://${DEEPSEEK_BOT_HOST:?请设置个人服务域名}
+      OMB_WEBHOOK_PUBLIC_URL: https://${DEEPSEEK_BOT_HOST}
+      DEEPSEEK_BOT_SERVER_ORIGIN: https://${DEEPSEEK_BOT_HOST}
+      DEEPSEEK_BOT_PAGES_ORIGIN: ${DEEPSEEK_BOT_PAGES_ORIGIN:-https://dearlicy.github.io}
+  gateway:
+    command: ["caddy", "run", "--config", "/app/gateway/https.caddy", "--adapter", "caddyfile"]
+    environment:
+      DEEPSEEK_BOT_HOST: ${DEEPSEEK_BOT_HOST:?请设置个人服务域名}
+    ports: !override
+      - "80:8080"
+      - "443:8443"

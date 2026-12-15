@@ -1,0 +1,12 @@
+# 用上游的独立套接字区分远端请求与本机所有者。转发真实 Host、Origin 和鉴权字段。
+handle /hooks/* {
+	reverse_proxy unix//run/deepseek-bot/hooks.sock
+}
+handle {
+	reverse_proxy unix//run/deepseek-bot/http.sock {
+		header_up -Forwarded
+		header_up -X-OpenMausBot-Cli
+		header_up -Accept-Encoding
+		flush_interval -1
+	}
+}

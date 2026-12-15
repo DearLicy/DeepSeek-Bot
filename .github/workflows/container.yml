@@ -1,0 +1,154 @@
+name: 自托管镜像与升级恢复
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths:
+      - 'Dockerfile.deepseek'
+      - 'compose.deepseek.yml'
+      - 'deploy/deepseek/**'
+      - 'migration/container-*.mjs'
+      - 'migration/install-engines.mjs'
+      - 'migration/bundle-runtime.mjs'
+      - 'server/engine-versions.ts'
+      - '.github/workflows/container.yml'
+  pull_request:
+    paths:
+      - 'Dockerfile.deepseek'
+      - 'compose.deepseek.yml'
+      - 'deploy/deepseek/**'
+      - 'migration/container-*.mjs'
+      - '.github/workflows/container.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 通过全部验收后将本次镜像发布至 GHCR 的独立版本标签
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      OMB_OFF_THE_GRID: '1'
+      OMB_TELEMETRY: '0'
+      OMB_DAILY_CHECKIN: '0'
+      DO_NOT_TRACK: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      NODE_OPTIONS: '--max-old-space-size=7168'
+      PREVIOUS_SHA: f2148b2a4a1dd38d6a6f7961fb8364aab8e73e43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: 核对 Compose 两种入口和备份脚本
+        env:
+          DEEPSEEK_BOT_IMAGE: deepseek-bot:current
+          DEEPSEEK_BOT_HOST: bot.localhost
+        run: |
+          docker compose version
+          docker compose -f compose.deepseek.yml config --quiet
+          docker compose -f compose.deepseek.yml -f deploy/deepseek/https.yml config --quiet
+          bash -n deploy/deepseek/volume.sh
+      - name: 分别构建升级前后两个提交的原应用和服务
+        run: |
+          context="$RUNNER_TEMP/container-context"
+          mkdir -p "$context"/{previous,current,gateway}
+          git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS_SHA"
+          (
+            cd "$RUNNER_TEMP/previous"
+            test "$(git rev-parse HEAD)" = "$PREVIOUS_SHA"
+            pnpm install --frozen-lockfile
+            pnpm build
+            pnpm build:server
+            cp -a dist dist-server skills "$context/previous/"
+          )
+          git worktree remove --force "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm build:server
+          pnpm build:duckdb
+          cp -a dist dist-server skills "$context/current/"
+          cp -a dist-native/duckdb/linux-x64 "$context/duckdb"
+          cp -a LICENSE NOTICE third_party "$context/"
+          cp deploy/deepseek/*.caddy "$context/gateway/"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - name: 预装受管运行环境、DSH 和原生插件管理工具
+        run: |
+          node migration/install-engines.mjs --runtime-only --with-dsh
+          node migration/bundle-runtime.mjs
+          cp -a dist-native/work-runtime "$RUNNER_TEMP/container-context/"
+          chmod -R a+rX,go-w "$RUNNER_TEMP/container-context"
+      - name: 生成两份独立的 Linux amd64 服务镜像
+        run: |
+          docker build -f Dockerfile.deepseek --build-arg APP_DIR=previous --build-arg REVISION="$PREVIOUS_SHA" -t deepseek-bot:previous "$RUNNER_TEMP/container-context"
+          docker build -f Dockerfile.deepseek --build-arg APP_DIR=current --build-arg REVISION="$GITHUB_SHA" -t deepseek-bot:current "$RUNNER_TEMP/container-context"
+      - name: 通过实际网关验证认证、升级、回滚、三引擎及 HTTPS
+        timeout-minutes: 18
+        run: node migration/container-smoke.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() }}
+        with:
+          name: container-evidence
+          path: evidence/container/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: 打包已验收镜像和部署说明
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        run: |
+          mkdir -p "$RUNNER_TEMP/package/deploy"
+          docker tag deepseek-bot:current "deepseek-bot:sha-$GITHUB_SHA"
+          docker save "deepseek-bot:sha-$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/package/deepseek-bot.tar.gz"
+          cp -a deploy/deepseek "$RUNNER_TEMP/package/deploy/"
+          cp compose.deepseek.yml docs/SELF_HOST.md LICENSE NOTICE "$RUNNER_TEMP/package/"
+          cd "$RUNNER_TEMP/package"
+          printf 'DEEPSEEK_BOT_IMAGE=deepseek-bot:sha-%s\n' "$GITHUB_SHA" >image.env
+          sha256sum deepseek-bot.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        with:
+          name: deepseek-bot-linux-amd64
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'DearLicy/DeepSeek-Bot' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/migration/openmausbot-v0.1.206')
+    permissions:
+      packages: write
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: deepseek-bot-linux-amd64
+      - name: 复核摘要并载入通过验收的同一份镜像
+        run: |
+          sha256sum -c SHA256SUMS
+          docker load -i deepseek-bot.tar.gz
+          test "$(docker image inspect "deepseek-bot:sha-$GITHUB_SHA" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
+      - name: 发布到本次构建专属标签并记录拉取摘要
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/dearlicy/deepseek-bot:sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "deepseek-bot:sha-$GITHUB_SHA" "$image"
+          docker push "$image"
+          docker image inspect "$image" --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' | grep '^ghcr.io/dearlicy/deepseek-bot@sha256:' >> "$GITHUB_STEP_SUMMARY"

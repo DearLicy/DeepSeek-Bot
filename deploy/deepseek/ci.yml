@@ -1,0 +1,5 @@
+# 仅用于 Actions。使用 Caddy 内部证书验证 HTTPS，不对公网开放。
+services:
+  gateway:
+    ports: !override
+      - "127.0.0.1:18443:8443"
