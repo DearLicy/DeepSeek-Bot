@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
@@ -32,14 +32,29 @@ function stop(signal) {
     try { process.kill(-server.pid, signal); } catch (error) { if (error.code !== "ESRCH") throw error; }
   }
 }
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { stop("SIGKILL"); process.exit(1); });
+const record = () => {
+  report.events = events();
+  writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2) + "\n");
+};
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
+  stop("SIGKILL");
+  if (!report.passed) {
+    report.failure ??= { stage, timeout: true, signal };
+    record();
+    console.error("工作流程已中断", JSON.stringify(report));
+  }
+  process.exit(1);
+});
 
 const done = () => {
   report.checks.push(stage);
+  record();
   console.log("通过：" + stage);
 };
-async function events() {
-  const log = await readFile(join(home, "work.events"), "utf8").catch(() => "");
+function events() {
+  let log;
+  try { log = readFileSync(join(home, "work.events"), "utf8"); }
+  catch { return {}; }
   const counts = {};
   for (const name of log.trim().split("\n")) {
     if (/^(ready|auxiliary|review|write|present|completed|next|waiting|aborted|codex|claude|bad[A-Za-z]+)$/.test(name)) {
@@ -159,7 +174,7 @@ try {
     const res = await fetch(origin + "/api/health", { signal: AbortSignal.timeout(1500) }).catch(() => null);
     return res?.ok;
   });
-  assert.equal((await events()).ready, 1);
+  assert.equal(events().ready, 1);
   const edition = await fetch(origin + "/api/edition", { signal: AbortSignal.timeout(8000) });
   assert.equal((await edition.json()).edition, "oss");
   done();
@@ -246,8 +261,8 @@ try {
   await send(scenario.begin);
   const approval = locator('[data-ask-card="approval"]:visible');
   await approval.waitFor({ timeout: 90_000 });
-  assert.equal((await events()).review, 1);
-  assert.ok(!existsSync(file) && !(await events()).write);
+  assert.equal(events().review, 1);
+  assert.ok(!existsSync(file) && !events().write);
   const running = (await work()).current;
   assert.ok(running?.sessionId && running.engine === "dsh" && running.model === scenario.model);
   await capture("approval");
@@ -260,7 +275,7 @@ try {
   await idle("dsh", "completed", running.sessionId);
   assert.equal(await readFile(file, "utf8"), scenario.content);
   await locator('[role="log"]').filter({ hasText: scenario.name }).waitFor();
-  for (const event of ["review", "write", "present", "completed"]) assert.equal((await events())[event], 1);
+  for (const event of ["review", "write", "present", "completed"]) assert.equal(events()[event], 1);
   await capture("delivery");
   done();
 
@@ -272,15 +287,15 @@ try {
   await send(scenario.next);
   await reply(scenario.continued).waitFor({ timeout: 60_000 });
   await idle("dsh", "completed", running.sessionId);
-  assert.equal((await events()).next, 1);
+  assert.equal(events().next, 1);
   await capture("followup");
   done();
 
   stage = "在聊天中停止 DSH，确认同一会话停止且模型请求已中断";
   await send(scenario.hold);
-  await until(async () => (await events()).waiting === 1);
+  await until(() => events().waiting === 1);
   await stopButton().click();
-  await until(async () => (await events()).aborted === 1 && (await work()).current.phase === "cancelled");
+  await until(async () => events().aborted === 1 && (await work()).current.phase === "cancelled");
   await idle("dsh", "cancelled", running.sessionId);
   await capture("stopped");
   done();
@@ -294,7 +309,7 @@ try {
     const sessionId = await idle(engine, "completed");
     assert.ok(!sessions.has(sessionId));
     sessions.add(sessionId);
-    assert.ok((await events())[engine] >= 1);
+    assert.ok(events()[engine] >= 1);
     await capture(engine);
     done();
   }
@@ -305,7 +320,7 @@ try {
   await composer().locator('[data-work-selector="chat"]').waitFor();
   assert.ok(!(await work()).confirmed);
   assert.ok(!await page.evaluate(secret => [localStorage, sessionStorage].some(store => JSON.stringify(store).includes(secret)), key));
-  assert.ok(!Object.keys(await events()).some(name => name.startsWith("bad")));
+  assert.ok(!Object.keys(events()).some(name => name.startsWith("bad")));
   assert.equal(report.pageErrors + report.serverErrors, 0);
   assert.equal(server.exitCode, null);
   done();
@@ -322,8 +337,7 @@ try {
   await browser?.close().catch(() => {});
   for (let i = 0; i < 30 && server?.exitCode === null && !server.signalCode; i++) await delay(100);
   stop("SIGKILL");
-  report.events = await events();
-  await writeFile(join(out, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  record();
   if (!report.passed) console.error("工作流程验证未通过", JSON.stringify(report));
   await rm(home, { recursive: true, force: true, maxRetries: 3 });
 }

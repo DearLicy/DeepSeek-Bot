@@ -27,7 +27,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: 角色预设、授权交接、重复提交和跨会话隔离
-        run: pnpm exec vitest run src/lib/{bot-roles,ready-bots,deepseek-roles}.test.ts src/components/NewBotDialog.test.ts server/deepseek-roles.e2e.test.ts
+        run: pnpm exec vitest run src/lib/{bot-roles,ready-bots,deepseek-roles}.test.ts src/components/{NewBotDialog,ReadyBotGallery}.test.ts server/deepseek-roles.e2e.test.ts
       - name: 定时、事件去重、暂停和重启
         if: ${{ !cancelled() }}
         run: |

@@ -4,11 +4,18 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const opened = vi.hoisted(() => ({ props: null as null | { readyBotId?: string; onClose?: () => void; onCreated?: (bot: { id: string }) => void }, dispatch: vi.fn(), state: { config: null, bots: [] } as { config: { botLimit?: number } | null; bots: object[] } }));
+const opened = vi.hoisted(() => ({ openBot: vi.fn(), props: null as null | { readyBotId?: string; onClose?: () => void; onCreated?: (bot: { id: string }) => void }, dispatch: vi.fn(), state: { config: null, bots: [] } as { config: { botLimit?: number } | null; bots: object[] } }));
 vi.mock("./lazy-screens", () => ({
   NewBotDialog: (props: NonNullable<typeof opened.props>) => { opened.props = props; return null; },
 }));
-vi.mock("@/state/store", () => ({ useStore: () => ({ dispatch: opened.dispatch, state: opened.state }) }));
+vi.mock("@/state/store", async importOriginal => ({
+  ...await importOriginal<typeof import("@/state/store")>(),
+  useStore: () => ({ dispatch: opened.dispatch, state: opened.state }),
+}));
+vi.mock("@/state/thread-navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/state/thread-navigation")>(),
+  openBot: opened.openBot,
+}));
 
 const { ReadyBotGallery } = await import("./ReadyBotGallery");
 const { READY_BOTS } = await import("@/lib/ready-bots");
@@ -32,6 +39,7 @@ beforeEach(() => {
   opened.props = null;
   opened.state = { config: null, bots: [] };
   opened.dispatch.mockReset();
+  opened.openBot.mockReset();
   onDialog.mockClear();
   onAdded.mockClear();
 });
@@ -94,6 +102,30 @@ describe("ready-made bots gallery", () => {
     flushSync(() => button("Add Echo, Humanizer").click());
     flushSync(() => opened.props!.onClose!());
     expect(onDialog).toHaveBeenLastCalledWith(false);
+    expect(onAdded).not.toHaveBeenCalled();
+  });
+
+  it("同名角色直接进入已有会话，触及创建上限也不会添加第二份", () => {
+    const bot = { id: "existing", name: "工程师" };
+    opened.state = { config: { botLimit: 1 }, bots: [bot] };
+    render("工程师");
+    expect(cards()).toEqual(["coder"]);
+    flushSync(() => button("打开工程师").click());
+    expect(opened.openBot).toHaveBeenCalledExactlyOnceWith(opened.dispatch, bot, expect.any(Boolean));
+    expect(opened.props).toBeNull();
+    expect(onAdded).toHaveBeenCalledWith(bot);
+    expect(onDialog).not.toHaveBeenCalled();
+  });
+
+  it("只查看当前可见的角色，配对端无法读取模板时不创建空白助手", () => {
+    vi.stubGlobal("ogb", { remoteClient: { active: true } });
+    opened.state.bots = [{ name: "研究员", hidden: true }];
+    render("研究员");
+    expect(cards()).toEqual(["research"]);
+    const add = host.querySelector<HTMLButtonElement>("[data-ready-bot=research] button");
+    flushSync(() => add!.click());
+    expect(opened.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "error", message: "请在已配对的主设备上添加此角色。" });
+    expect(opened.openBot).not.toHaveBeenCalled();
     expect(onAdded).not.toHaveBeenCalled();
   });
 
