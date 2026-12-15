@@ -42,6 +42,7 @@ import { antigravityInstallRunning, antigravityInstallStep } from "../drivers/an
 import { BUILT_IN_DRIVERS } from "../drivers/builtIn.ts";
 import { findCliCandidates, resetPathCache } from "../env-path.ts";
 import type { ProviderRegistry } from "../harness/registry.ts";
+import { modelRouteAllowed } from "../work/model-fleet.ts";
 import { productName } from "../brand.ts";
 import { checkEngine, type EngineCheck } from "../engine-check.ts";
 import { cliBoxMountRoots } from "../cli-probe.ts";
@@ -60,6 +61,7 @@ import { ownSignInRoute, withOwnStatus, type OwnSignInRouteDeps } from "./own-si
 import { PASS, type RouteHandler } from "./table.ts";
 
 export interface InstanceRouteDeps {
+  managedWork?: boolean;
   store: Pick<Store, "bots" | "tasks">;
   cfg: AppConfig;
   registry: Pick<ProviderRegistry, "get" | "refreshModels" | "installRuntime" | "cliTarget" | "forgetSnapshots" | "onWrongCli">;
@@ -179,9 +181,12 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
   const claudeUpdatesInFlight = new Set<string>();
   return async (ctx) => {
     const { req, res, url, path, method, auth, json, readBody } = ctx;
+    if (deps.managedWork && !modelRouteAllowed(path, method, id => Boolean(registry.get(id)))) {
+      return json(res, 403, { error: "请从工作模式安装内置引擎，使用程序中选择的模型。" });
+    }
     const claudeSignIn = () => claudeSignInForRequest(req, auth, deps.env ?? process.env, (deps.teamHomes ?? (() => engineHomes.active()))());
     if (method === "GET" && path === "/api/instances/hidden") {
-      const hidden = Object.entries(persistableInstanceConfigs(cfg)).filter(([, entry]) => entry.hidden === true);
+      const hidden = Object.entries(persistableInstanceConfigs(cfg)).filter(([id, entry]) => entry.hidden === true && (!deps.managedWork || registry.get(id)));
       return json(res, 200, { instances: hidden.map(([instanceId, entry]) => ({ instanceId, driverKind: entry.driver, displayName: entry.displayName ?? BUILT_IN_DRIVERS.find((driver) => driver.driverKind === entry.driver)?.metadata.displayName ?? instanceId })) });
     }
     if (method === "GET" && path === "/api/instances") {
@@ -605,6 +610,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       const parsed = instanceSettingsSchema.safeParse(await readBody(req, 16384));
       if (!parsed.success) return json(res, 400, { ...userError("serverError.instance.settingsInvalid") });
       const body = parsed.data;
+      if (deps.managedWork && Object.hasOwn(body, "cli")) return json(res, 403, { error: "工作引擎由程序管理，无需设置命令路径。" });
       if (fromPairedDevice(req, auth) && Object.keys(body).some((field) => field !== "displayName" && field !== "hidden")) {
         return json(res, 403, { error: PAIRED_DEVICE_REFUSAL.settings });
       }

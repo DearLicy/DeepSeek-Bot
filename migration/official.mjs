@@ -153,6 +153,19 @@ try {
   await page.addLocatorHandler(invite, () => invite.locator("button:not([data-primary]):not([aria-label])").click());
   done();
 
+  stage = "只注册官方与自定义模型，拒绝手工命令与额外引擎登录";
+  const channels = await page.evaluate(async () => {
+    const { instances } = await (await fetch("/api/instances")).json();
+    const denied = [];
+    for (const path of ["/api/instances/chatgpt-accounts", "/api/instances/grok/install", "/api/cli-test"]) {
+      denied.push((await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
+    }
+    return { drivers: instances.map(value => value.driverKind), denied };
+  });
+  assert.ok(channels.drivers.includes("deepseekOfficial"));
+  assert.ok(channels.drivers.every(driver => driver === "deepseekOfficial" || driver === "openai-compat"));
+  assert.deepEqual(channels.denied, [403, 403, 403]);
+  done();
   stage = "自动选中官方渠道及目录中的首选模型";
   const composer = locator('[data-tour="composer"]:visible');
   await composer.locator("textarea").waitFor();
