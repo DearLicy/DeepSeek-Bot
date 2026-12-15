@@ -71,9 +71,8 @@ function waiting(messages) {
 export async function seed({ api, origin }) {
   assert.equal(new URL(origin).hostname, "127.0.0.1");
   const create = async (name, instanceId) => {
-    const { bot } = await api("/api/bots", { name, modelSelection: { instanceId, model: "claude-sonnet-5" } });
+    const { bot } = await api("/api/bots", { name, approvalMode: "ask", color: instanceId === "claude" ? "teal" : "purple", modelSelection: { instanceId, model: "claude-sonnet-5" } });
     assert.ok(bot.id && bot.threadId);
-    await api("/api/bots/" + bot.id, { welcomed: true, approvalMode: "ask", applyToAllThreads: true }, "PATCH");
     return bot;
   };
   const send = (bot, text) => api("/api/bots/" + bot.id + "/messages", { text, threadId: bot.threadId });
