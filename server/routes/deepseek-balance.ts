@@ -18,6 +18,10 @@ export function deepSeekRevision(key?: string): string | undefined {
   return account?.revision;
 }
 
+export function deepSeekAccountSignal(): AbortSignal | undefined {
+  return account?.cancel.signal;
+}
+
 export function createDeepSeekBalanceRoutes(deps: {
   key(): string | undefined;
   allowed(auth: RequestAuth): boolean;

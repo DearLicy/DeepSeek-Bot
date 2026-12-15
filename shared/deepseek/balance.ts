@@ -20,7 +20,7 @@ const official = z.object({
   accounts: value.balance_infos.map(row => ({
     currency: row.currency, total: row.total_balance, granted: row.granted_balance, toppedUp: row.topped_up_balance,
   })),
-})).pipe(balances);
+}));
 
 export const deepSeekBalanceSnapshot = balances.extend({
   revision: z.string().min(1).max(128),
@@ -87,7 +87,9 @@ export async function fetchDeepSeekBalance({ key, signal, fetcher = fetch }: {
     stop.throwIfAborted();
     const parsed = official.safeParse(raw);
     if (!parsed.success) throw new DeepSeekBalanceError("response");
-    return parsed.data;
+    const result = balances.safeParse(parsed.data);
+    if (!result.success) throw new DeepSeekBalanceError("response");
+    return result.data;
   } catch (error) {
     if (signal?.aborted) throw new DeepSeekBalanceError("changed");
     if (deadline.aborted) throw new DeepSeekBalanceError("timeout");
