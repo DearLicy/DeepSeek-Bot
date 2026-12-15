@@ -5134,16 +5134,18 @@ const personPreference = createPersonPreference<InternalCapability>({ team: Bool
 const setupSuggestions = setupSuggestionsFor({ store, config: () => cfg, shared: sharedMembership, languageCode: personLanguages.forPlace, engine: (bot) => registry.get(bot.modelSelection.instanceId)?.adapter.capabilities, browserOn: () => builtInBrowserEnabled(cfg),
   withinBudget: () => { try { assertWithinBudget(cfg, DATA_DIR); return true; } catch { return false; } }, writer: (botId) => sideJobs.text("setup-suggestions", botId), apps: { configured: () => composio.configured(cfg), mode: () => composio.connectionMode(cfg), connected: () => composio.connectedServices(cfg) }, log: (line) => console.log(line) });
 
+// 关闭范围后，后台队列及已在运行的任务也应在落盘前重新确认。
+const mayUseBotNotes = (id: string) => !localNotes || memoryScopes.botEnabled(teamHost.baseBotId(id));
 const memoryUpkeep = createMemoryUpkeep({
-  bots: () => { const paused = new Set(starterAwake.paused()); return store.bots.filter((bot) => !paused.has(bot.id) && !botHolds.held(bot.id)); },
-  bot: (id) => store.bot(teamHost.baseBotId(id)) ?? undefined,
+  bots: () => { const paused = new Set(starterAwake.paused()); return store.bots.filter((bot) => !paused.has(bot.id) && !botHolds.held(bot.id) && mayUseBotNotes(bot.id)); },
+  bot: (id) => mayUseBotNotes(id) ? store.bot(teamHost.baseBotId(id)) ?? undefined : undefined,
   engine: (botId) => sideJobs.text("memory", teamHost.baseBotId(botId)),
   busy: (botId) => botHasActiveTurn(teamHost.baseBotId(botId)),
   addToAboutMe: (from, texts) => { const learned = aboutMeFacts.learn(from, texts); return learned === "full" ? 0 : learned; },
   sourceLabel: (botId, threadId) => memorySourceLabel({ room: store.groupByThread(threadId), task: store.taskByThread(teamHost.baseBotId(botId), threadId), threadId }),
   mayCapture: (botId, threadId) => {
     const room = store.groupByThread(threadId);
-    if (outsideLineage.confinedWork(threadId)) return false;
+    if (!mayUseBotNotes(botId) || outsideLineage.confinedWork(threadId)) return false;
     return !room || roomCaptureAllowed(room, store.bot(teamHost.baseBotId(botId)));
   },
   restoreTurn: (botId, threadId, turnId) => {
@@ -5288,7 +5290,7 @@ const ROOM_CAPTURE_LINES = 12;
 /** A bot's memory reaches every chat it has, so a room fewer people can see never feeds it. */
 function roomCaptureAllowed(room: GroupRecord, bot: BotRecord | null | undefined): bot is BotRecord {
   if (!bot || !roomMemoryCaptureEnabled(cfg) || CLOUD_HOME || room.dm) return false;
-  return room.memberIds.includes(bot.id) && upkeepEnabled(bot) && roomFeedsBot(room, bot);
+  return room.memberIds.includes(bot.id) && upkeepEnabled(bot) && mayUseBotNotes(bot.id) && roomFeedsBot(room, bot);
 }
 
 function captureRoomTurnFor(threadId: string, botId: string, turnId: string): CaptureTurn | null {
@@ -5334,7 +5336,7 @@ bus.subscribe((event: RuntimeEvent) => {
       return;
     }
     const bot = store.botByThread(event.threadId);
-    if (!bot || !upkeepEnabled(bot) || isInternalTurn(event.threadId)
+    if (!bot || !upkeepEnabled(bot) || !mayUseBotNotes(bot.id) || isInternalTurn(event.threadId)
       || isUnattended(bot.id, event.threadId) || routines?.runForThread(event.threadId) || threadScoped(bot.id, event.threadId)) return;
     if (CLOUD_PERSONAL && !cloudOwnerOnlyThread(event.threadId)) return;
     const turn = captureTurnFor(event.threadId, event.turnId);
@@ -5411,7 +5413,7 @@ bus.subscribe((event: RuntimeEvent) => {
     const messages = store.messagesFor(event.threadId);
     const reply = messages.findLast((message) => message.role === "bot" && message.kind === "text" && message.turnId === event.turnId);
     const bot = store.botByThread(event.threadId) ?? (reply?.from ? store.bot(reply.from.botId) : undefined);
-    if (!bot || bot.memoryEnabled === false) return;
+    if (!bot || bot.memoryEnabled === false || !mayUseBotNotes(bot.id)) return;
     const tools = messages
       .filter((message) => message.kind === "activity" && message.turnId === event.turnId && message.tool?.name)
       .map((message) => message.tool!.name);
@@ -6506,7 +6508,7 @@ bus.subscribe((event: RuntimeEvent) => {
         : null;
       const configuredMcp = providerTool && asker ? providerToolConfig(providerTool.server, engineMcp, event.provider) : undefined;
       const toolAllowKey = configuredMcp === undefined ? null : providerResolvedToolAllowKey(providerInstanceId, providerTool, event.tool, configuredMcp, event.summary);
-      const verdict = permission && asker && event.requestId
+      const verdict = permission && asker && event.requestId && !(event.provider === "deepseekOfficial" && event.requiresExplicitApproval)
         ? heldAtSafetyFloor(event, autoVerdict(effectiveApprovalMode, event.tool, {
           requiresExplicitApproval: event.requiresExplicitApproval,
           commandAllowed: Boolean(command && commandAllowlist.matches(asker.id, command)),
@@ -8318,6 +8320,13 @@ async function beginTurn(
       // The tool bridge is decided here: the folder the turn is launched in is known, and the prompt is not built yet.
       applyAgentsBridge(threadId, integrations, cfg, bot, turnEngine(instance, providerConfigs(), registry.lastSnapshot(instance.instanceId), cwd));
       const confined = proactive.fence.confines(threadId), apiFenced = botApiThread(threadId); if (confined || apiFenced) for (const key of Object.keys(integrations) as Array<keyof typeof integrations>) if (!(apiFenced ? BOT_API_TOOLS : READ_AND_DRAFT_TOOLS).has(key)) delete integrations[key];
+      const deepseekPeers = instance.driverKind === "deepseekOfficial" && !workChoice && directOwner && personLine &&
+        !automated && !guestConfined && !linkLimited && !apiFenced && !confined && !opts?.relayed &&
+        !opts?.app?.fromApp && !managedPolicy.restrictsMcp() && opts?.mentions?.length
+        ? taggedTeammates(text, sectionPeers, opts.mentions)
+          .filter(peer => !peer.hidden && peer.id !== bot.id && opts.mentions?.includes(peer.id))
+          .map(({ id, name }) => ({ id, name }))
+        : [];
       const scopes = localNotes
         ? memoryScopes.direct(bot.id, threadId, directOwner && !guestConfined && !linkLimited && !apiFenced && !confined && !automated)
         : { bot: bot.memoryEnabled !== false, thread: bot.memoryEnabled !== false, extra: "" };
@@ -8403,6 +8412,10 @@ async function beginTurn(
         ...(recalled ? { recalled } : {}),
         images: dispatchContext.images, videos: dispatchContext.videos,
         ...deepSeekTurn(instance.driverKind, turnSelection, text, effort),
+        ...(deepseekPeers.length ? { deepseekTeam: {
+          env: agentsIntegration(bot.id, threadId, 0, false, dispatchClaimId).env,
+          peers: deepseekPeers, messageId: userMessage.id,
+        } } : {}),
         approvalMode: approvalModeForTurn(bot, commsDepth > 0, threadId),
         approvalModeNow: () => liveApprovalMode(bot, threadId, commsDepth > 0),
         toolScope, ...engineImages.turn(threadId, turnOrigin({ threadId, generation: dispatchClaimId }).kind === "user", bot.toolsOff),
@@ -13072,6 +13085,9 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           return json(res, proposed.status, proposed.body);
         }
         const room = store.groupByThread(internalCapability.threadId);
+        if (room && localNotes) {
+          return json(res, 403, { error: "频道只能读取已授权的记忆片段，不能改写私人记忆。" });
+        }
         if (room && !roomFeedsBot(room, internalSender)) {
           return json(res, 403, { error: "This room is visible to fewer people than you are, so notes from it can't go into your memory. Keep them in the room." });
         }
@@ -13079,13 +13095,18 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       const ownersWrite = async <T,>(write: () => T): Promise<T> => lendingMemory ? lendingMemory.trustedWriteLater(internalSender.id, write) : write();
       if (method === "POST" && path === "/api/internal/memory") {
         const body = await readInternalBody();
+        const saveToThread = threadScoped(internalSender.id, internalCapability.threadId);
+        if (localNotes && !memoryScopes.mayWrite(internalSender.id, internalCapability.threadId, saveToThread, body ?? {})) {
+          return json(res, 403, { error: "所选记忆已停用，请选择已启用的范围。" });
+        }
         const ownersAsk = CLOUD_TEAM || (!store.groupByThread(internalCapability.threadId) && ownersOwnAsk(store.activePath(internalCapability.threadId)));
         const result = await ownersWrite(() => scopedMemoryUpdate(teamHost.layer(internalSender.id, internalCapability.threadId), body, { source: memorySource(), aboutMe: ownersAsk ? aboutMeFacts : null,
-          prefer: body?.action === "prefer" ? personPreference.target(internalCapability, internalSender) : null }, threadScoped(internalSender.id, internalCapability.threadId) ? { botId: internalSender.id, threadId: internalCapability.threadId } : null)); if (result.ok && "scope" in result) threadSaveLines.saved(internalCapability.threadId);
+          prefer: body?.action === "prefer" ? personPreference.target(internalCapability, internalSender) : null }, saveToThread ? { botId: internalSender.id, threadId: internalCapability.threadId } : null)); if (result.ok && "scope" in result) threadSaveLines.saved(internalCapability.threadId);
         return json(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, result);
       }
       if (method === "POST" && path === "/api/internal/memory/log") {
         const body = await readInternalBody();
+        if (!mayUseBotNotes(internalSender.id)) return json(res, 403, { error: "Bot 记忆已停用。" });
         const result = await ownersWrite(() => appendMemoryLog(teamHost.layer(internalSender.id, internalCapability.threadId), body.text, { source: memorySource() }));
         return json(res, result.ok ? 200 : 400, result);
       }
@@ -13524,7 +13545,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         if (!connectorThread(from.id, fromThreadId)) {
           return json(res, 403, { error: "source conversation does not belong to sender" });
         }
-        const q = String(url.searchParams.get("q") ?? "").trim(); if (url.searchParams.get("scope") === "threads") { const reached = reachThreads({ botId: from.id, current: fromThreadId, query: q, threadId: url.searchParams.get("threadId") ?? undefined, before: url.searchParams.get("before") ?? undefined, limit: Number(url.searchParams.get("limit")) || undefined, notes: from.memoryEnabled !== false, messages: (threadId) => store.activePath(threadId), threads: recallThreads(from, internalCapability).ownThreads.flatMap((id) => { const task = store.taskByThread(from.id, id); return task ? [{ threadId: id, title: task.title, createdAt: task.createdAt, updatedAt: task.updatedAt }] : []; }) }); return json(res, 200, reached); }
+        const q = String(url.searchParams.get("q") ?? "").trim(); if (url.searchParams.get("scope") === "threads") { const reached = reachThreads({ botId: from.id, current: fromThreadId, query: q, threadId: url.searchParams.get("threadId") ?? undefined, before: url.searchParams.get("before") ?? undefined, limit: Number(url.searchParams.get("limit")) || undefined, notes: (id) => from.memoryEnabled !== false && (!localNotes || memoryScopes.threadEnabled(from.id, id)), messages: (threadId) => store.activePath(threadId), threads: recallThreads(from, internalCapability).ownThreads.flatMap((id) => { const task = store.taskByThread(from.id, id); return task ? [{ threadId: id, title: task.title, createdAt: task.createdAt, updatedAt: task.updatedAt }] : []; }) }); return json(res, 200, reached); }
         const now = Date.now();
         const sinceRaw = url.searchParams.get("since");
         const untilRaw = url.searchParams.get("until");

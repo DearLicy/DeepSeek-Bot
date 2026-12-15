@@ -1,6 +1,7 @@
 // Protocol references: https://api-docs.deepseek.com/zh-cn/api/create-message/ and
 // deepseek-ai/chat-demo v0.1.4 (MIT, Copyright 2026 DeepSeek, see stream.ts).
 import { DeepSeekMessageError, readDeepSeekFrames } from "./stream.ts";
+import { TeamReplay, teamTools, type TeamHandler } from "./team.ts";
 
 export { DeepSeekMessageError };
 export interface DeepSeekInput {
@@ -12,6 +13,7 @@ export interface DeepSeekInput {
   effort?: string;
   search?: boolean;
   readUrls?: boolean;
+  team?: TeamHandler;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
 }
@@ -47,6 +49,7 @@ function request(input: DeepSeekInput, key: string, signal: AbortSignal): Reques
   const tools = [];
   if (input.readUrls !== false) tools.push({ type: "deepseek_read_url", name: "deepseek_read_url" });
   if (input.search) tools.push({ type: "deepseek_web_search", name: "deepseek_web_search" });
+  if (input.team) tools.push(...teamTools);
   const messages = input.messages.map(({ role, content }) => ({ role, content }));
   const files = messages.some(({ content }) => Array.isArray(content) &&
     content.some((block) => (block.type === "image" || block.type === "document") && object(block.source).type === "file"));
@@ -163,8 +166,7 @@ function* finish(block: Block, sources: Map<string, Citation>): Generator<DeepSe
   if (text) yield { type: block.type, text };
 }
 
-/** Finalize the turn only on done. On refusal, retract provisional text and thinking. */
-export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<DeepSeekEvent> {
+async function* streamMessage(input: DeepSeekInput, sources: Map<string, Citation>, replay?: TeamReplay): AsyncGenerator<DeepSeekEvent> {
   const key = input.key.trim();
   if (!/^[!-~]+$/.test(key) || key.length > 512) throw new DeepSeekMessageError("http", 401);
   const deadline = new AbortController();
@@ -176,7 +178,6 @@ export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<Deep
   };
   const fetcher = input.fetcher ?? fetch;
   const usage: Usage = { uncachedInputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
-  const sources = new Map<string, Citation>();
   const blocks = new Map<number, Block>();
   const searches = new Map<string, "pending" | "settled">();
   let stop = "end_turn";
@@ -212,8 +213,10 @@ export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<Deep
         break;
       } else if (typeof frame.index === "number" && Number.isSafeInteger(frame.index) && frame.index >= 0) {
         const index = frame.index;
+        replay?.read(index, String(frame.type), object(frame.content_block), delta);
         if (frame.type === "content_block_start") {
           const content = object(frame.content_block);
+          if (content.type === "tool_use" && !replay) throw new DeepSeekMessageError("protocol");
           if (content.type === "server_tool_use") {
             const search = searchEvent(content, key);
             if (!search) continue;
@@ -275,4 +278,32 @@ export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<Deep
   }
   const inputTokens = usage.uncachedInputTokens + usage.cacheCreationTokens + usage.cacheReadTokens;
   yield { type: "done", stop, inputTokens, ...usage };
+}
+
+/** 工具结果紧跟相应的助手消息。各次请求复用本轮附件，累计用量，最终只发出一次完成事件。 */
+export async function* streamDeepSeek(input: DeepSeekInput): AsyncGenerator<DeepSeekEvent> {
+  const sources = new Map<string, Citation>();
+  if (!input.team) return yield* streamMessage(input, sources);
+  const messages = [...input.messages];
+  const seen = new Set<string>();
+  const total = { uncachedInputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, inputTokens: 0 };
+  // 沿用原生单条消息最多点选 20 位队友的上限，另留一次查名单和一次最终答复。
+  for (let round = 0; round < 22; round++) {
+    const replay = new TeamReplay();
+    for await (const event of streamMessage({ ...input, messages }, sources, replay)) {
+      if (event.type !== "done") { yield event; continue; }
+      for (const field of Object.keys(total) as (keyof typeof total)[]) total[field] += event[field];
+      const { content, calls } = replay.finish(event.stop, input.key.trim(), seen);
+      if (!calls.length) { yield { ...event, ...total }; return; }
+      if (round === 21) throw new DeepSeekMessageError("protocol");
+      const results = [];
+      for (const call of calls) {
+        input.signal?.throwIfAborted();
+        const result = await input.team(call);
+        input.signal?.throwIfAborted();
+        results.push({ type: "tool_result", tool_use_id: call.id, ...result });
+      }
+      messages.push({ role: "assistant", content }, { role: "user", content: results });
+    }
+  }
 }

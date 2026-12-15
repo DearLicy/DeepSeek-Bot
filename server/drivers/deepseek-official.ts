@@ -11,6 +11,7 @@ import {
 import { keyRejected, noteKeyAccepted, noteKeyRejected } from "../key-rejections.ts";
 import { redactSecretsInText } from "../redact.ts";
 import { MaskedDeltas } from "./cut-reply-text.ts";
+import { createDeepSeekTeam } from "./deepseek-team.ts";
 import { allowsTool } from "../../shared/tool-scope.ts";
 import { isEffortLevel } from "../../shared/wire.ts";
 import {
@@ -148,6 +149,7 @@ export const DeepSeekOfficialDriver: ProviderDriver<Config> = {
     };
     const startupModelRefresh = key && input.enabled ? refreshModels() : undefined;
     const emit = (event: RuntimeEvent) => { for (const listener of [...listeners]) listener(event); };
+    const team = createDeepSeekTeam(emit);
 
     // 只清理本轮已确认上传的文件。取消聊天的信号不能阻断删除，远端另有一小时过期时间。
     const remove = (id: string) => {
@@ -224,7 +226,8 @@ export const DeepSeekOfficialDriver: ProviderDriver<Config> = {
             const text = String(current.content);
             current.content = [...blocks, ...(text.trim() ? [{ type: "text", text }] : [])];
           }
-          for await (const event of streamDeepSeek({ key, model, messages, system, thinking, effort, search, readUrls, signal })) {
+          for await (const event of streamDeepSeek({ key, model, messages, system, thinking, effort, search, readUrls, signal,
+            team: team.grant(turn, base, signal, key) })) {
             signal.throwIfAborted();
             switch (event.type) {
               case "thinking": deltas.feed(event.text, "reasoning_text"); break;
@@ -311,7 +314,7 @@ export const DeepSeekOfficialDriver: ProviderDriver<Config> = {
           turn.abort.abort();
           await turn.done;
         },
-        respondToRequest: async () => "unavailable",
+        respondToRequest: team.respondToRequest,
         hasSession: threadId => active.has(threadId),
         stopAll,
         onEvent(listener) {

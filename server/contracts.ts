@@ -155,6 +155,8 @@ export interface SendTurnInput {
   /** 仅官方聊天驱动可以接收经过附件仓库核验的文件和本轮搜索、思考选择。 */
   documents?: Array<{ path: string; name: string; mime: string; bytes: number }>;
   deepseek?: { thinking?: boolean; search?: boolean; readUrls?: boolean };
+  /** 当前消息点选的队友和短期宿主权限，仅在本轮官方驱动内部使用。 */
+  deepseekTeam?: { env: Record<string, string>; peers: Array<{ id: string; name: string }>; messageId: string };
   /** Video clips for this user turn only, sent as they are; set only for a driver with `capabilities.nativeVideoBytes`. */
   videos?: TurnVideoInput[];
   model?: string;

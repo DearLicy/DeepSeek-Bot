@@ -32,7 +32,7 @@ jobs:
       - name: 验证原版驱动、队列、模型、思考与会话恢复
         if: ${{ !cancelled() }}
         run: |
-          pnpm exec vitest run server/drivers/deepseek-official.test.ts server/deepseek-turn.test.ts \
+          pnpm exec vitest run server/drivers/deepseek-{team,official}.test.ts server/deepseek-turn.test.ts \
             server/harness/bus.test.ts server/{steer-queue,turn-route,default-model-selection,new-bot-defaults,model-requests,tested-ai,thread-model}.test.ts shared/thread-model.test.ts \
             src/components/{DeepSeekChatControls.dom,TurnPresence}.test.ts src/components/onboarding/{WelcomeFlow,ConnectAi}.test.ts \
             src/lib/{model-choices,team-bulk-settings,onboarding,stream-pacer}.test.ts src/state/{live-reply,live-reply-pacing.dom,turn-status}.test.ts

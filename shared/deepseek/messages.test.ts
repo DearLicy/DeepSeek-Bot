@@ -68,6 +68,50 @@ describe("DeepSeek Messages requests", () => {
 });
 
 describe("DeepSeek Messages streams", () => {
+  const toolStop = frame({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 2 } }) +
+    frame({ type: "message_stop" });
+  const call = (index: number, id: string, name = "list_bots", input: unknown = {}) =>
+    start(index, { type: "tool_use", id, name, input }) + end(index);
+
+  it("收到完整结束标记后才转交，保留分片参数与思考签名，汇总用量且不向界面暴露签名", async () => {
+    const team = vi.fn(async () => ({ content: "已提交" }));
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream(start(0, { type: "thinking", thinking: "" }) +
+        delta(0, { type: "thinking_delta", thinking: "判断" }) + delta(0, { type: "signature_delta", signature: "仅限协议" }) + end(0) +
+        start(1, { type: "tool_use", name: "coordinate_bots", id: "tool_1", input: {} }) +
+        delta(1, { type: "input_json_delta", partial_json: '{"bot_ids":["abc"],' }) +
+        delta(1, { type: "input_json_delta", partial_json: '"message":"请核查"}' }) + end(1) + toolStop))
+      .mockResolvedValueOnce(stream(frame({ type: "message_start", message: { usage: { input_tokens: 4, output_tokens: 6 } } }) +
+        start(0, { type: "text", text: "完成" }) + end(0) + complete));
+    const events = await collect(fetcher, { team, thinking: true, readUrls: false });
+    const sent = { id: "tool_1", name: "coordinate_bots", input: { bot_ids: ["abc"], message: "请核查" } };
+    expect(team).toHaveBeenCalledExactlyOnceWith(sent);
+    expect(events.at(-1)).toMatchObject({ type: "done", stop: "end_turn", inputTokens: 4, outputTokens: 8 });
+    expect(JSON.stringify(events)).not.toContain("仅限协议");
+    const body = JSON.parse(String(fetcher.mock.calls[1]![1]?.body));
+    expect(body.tools.map((x: { name: string }) => x.name)).toEqual(["list_bots", "coordinate_bots"]);
+    expect(body.messages).toEqual([...request.messages, {
+      role: "assistant", content: [{ type: "thinking", thinking: "判断", signature: "仅限协议" }, { type: "tool_use", ...sent }],
+    }, { role: "user", content: [{ type: "tool_result", tool_use_id: "tool_1", content: "已提交" }] }]);
+    expect(request.messages).toHaveLength(1);
+  });
+
+  it.each([
+    ["未完成", call(0, "a")],
+    ["额外工具", call(0, "a") + call(1, "b", "vm_exec") + toolStop],
+    ["重复编号", call(0, "a") + call(1, "a") + toolStop],
+    ["密钥回显", call(0, "a", "coordinate_bots", { message: key }) + toolStop],
+    ["缺失调用", toolStop],
+    ["错误的结束原因", call(0, "a") + complete],
+    ["截断参数", start(0, { type: "tool_use", id: "a", name: "list_bots" }) +
+      delta(0, { type: "input_json_delta", partial_json: "{" }) + end(0) + toolStop],
+    ["拒答", call(0, "a") + frame({ type: "message_delta", delta: { stop_reason: "refusal" } }) + toolStop],
+  ])("整批校验失败时没有副作用（%s）", async (_, sse) => {
+    const team = vi.fn(async () => ({ content: "不会被执行" }));
+    await expect(collect(async () => stream(sse), { team })).rejects.toBeInstanceOf(DeepSeekMessageError);
+    expect(team).not.toHaveBeenCalled();
+  });
+
   it("assembles split UTF-8, multiline data, CR/LF and CRLF and counts cached inputs once", async () => {
     const sse = "\uFEFF: keep-alive\r\n\r\nevent: ping\rdata: {\"type\":\rdata: \"ping\"}\r\r" +
       frame({ type: "message_start", message: { usage: {
