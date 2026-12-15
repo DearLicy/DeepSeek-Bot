@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { watchInteractions } from "../server/work/dsh/interactions.ts";
 import { createDshHost } from "../server/work/dsh/host.ts";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "Run DSH acceptance in Actions");
@@ -16,13 +17,18 @@ let workCalls = 0;
 let paused = false;
 let rejected = 0;
 let chatCalls = 0;
+let questionCalls = 0;
 
-function messages(text) {
+function messages(text, ask = false) {
+  const block = ask ? {
+    type: "tool_use", id: "format-question", name: "ask_user_question",
+    input: { questions: [{ id: "format", question: "Which format?", options: [{ label: "CSV" }, { label: "JSON" }] }] },
+  } : { type: "text", text };
   const events = [
     { type: "message_start", message: { id: randomUUID(), role: "assistant", model, usage: { input_tokens: 5, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text } },
+    { type: "content_block_start", index: 0, content_block: block },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } },
+    { type: "message_delta", delta: { stop_reason: ask ? "tool_use" : "end_turn" }, usage: { output_tokens: 3 } },
     { type: "message_stop" },
   ];
   return events.map(item => "data: " + JSON.stringify(item) + "\n\n").join("");
@@ -57,6 +63,10 @@ const server = createServer(async (req, res) => {
       }) + "\n\n");
     }
     return res.end("data: [DONE]\n\n");
+  }
+  if (context.includes("DSB_TEST_SHARED") && !context.includes("Generate the session title")) {
+    questionCalls++;
+    return res.end(messages("DSB_SHARED_REPLY", questionCalls === 1));
   }
   if (!context.includes("DSB_TEST_BEGIN") || context.includes("Generate the session title")) {
     return res.end(messages("DSH CI"));
@@ -171,6 +181,34 @@ try {
   assert.equal(chatCalls, 1);
   assert.equal(rejected, 0);
   console.log("Real DSH completed through a temporary OpenAI-compatible provider on loopback");
+  await host.close();
+
+  host = createDshHost({ ...options, home: join(root, "dynamic-profile"), model: "deepseek-v4-flash" });
+  const task = await host.create({ title: "Shared question" });
+  const url = new URL(await host.loginUrl(task.sessionId));
+  const auth = await fetch(url, { redirect: "manual" });
+  assert.equal(auth.status, 303);
+  const other = await watchInteractions({
+    origin: url.origin, cookie: auth.headers.get("set-cookie").split(";", 1)[0],
+    owned: id => id === task.sessionId, signal: AbortSignal.timeout(90_000),
+  });
+  try {
+    const promptId = randomUUID();
+    await host.prompt({ sessionId: task.sessionId, requestId: promptId, text: "DSB_TEST_SHARED" });
+    const question = await waitFor(task.sessionId, state =>
+      state.requests.length === 1 && other.requests(task.sessionId).length === 1, "shared DSH question");
+    assert.equal(question.requests[0].kind, "question");
+    assert.ok(question.requests[0].text.includes("Which format?"));
+    const remote = other.requests(task.sessionId)[0];
+    await other.respond(task.sessionId, remote.id, "JSON");
+    const reply = await waitFor(task.sessionId, state => state.outcomeRequestId === promptId && !state.requests.length, "remote answer");
+    assert.equal(reply.output, "DSB_SHARED_REPLY");
+    await assert.rejects(host.respond(task.sessionId, question.requests[0].id, "CSV"), /expired/);
+    assert.equal(questionCalls, 2);
+    console.log("Real DSH dynamic model and two owner clients shared a tool question with a single accepted answer");
+  } finally {
+    other.close();
+  }
 } finally {
   await host.close();
   server.closeAllConnections();

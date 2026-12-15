@@ -1,6 +1,7 @@
 import { launchRecord } from "./launch-record-main.mjs"; import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, Tray, WebContentsView, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, net, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences, utilityProcess, nativeTheme } from "electron"; import { createBrowserPanes, fromAppWindow } from "./browser-pane-main.mjs";
 import { createRequire } from "node:module";
 import { randomBytes, randomUUID } from "node:crypto";
+import { createWorkView } from "./work-view.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -296,6 +297,15 @@ const utilityServerExits = new WeakMap(), systemProxy = createSystemProxyCache()
 const UTILITY_SERVER_STOP_TIMEOUT_MS = 9_500; // the server's shutdown deadline (8 s, server/graceful-shutdown.ts) and its 1 s log flush
 const trustedApprovalMode = createTrustedApprovalModeCoordinator({ randomId: randomUUID, t: (...args) => nativeT(...args) });
 const desktopMutationToken = randomBytes(32).toString("base64url");
+const workViewToken = randomBytes(32).toString("base64url");
+const workView = createWorkView({
+  owner: () => serverReady && serverProc && !desktopRemoteAccess && mainWindow && !mainWindow.isDestroyed() ? mainWindow : null,
+  createView: (options) => new WebContentsView(options),
+  fromPartition: (name) => session.fromPartition(name, { cache: false }),
+  request: (...args) => localServerRequest(...args),
+  token: workViewToken,
+  preload: path.join(__dirname, "work-view-preload.cjs"),
+});
 const desktopLaunchId = randomUUID();
 const companionMutationToken = randomBytes(32).toString("base64url"); launchRecord.setLaunchId(desktopLaunchId);
 const serverSupervisor = createServerSupervisor({
@@ -322,6 +332,7 @@ const serverSupervisor = createServerSupervisor({
     }
   },
   onUnavailable() {
+    workView.close();
     serverReady = false;
     serverProc = null;
     companyBackupSchedule?.reconcile();
@@ -1069,7 +1080,7 @@ async function runCompanyBackup(kind, input, scheduled = null) {
 }
 
 function syncDesktopMutationToken(proc) {
-  postDesktopMutationToken(proc, desktopMutationToken, companionMutationToken, slog);
+  postDesktopMutationToken(proc, desktopMutationToken, companionMutationToken, slog, workViewToken);
 }
 
 const savePhoneSecretOnce = createPhoneSecretSaveCoordinator((target, value) =>
@@ -1095,6 +1106,7 @@ async function startServerOn(port, dataDir = runningDataDir ?? startupEnvironmen
     OMB_DESKTOP_LAUNCH_ID: desktopLaunchId, ...(nativeText.prefs.analytics() === false ? { OMB_USAGE_DATA_OPTED_OUT: "1" } : {}),
     OMB_STATIC_DIR: path.join(process.resourcesPath, "ui"),
     OMB_RESOURCES_PATH: process.resourcesPath,
+    DEEPSEEK_BOT_RUNTIME_DIR: path.join(process.resourcesPath, "work-runtime"),
     OMB_SKILLS_DIR: path.join(process.resourcesPath, "skills"),
     OMB_PORT: String(port),
     OMB_APP_VERSION: app.getVersion(),
@@ -1971,7 +1983,7 @@ function createWindow({ deferNavigation = false } = {}) {
   applyUnreadBadge(win);
   if (restored.maximized && !startupScreen) win.maximize();
   win.once("closed", () => {
-    if (mainWindow === win) { mainWindow = null; browserPanes.windowClosed(win); }
+    if (mainWindow === win) { workView.close(); mainWindow = null; browserPanes.windowClosed(win); }
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -2275,6 +2287,13 @@ ipcMain.handle("desktop-viewer:open", localOnly("desktop-viewer:open", (event, r
 }));
 
 // URL validation, sandboxing, session isolation and the one-interactive-pane rule stay here, not in the renderer.
+for (const method of ["open", "layout", "hide"]) {
+  const channel = `work-view:${method}`;
+  ipcMain.handle(channel, localOnly(channel, (event, input) => {
+    fromAppWindow(event, mainWindow);
+    return workView[method](input);
+  }));
+}
 ipcMain.handle("desktop-workspace:open", localOnly("desktop-workspace:open", (event, input) =>
   desktopWorkspaceForEvent(event, true).open(input),
 ));
@@ -3053,7 +3072,7 @@ process.once("SIGINT", requestSignalQuit);
 process.once("SIGTERM", requestSignalQuit);
 
 app.on("before-quit", (e) => {
-  talk.close(); browserPanes.closeAll();
+  talk.close(); browserPanes.closeAll(); workView.close();
   desktopShutdownStarted = true;
   startupScreen?.dispose();
   companyBackupSchedule?.close();

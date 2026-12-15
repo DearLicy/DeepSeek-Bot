@@ -36,7 +36,8 @@ jobs:
       - name: 检查原生输入框、设置和安装操作
         if: matrix.mode == 'contracts' && !cancelled()
         run: |
-          pnpm exec vitest run src/components/{Composer.work.dom,Composer.slash,Composer.phone,Composer.simple,DeepSeekChatControls.dom}.test.ts \
+          node --test electron/work-view.node-test.mjs
+          pnpm exec vitest run src/components/ComputerPanelWork.dom.test.ts src/components/{Composer.work.dom,Composer.slash,Composer.phone,Composer.simple,DeepSeekChatControls.dom}.test.ts \
             src/components/{EnginesSettings.work.dom,EngineLibrary,EnginesSettings}.test.ts src/components/keys/{KeyRow,key-catalog}.test.ts src/components/settings/closed-scale.test.ts
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         if: matrix.mode != 'contracts'
@@ -48,6 +49,16 @@ jobs:
         run: |
           npm install --prefix .tmp/dsh-runtime --no-save --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.2
           node migration/dsh-smoke.mjs
+      - name: 打开并复查原生 DSH 的独立 Electron 视图
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        run: xvfb-run -a node electron/work-view.electron.test.cjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        with:
+          name: work-view
+          path: evidence/work-view/
+          if-no-files-found: error
+          retention-days: 30
       - name: 准备三款内置引擎的隔离目录
         if: matrix.mode == 'install'
         run: |

@@ -11,6 +11,7 @@ import { api, ApiError, currentTaskBot, type Bot, type BotSettingsSection, type 
 import { setAdvancedMode, useAdvancedMode } from "@/lib/interface-mode";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
 import { ComputerFilesPane } from "./ComputerFilesPane";
+import { ComputerPanelWork } from "./ComputerPanelWork";
 import { effectivePlace, isComputerPlace, personPin, placeLabelKey, placeOffered } from "@/lib/place";
 import type { CloudBackend } from "../../shared/wire";
 import { KeyRow } from "./keys/KeyRow"; import { openKeySettings } from "./keys/key-focus";
@@ -1291,6 +1292,7 @@ export function ComputerPanel({
           <AndroidDevicePanel status={androidStatus} serverPhones={usbPhoneTakeoverEnabled(state.config)} />
         </div>
       ) : (
+      <ComputerPanelWork key={JSON.stringify([bot.id, bot.threadId])} botId={bot.id} threadId={bot.threadId} busy={placeLive}>
       <div {...tabPanelProps("computer")} className={cn("flex-1 overflow-y-auto px-5 pb-5", TAB_PANEL_FOCUS)}>
           <div className="mb-1.5 mt-2 flex items-center justify-between text-[13px] text-ink-secondary">
             <span>{advanced && t("computer.screenOf", { name: bot.name })}</span>
@@ -1745,6 +1747,7 @@ export function ComputerPanel({
         )}
         {!advanced && <SimplePanelLinks views={panelTabs.filter((view) => view === "browser" || view === "files" || view === "android")} onChoose={chooseTab} />}
       </div>
+      </ComputerPanelWork>
       )}
 
     </aside>
