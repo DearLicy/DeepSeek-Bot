@@ -5,6 +5,7 @@ import { AppWindow, Bell, Bot as BotIcon, Cloud, Download, Mail, Smartphone, Spa
 import { track } from "@/lib/analytics";
 import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
+import { relayLink } from "@/lib/relay-server";
 import { phonePairingSettingsAction } from "@/lib/phone-pairing";
 import type { LocaleKey } from "@/locales";
 import type { Action } from "@/state/store";
@@ -43,13 +44,14 @@ export function HelperSetup() {
     team: Boolean(s.config?.team),
   }), sameFields);
   const dispatch = useStoreDispatch();
+  const localPage = relayLink()?.localPages === true;
   const steps = setupSteps({
     aiReady,
     ownBots,
     onCloud,
     team,
     remote: typeof window !== "undefined" && window.ogb?.remoteClient?.active === true,
-  }).filter((step) => step !== "cloud" || promotions);
+  }).filter((step) => localPage ? step === "ai" || step === "bots" : step !== "cloud" || promotions);
   if (!steps.length) return null;
   return (
     <div role="group" aria-label={t("helperIntro.setup")} data-helper-setup="" className="flex max-w-full flex-col items-start gap-1.5">

@@ -1,5 +1,7 @@
 import { promotionsEnabled } from "@/lib/feature-flags";
 import { productName } from "@/lib/brand";
+import { relayLink } from "@/lib/relay-server";
+import { pageIntro } from "@/pages-local/intro";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
@@ -64,9 +66,10 @@ interface Look {
 
 /** A real look around, without asking an AI: the apps connected here, a paired phone, skills to bring in. Settles within
  * LOOK_MS; anything not known by then is left out. `deep` also looks for skills on this computer. */
-function useLookAround(deep: boolean): Look {
+function useLookAround(deep: boolean, localPage: boolean): Look {
   const [found, setFound] = useState<Look>({ apps: null, settled: false });
   useEffect(() => {
+    if (localPage) return;
     let active = true;
     const apps = Promise.all([preloadConnectedApps(), loadAppCards()])
       .then(([inventory, cards]) => Object.entries(inventory.services).filter(([, status]) => status.connected)
@@ -83,8 +86,8 @@ function useLookAround(deep: boolean): Look {
       clearTimeout(timer);
       look?.cancel();
     };
-  }, [deep]);
-  return found;
+  }, [deep, localPage]);
+  return localPage ? { apps: null, settled: true } : found;
 }
 
 /** How far the intro has come: everything at once, or part by part when a first run has just landed here (stageIntro).
@@ -126,8 +129,11 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
   const bot = state.bots.find((candidate) => candidate.id === botId);
   const team = bot?.defaultBot?.person ? state.config?.team?.name : undefined;
   const person = greetingName(state.config?.profile?.name) || undefined;
-  const lines = introLines({ name: bot?.name ?? productName(), chief: Boolean(bot?.chiefOfStaff), person, team });
-  const look = useLookAround(!answered);
+  const name = bot?.name ?? productName();
+  const page = relayLink()?.localPages === true ? pageIntro(name) : null;
+  const lines = page ?? introLines({ name, chief: Boolean(bot?.chiefOfStaff), person, team });
+  const localPage = page !== null;
+  const look = useLookAround(!answered, localPage);
   const ai = thinksWith(bot, state.instances);
   const connects = whoConnectsAi(useTeamPeople());
 
@@ -148,16 +154,16 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
   const [unsaved, setUnsaved] = useState(false);
   const asked = useRef(false);
   useEffect(() => {
-    if (!first || !look.settled || followup || asked.current) return;
+    if (localPage || !first || !look.settled || followup || asked.current) return;
     asked.current = true;
     void api<{ message?: Message }>(`/api/bots/${encodeURIComponent(botId)}/helper-followup`, {
       method: "POST",
       body: JSON.stringify({ threadId, ai, apps: look.apps ?? [] }),
     }).then((answer) => (answer.message?.helperFollowup ? setPosted(answer.message.helperFollowup) : setUnsaved(true)), () => setUnsaved(true));
-  }, [first, look.settled, look.apps, followup, botId, threadId, ai]);
+  }, [first, look.settled, look.apps, followup, botId, threadId, ai, localPage]);
 
   // An intro from before follow-ups were written says what it sees, without saving it.
-  const local: HelperFollowupFacts | null = look.settled && (unsaved || !(first || due))
+  const local: HelperFollowupFacts | null = look.settled && (localPage || unsaved || !(first || due))
     ? { ai, apps: look.apps ?? [], bots: state.bots.filter((candidate) => !candidate.hidden && !candidate.defaultBot).length, routines: 0 }
     : null;
   const said = followup?.helperFollowup ?? posted ?? local;
@@ -166,7 +172,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
   const notifications = useNotificationStatus().status;
   if (hidden) return null;
 
-  const bubbles = [...lines.slice(0, Math.min(shown, 3)), ...(shown >= 5 && facts ? [followupLine(facts)] : [])];
+  const bubbles = [...lines.slice(0, Math.min(shown, 3)), ...(shown >= 5 && facts ? [page?.[3] ?? followupLine(facts)] : [])];
   const chips = answered || shown < ALL || !facts ? [] : introChips({
     aiReady: ai === "own",
     ownBots: state.bots.filter((candidate) => !candidate.hidden && !candidate.defaultBot).length,
@@ -177,7 +183,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
     phonePaired: look.phonePaired,
     importFound: look.importFound,
     notificationsOff: offersNotificationChip(notifications),
-  }).filter((chip) => chip !== "cloud" || promotionsEnabled(state.config));
+  }).filter((chip) => localPage ? chip === "ai" : chip !== "cloud" || promotionsEnabled(state.config));
   const typing = staged && ai !== "none" && shown === 4 && Boolean(bot);
   return (
     <div data-helper-intro={message.id} className="flex w-full flex-col items-start gap-1">

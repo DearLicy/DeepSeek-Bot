@@ -2,6 +2,7 @@ import type { Bot, ConfigStatus, Message, ModelSelection, Task } from "../state/
 import { DEFAULT_BOT_COLOR, DEFAULT_BOT_NAME } from "../../shared/default-bot";
 import { DEEPSEEK_ROLES } from "../../shared/deepseek-roles";
 import type { TransferState } from "./transfer";
+import { pageIntro, pagePrompts } from "./intro";
 
 export type PageBot = Omit<Bot, "messages">;
 export type PageFile = { path: string; name: string; mime: string; blob: Blob };
@@ -49,12 +50,12 @@ export function initialData(selection: ModelSelection): PageData {
     ...pageBot(selection), name: DEFAULT_BOT_NAME, color: DEFAULT_BOT_COLOR,
     defaultBot: {}, chiefOfStaff: true, soul: DEEPSEEK_ROLES[0].soul,
   };
+  const lines = pageIntro(bot.name);
   const greeting: Message = {
     id: crypto.randomUUID(), at: Date.now(), kind: "options", role: "bot", helperIntro: true,
-    text: "你好，我是 DeepSeek。可以在这里提问或上传材料，连接个人服务后还可以处理工作任务。",
+    text: lines.join("\n"),
     card: {
-      title: "你好，我是 DeepSeek。", subtitle: "我能帮你处理哪些事？",
-      options: [...DEEPSEEK_ROLES[0].tryAsking], fixedOptions: true,
+      title: lines[0], subtitle: lines[1], options: [...pagePrompts], fixedOptions: true,
     },
   };
   return {

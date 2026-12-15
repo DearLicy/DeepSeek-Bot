@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setWelcomingBot, stageIntro } from "@/lib/default-bot";
 import { setLocale, t } from "@/lib/i18n";
+import { setRelayLink } from "@/lib/relay-server";
 import type { Bot, InstanceInfo, Message } from "@/state/store";
 import type { HelperFollowupFacts } from "../../shared/helper-followup";
 
@@ -97,8 +98,41 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  setRelayLink(null);
   host.remove();
   vi.useRealTimers();
+});
+
+describe("纯网页的原版介绍", () => {
+  beforeEach(() => {
+    setRelayLink({ localPages: true, fetch: vi.fn(), close: vi.fn() });
+    f.local = true;
+    f.reduced = true;
+    f.state.bots = [maus({ name: "DeepSeek" })];
+  });
+
+  it("沿用四个原生气泡，说明本地保存与配对范围，不探查设备", async () => {
+    stageIntro("maus");
+    await show();
+    expect(lines()).toHaveLength(4);
+    expect(lines()[0]).toBe("你好，我是 DeepSeek。");
+    expect(lines()[2]).toContain("保存在此浏览器");
+    expect(lines()[3]).toContain("配对个人服务");
+    expect(chips()).toEqual([]);
+    expect(f.followups).toEqual([]);
+    expect(f.detect).not.toHaveBeenCalled();
+  });
+
+  it("高级模式下通过原选项卡发送中文问题，隐藏无法直接使用的服务设置", async () => {
+    f.advanced = true;
+    await show();
+    expect(chips()).toEqual(["bots"]);
+    expect(host.textContent).toContain("配对个人服务");
+    const ask = host.querySelector<HTMLButtonElement>("[data-helper-ask]")!;
+    expect(ask.textContent).toBe("帮我整理一份会议提纲");
+    await act(async () => ask.click());
+    expect(f.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "answerCard", answer: ask.textContent }));
+  });
 });
 
 describe("what MausBot says first", () => {
