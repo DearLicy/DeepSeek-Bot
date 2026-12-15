@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n";
 import { Switch } from "../SettingsPrimitives";
 import { KEY_FIELD } from "./KeyRow";
 import { cleanKey, desktopStore, looksLikeKey } from "./key-save";
-import { compatibleEndpoint, sameCompatibleEndpoint } from "../../../shared/compatible-endpoint";
+import { compatibleEndpoint, compatibleRequestFailure, sameCompatibleEndpoint } from "../../../shared/compatible-endpoint";
 
 /** Security: write-only; the server returns names, never keys, and hands the keys to OpenCode alone. */
 export function OpenCodeProviderKeys() {
@@ -170,7 +170,7 @@ export function OpenAiCompatUrl() {
       : api("/api/config", { method: "PUT", body: JSON.stringify({ openaiCompat: { url: address, ...(needsKey ? { key } : {}) } }) });
     saveAddress
       .then((status: ConfigStatus) => { setNewKey(""); dispatch({ type: "configStatus", config: status }); })
-      .catch(() => setError("未能保存，请检查厂商地址与密钥。"))
+      .catch((error: unknown) => setError(compatibleRequestFailure(error, "未能保存，请检查厂商地址与密钥。")))
       .finally(() => { savingRef.current = false; setSaving(false); });
   };
 

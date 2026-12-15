@@ -104,6 +104,7 @@ describe("added OpenAI-compatible servers", () => {
     for (const body of [add, { ...add, key: "other-secret", customHeaders: { enabled: true, headers: { "X-Api-Token": "Bearer " + SECRET } } }]) {
       const response = await call("POST", "/api/instances/openai-compat", body);
       expect(response.status).toBe(400);
+      expect(response.body.code).toBe("official_key_for_custom_endpoint");
       expect(response.text).not.toContain(SECRET);
     }
     expect(persisted).toEqual([]);

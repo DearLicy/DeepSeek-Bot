@@ -5,7 +5,7 @@ import { useStoreActions, useStoreSelector } from "@/state/store-select";
 import { t } from "@/lib/i18n";
 import { keySaved } from "@/lib/product-events";
 import { addedServers } from "@/lib/openai-compat-endpoints";
-import { compatibleEndpoint, compatibleModelText, sameCompatibleEndpoint } from "../../shared/compatible-endpoint";
+import { compatibleEndpoint, compatibleModelText, compatibleRequestFailure, sameCompatibleEndpoint } from "../../shared/compatible-endpoint";
 import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { KEY_FIELD } from "./keys/KeyRow";
@@ -142,8 +142,8 @@ function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typ
       } else {
         setError({ text: result.reason === "rejected" ? "密钥未通过验证，请检查厂商与权限。" : "无法读取模型目录，请检查地址，或手动填写模型标识。" });
       }
-    } catch {
-      setError({ text: "连接失败，请检查地址与密钥，或手动填写模型标识。" });
+    } catch (error) {
+      setError({ text: compatibleRequestFailure(error, "连接失败，请检查地址与密钥，或手动填写模型标识。") });
     } finally {
       setBusy(null);
     }
@@ -160,7 +160,7 @@ function AddedServers({ servers, onboarding = false }: { servers: ReturnType<typ
         else await refreshInstances({ reportErrors: true });
         onDone?.(Boolean(warning));
       })
-      .catch(() => setError({ text: t("apiInstances.failed"), at }))
+      .catch((error: unknown) => setError({ text: compatibleRequestFailure(error, t("apiInstances.failed")), at }))
       .finally(() => setBusy(null));
   };
 

@@ -44,3 +44,11 @@ export function compatibleModelRows(body: unknown, key: string, maxLength = 200)
   }
   return models;
 }
+
+/** 仅展示已知错误，供应商或代理服务器的原始异常可能会包含请求头。 */
+export function compatibleRequestFailure(error: unknown, fallback: string): string {
+  const code = (error as { body?: { code?: unknown } } | null)?.body?.code;
+  if (code === "official_key_for_custom_endpoint") return "请使用该厂商单独提供的密钥，DeepSeek 官方密钥仅可用于官方地址。";
+  if (error instanceof TypeError) return "无法连接宿主，请检查网络及浏览器跨域权限。使用网页版时，请先配对自己的自托管服务。";
+  return fallback;
+}

@@ -278,7 +278,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
         try {
           const added = addEndpoint(instances, parsed.data);
           if ("error" in added) return json(res, 400, { error: added.error });
-          if (hasOfficialKey(instances[added.instanceId]?.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+          if (hasOfficialKey(instances[added.instanceId]?.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL, code: "official_key_for_custom_endpoint" });
           await persistProviderInstance(added.instanceId, instances);
           if (!parsed.data.models?.length && !parsed.data.catalog) await registry?.refreshModels(added.instanceId).catch(() => false);
           return json(res, 201, { instanceId: added.instanceId, instances: await describeInstances() });
@@ -673,7 +673,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           }
         }
         if (entry.driver === "openai-compat" && (body.url !== undefined || body.apiKey !== undefined || body.customHeaders !== undefined)
-          && hasOfficialKey(entry.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+          && hasOfficialKey(entry.config, cfg)) return json(res, 400, { error: OFFICIAL_KEY_REFUSAL, code: "official_key_for_custom_endpoint" });
         if (body.models !== undefined) {
           if (!isAddedEndpoint(instanceId, entry)) return json(res, 400, { ...userError("serverError.instance.modelsUnsupported") });
           const { managedModels: _previous, ...rest } = (entry.config ?? {}) as Record<string, unknown>;

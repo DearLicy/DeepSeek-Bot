@@ -197,7 +197,7 @@ export function createStatusRoutes(deps: StatusRouteDeps): RouteHandler {
       }
       const url = asked && (!pairedDevice || (kind === "openaiCompat" && isPhoneProviderUrl(asked))) ? asked : (saved && "url" in saved ? saved.url : undefined);
       if (kind === "openaiCompat" && includesOfficialCredential(url, [key], cfg.deepseek?.key)) {
-        return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+        return json(res, 400, { error: OFFICIAL_KEY_REFUSAL, code: "official_key_for_custom_endpoint" });
       }
       res.setHeader("cache-control", "no-store");
       const verdict = await checkProviderKey({ provider: kind, key, url });

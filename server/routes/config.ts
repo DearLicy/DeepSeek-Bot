@@ -274,7 +274,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         const request = patch.openaiCompat;
         const credentials = [request.key, ...(request.customHeaders?.headers.map((header) => header.value) ?? [])];
         if (includesOfficialCredential(request.url ?? cfg.openaiCompat?.url, credentials, patch.deepseek?.key ?? cfg.deepseek?.key)) {
-          return json(res, 400, { error: OFFICIAL_KEY_REFUSAL });
+          return json(res, 400, { error: OFFICIAL_KEY_REFUSAL, code: "official_key_for_custom_endpoint" });
         }
         if (request.key && (request.key.length > 4096 || /^https?:\/\//i.test(request.key) || /[\p{Cc}]/u.test(request.key))) {
           return json(res, 400, { error: "请填写有效的厂商密钥。" });

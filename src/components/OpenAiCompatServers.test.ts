@@ -131,6 +131,19 @@ describe("adding another OpenAI-compatible server", () => {
     expect(fixture.api).toHaveBeenCalledTimes(1);
   });
 
+  it.each<[Error, string]>([
+    [new TypeError(KEY), "配对自己的自托管服务"],
+    [new store.ApiError(KEY, 400, { code: "official_key_for_custom_endpoint" }), "DeepSeek 官方密钥仅可用于官方地址"],
+  ])("连接失败时显示中文建议并隐藏原始异常", async (reason, expected) => {
+    fixture.values = [];
+    fixture.api.mockReset();
+    fixture.api.mockRejectedValueOnce(reason);
+    await add();
+    const error = form().find((node) => node.type === "div" && String(node.props.children).includes(expected));
+    expect(error).toBeDefined();
+    expect(String(error?.props.children)).not.toContain(KEY);
+  });
+
   it.each([
     ["unverified", () => fixture.api.mockResolvedValueOnce({ instances: [] })],
     ["error", () => fixture.api.mockRejectedValueOnce(new store.ApiError(`unreachable https://ada.example.com/v1 ${KEY}`, 502, {}))],
