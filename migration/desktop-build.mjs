@@ -12,7 +12,7 @@ const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const target = {
   darwin: ["--mac", "dmg", arch + ".dmg"],
   win32: ["--win", "nsis", "setup.exe"],
-  linux: ["--linux", "deb", "x64.deb"],
+  linux: ["--linux", "deb", "amd64.deb"],
 }[platform];
 assert.ok(target && (arch === "x64" || (platform === "darwin" && arch === "arm64")), "不支持的桌面系统或架构");
 assert.ok(existsSync(join(root, "dist-native", "work-runtime", "bundled")), "请先准备 DSH、npm 和 Node");

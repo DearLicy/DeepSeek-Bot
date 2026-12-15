@@ -256,7 +256,7 @@ deb:
   priority: optional
   # Add the narrow browser policy's parser without replacing Electron's
   # default shared-library dependencies.
-  fpm: ["--depends", "apparmor"]
+  fpm: ["--depends", "apparmor", "--depends", "libatomic1"]
   # dpkg can preserve legacy directory modes during an upgrade. This
   # idempotent hook repairs only the exact package-owned CUA path.
   afterInstall: build/linux-after-install.sh
