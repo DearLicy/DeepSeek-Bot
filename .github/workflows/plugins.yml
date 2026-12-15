@@ -1,0 +1,74 @@
+name: 双层扩展和社区目录
+on:
+  push:
+    branches: [migration/openmausbot-v0.1.206, main]
+    paths: ['examples/plugins/**', 'marketplace/**', 'packages/plugin-sdk/**', 'tools/plugin.mjs', 'server/plugins/**', 'server/work/bundles/**', 'shared/plugins/**', 'shared/dsh-bundles.ts', 'src/components/extensions/**', 'src/components/PluginsPanel*', 'src/lib/*plugin-commands*', '.github/workflows/plugins.yml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      OMB_OFF_THE_GRID: '1'
+      OMB_TELEMETRY: '0'
+      OMB_DAILY_CHECKIN: '0'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 验证开发工具和样例
+        run: |
+          node --test packages/plugin-sdk/*.test.mjs
+          node tools/plugin.mjs check examples/plugins
+          node tools/plugin.mjs test examples/plugins
+      - name: 从空模板开发并提交本地预审
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p .tmp
+          node tools/plugin.mjs init my-helper --out .tmp/my-helper.json
+          node tools/plugin.mjs dev .tmp/my-helper.json --once
+          node tools/plugin.mjs check .tmp/my-helper.json
+          node tools/plugin.mjs publish .tmp/my-helper.json --out .tmp/plugin-preview
+          node tools/plugin.mjs review .tmp/plugin-preview
+      - name: 检查社区索引、历史版本和清单摘要
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node tools/plugin.mjs review marketplace
+          if [ -n "$BASE_SHA" ]; then node tools/plugin.mjs review marketplace --base "$BASE_SHA"; fi
+          node tools/plugin.mjs build marketplace --out .tmp/plugin-market
+          node tools/plugin.mjs review .tmp/plugin-market
+      - name: 检查服务端存储、权限、原版目录和快捷命令
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run server/plugins/ src/components/extensions/ src/components/PluginsPanel.navigation.test.ts src/lib/use-plugin-commands.dom.test.ts
+      - name: 在 Chromium 验证双窗口和浏览器本地存储
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --prefix migration --no-package-lock --no-save playwright@1.56.1
+          migration/node_modules/.bin/playwright install --with-deps chromium
+          node shared/plugins/browser-smoke.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ !cancelled() }}
+        with:
+          name: plugin-evidence
+          path: evidence/plugins/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: plugin-market
+          path: .tmp/plugin-market/
+          if-no-files-found: error
+          retention-days: 30

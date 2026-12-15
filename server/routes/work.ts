@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { isLoopbackHost, isProxied, type RequestAuth } from "../request-auth.ts";
 import type { WorkSession } from "../work/sessions.ts";
 import { createWorkComputerRoutes } from "../work/computer/routes.ts";
+import { createBundleRoutes } from "../work/bundles/routes.ts";
 import { preferencesSchema, type WorkSettings } from "../work/preferences.ts";
 import {
   isManagedEngineId, managedEngineStatus, installManagedEngine, cancelManagedEngineInstall,
@@ -41,11 +42,13 @@ function identity(value: string) {
 
 export function createWorkRoutes(deps: WorkRouteDeps): RouteHandler {
   const computer = createWorkComputerRoutes(deps);
+  const bundles = createBundleRoutes(deps);
   const engines = () => ({ engines: (["dsh", "codex", "claude"] as const).map(id => (deps.engineStatus ?? managedEngineStatus)(id)) });
   return async ctx => {
     const { req, res, path, method, json, auth, readBody } = ctx;
     if (!path.startsWith("/api/work/")) return PASS;
     if (path.endsWith("/computer")) return computer(ctx);
+    if (path.endsWith("/bundles")) return bundles(ctx);
     res.setHeader("cache-control", "private, no-store");
     const error = (status: number, message: string) => json(res, status, { error: message });
     if (!deps.allowed(auth)) return error(403, "只有已授权的设备所有者可以使用工作引擎。");

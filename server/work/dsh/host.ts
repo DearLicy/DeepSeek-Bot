@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { createWorkComputer } from "../computer/index.ts";
+import { createBundleBridge } from "../bundles/bridge.ts";
 import { delegationPrompt, prepareDelegation } from "../delegation/bridge.ts";
 import { watchInteractions } from "./interactions.ts";
 import { object, pendingApprovals, projectHistory, recordSeq } from "./projection.ts";
@@ -86,6 +87,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
   const options = { ...input };
   validate(options);
   const computer = createWorkComputer(options);
+  const bundles = createBundleBridge(options);
   const lifetime = new AbortController();
   const sessions = new Set<string>();
   const chosen = new Map<string, string>();
@@ -166,6 +168,8 @@ export function createDshHost(input: DshHostOptions): DshHost {
     }
     delegationBridge = prepareDelegation(options.home);
     patch.push(...delegationBridge.patch, ...await computer.patch());
+    patch.push(...await bundles.patch());
+    args[0] = bundles.launcher();
     if (patch.length) {
       patchPath = join(options.home, "bot-" + randomUUID() + ".patch.yml");
       await writeFile(patchPath, JSON.stringify(patch), { flag: "wx", mode: 0o600 });
@@ -191,6 +195,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
         || !Array.isArray(registered.sessionIds)) throw new Error("Unexpected DSH workspace");
     for (const id of registered.sessionIds) sessions.add(required(id, "session identity"));
     await computer.attach(processChild, workspaceId, workspace, sessions);
+    bundles.attach(processChild, workspaceId, workspace, sessions);
     bridge = await watchInteractions({
       origin: login.origin, cookie, owned: id => sessions.has(id), signal: lifetime.signal, refreshCookie: authenticate,
     });
@@ -215,6 +220,7 @@ export function createDshHost(input: DshHostOptions): DshHost {
       try { await exited; } finally { clearTimeout(timer); }
     }
     await computer.close();
+    await bundles.close();
     delegationBridge?.close();
     delegationBridge = undefined;
     if (patchPath) await rm(patchPath, { force: true });

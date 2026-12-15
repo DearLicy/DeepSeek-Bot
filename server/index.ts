@@ -100,6 +100,8 @@ import { createWorkModels } from "./work/model-target.ts";
 import { WorkSettings } from "./work/preferences.ts";
 import { getManagedEngine } from "./work/installer.ts";
 import { createWorkRoutes } from "./routes/work.ts";
+import { createPluginRoutes } from "./plugins/routes.ts";
+import { containsModelCredential } from "./plugins/credentials.ts";
 import { workPrefix } from "../shared/work-intent.ts";
 import { createDeepSeekOcrRoutes } from "./routes/deepseek-ocr.ts";
 import { deepSeekTurn } from "./deepseek-turn.ts";
@@ -12326,11 +12328,24 @@ store.onChange(change => {
   if (change.type === "group") memoryScopes.checkAudience(change.groupId);
 });
 ROUTES.push(createDeepSeekBalanceRoutes(deepSeekAccess), createDeepSeekOcrRoutes(deepSeekAccess));
-ROUTES.push(createWorkRoutes({
-  allowed: auth => !CLOUD_HOME && !HOSTED_WORKSPACE && deepSeekAccess.allowed(auth),
-  canEdit: (auth, botId, threadId) => Boolean(store.taskByThread(botId, threadId)) &&
+const productAccess = {
+  allowed: (auth: RequestAuth) => !CLOUD_HOME && !HOSTED_WORKSPACE && deepSeekAccess.allowed(auth),
+  canEdit: (auth: RequestAuth, botId: string, threadId: string) => Boolean(store.taskByThread(botId, threadId)) &&
     !store.groupByThread(threadId) && !botApiThread(threadId) && !cloudGuestDriven(threadId) &&
     visibleTo(viewerFor(auth)).thread(threadId) && levelOf(auth, botId) === "edit",
+};
+ROUTES.push(createPluginRoutes({
+  ...productAccess,
+  dataDir: DATA_DIR,
+  platform: DESKTOP_MANAGED ? "desktop" : "server",
+  workspace: (botId, threadId) => {
+    const row = workSettings.read(botId, threadId, "");
+    return row.confirmed ? row.workspace : undefined;
+  },
+  secret: text => containsModelCredential(text, cfg, providerConfigs()),
+}));
+ROUTES.push(createWorkRoutes({
+  ...productAccess,
   proposed: (botId, threadId) => store.taskByThread(botId, threadId)?.cwd || store.bot(botId)?.cwd || ensureTaskWorkspace(botId, threadId),
   host: () => DESKTOP_MANAGED ? "当前电脑" : "个人服务",
   busy: (botId, threadId) => threadBusy(botId, threadId) || hasQueuedSteeredMessages(botId, threadId),

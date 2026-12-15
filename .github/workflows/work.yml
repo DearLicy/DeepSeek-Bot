@@ -2,7 +2,7 @@ name: 内置工作引擎与会话
 on:
   push:
     branches: [migration/openmausbot-v0.1.206, main]
-    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
+    paths: ['server/work/**', 'src/components/WorkSelector*', 'src/state/work.ts', 'src/components/Composer*', 'src/components/EnginesSettings*', 'electron/work-view*', 'server/engine-versions.ts', 'server/drivers/claude.ts', 'server/drivers/codex.ts', 'server/routes/work.ts', 'server/index.ts', 'migration/*work*.mjs', 'migration/bundle*.mjs', 'packages/plugin-sdk/**', 'shared/dsh-bundles.ts', 'migration/dsh*.mjs', 'migration/delegation*.mjs', 'migration/computer*.mjs', 'migration/cli*.mjs', 'migration/install-engines.mjs', '.github/workflows/work.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -59,6 +59,11 @@ jobs:
       - name: 检查计算机权限桥、授权撤销与不支持的平台
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: node migration/computer-smoke.mjs
+      - name: 通过原生 DSH 插件管理器验证安装、启停、升级、回滚与卸载
+        if: ${{ !cancelled() && matrix.mode == 'dsh' }}
+        run: |
+          node migration/bundle-runtime.mjs
+          node migration/bundle-smoke.mjs
       - name: 打开并复查原生 DSH 的独立 Electron 视图
         if: ${{ !cancelled() && matrix.mode == 'dsh' }}
         run: |
@@ -79,7 +84,9 @@ jobs:
           echo "DEEPSEEK_BOT_RUNTIME_DIR=$GITHUB_WORKSPACE/dist-native/work-runtime" >> "$GITHUB_ENV"
       - name: 安装并在空系统路径下启动 Codex、Claude Code 和 DSH
         if: matrix.mode == 'install'
-        run: node migration/install-engines.mjs
+        run: |
+          node migration/install-engines.mjs
+          node migration/bundle-runtime.mjs
       - name: 验证真实 Codex、Claude Code 的模型接管、回复和续接
         if: matrix.mode == 'install'
         run: node migration/cli-smoke.mjs
