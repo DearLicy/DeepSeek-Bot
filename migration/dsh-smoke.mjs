@@ -11,10 +11,11 @@ const root = await mkdtemp(join(process.env.RUNNER_TEMP, "dsh-acceptance-"));
 const workspace = join(root, "workspace");
 await mkdir(join(workspace, ".git"), { recursive: true });
 const token = randomUUID();
-const model = "deepseek-v4-flash";
+const model = "deepseek-flash";
 let workCalls = 0;
 let paused = false;
 let rejected = 0;
+let chatCalls = 0;
 
 function messages(text) {
   const events = [
@@ -34,13 +35,29 @@ const server = createServer(async (req, res) => {
   }
   if (req.url.endsWith("/models")) return res.writeHead(200, { "content-type": "application/json" })
     .end(JSON.stringify({ data: [{ id: model, object: "model" }] }));
-  if (req.method !== "POST" || !req.url.includes("/messages")) return res.writeHead(404).end();
+  const compatible = req.url === "/v1/chat/completions";
+  if (req.method !== "POST" || (!compatible && !req.url.includes("/messages"))) return res.writeHead(404).end();
   let body = "";
   req.setEncoding("utf8");
   for await (const chunk of req) body += chunk;
   const { messages: history } = JSON.parse(body);
   const context = JSON.stringify(history);
   res.writeHead(200, { "content-type": "text/event-stream" });
+  if (compatible) {
+    const test = context.includes("DSB_TEST_BRIDGE") && !context.includes("Generate the session title");
+    if (test) chatCalls++;
+    const id = randomUUID();
+    for (const [delta, reason] of [
+      [{ role: "assistant", content: test ? "DSB_BRIDGE_OK" : "DSH CI" }, null],
+      [{}, "stop"],
+    ]) {
+      res.write("data: " + JSON.stringify({
+        id, model: "bot-test", object: "chat.completion.chunk", created: 1,
+        choices: [{ index: 0, delta, finish_reason: reason }],
+      }) + "\n\n");
+    }
+    return res.end("data: [DONE]\n\n");
+  }
   if (!context.includes("DSB_TEST_BEGIN") || context.includes("Generate the session title")) {
     return res.end(messages("DSH CI"));
   }
@@ -140,6 +157,20 @@ try {
   assert.ok(restored.events.some(event => event.requestId === next.requestId && event.kind === "turn/end"));
   assert.equal(workCalls, 3);
   console.log("DSH stopped the current turn and restored the same workspace without resubmitting");
+  await host.close();
+
+  host = createDshHost({
+    ...options, home: join(root, "compatible-profile"), model: "bot-test",
+    protocol: "openai", modelBaseUrl: options.modelBaseUrl + "/v1",
+  });
+  const compatible = await host.create({ title: "Local bridge CI" });
+  const requestId = randomUUID();
+  await host.prompt({ sessionId: compatible.sessionId, requestId, text: "DSB_TEST_BRIDGE" });
+  const custom = await waitFor(compatible.sessionId, state => state.outcomeRequestId === requestId, "local model alias");
+  assert.equal(custom.output, "DSB_BRIDGE_OK");
+  assert.equal(chatCalls, 1);
+  assert.equal(rejected, 0);
+  console.log("Real DSH completed through a temporary OpenAI-compatible provider on loopback");
 } finally {
   await host.close();
   server.closeAllConnections();
