@@ -9,7 +9,7 @@ import { IconRefreshOutline16, IconSettingsOutline16 } from '../base/icons.js'
 import styles from './ProviderBar.module.css'
 
 /** Compact provider/model picker intended for the application header. */
-export default function ProviderBar() {
+export function ProviderBar() {
   const t = useTranslate()
   const providers = useSettings(state => state.providers)
   const providerId = useSettings(state => state.providerId)
@@ -23,7 +23,7 @@ export default function ProviderBar() {
   const official = providerId === OFFICIAL
 
   useEffect(() => {
-    if (!official || !apiKey) return
+    if (!official || !apiKey) {return}
     return watchBalance()
   }, [official, apiKey])
 

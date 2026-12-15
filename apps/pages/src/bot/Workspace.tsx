@@ -7,27 +7,27 @@ import { clearWork, openPanel, submitWork, useWork, type WorkStatus } from './wo
 const set = useWork.setState
 const desktop = window.deepseekBot
 export function statusLabel(status?: WorkStatus) {
-  if (!status) return ''
-  if (status.pendingInput.length) return '等待确认'
-  if (status.queued) return '排队中 · ' + status.queued
-  if (status.active) return '正在工作'
+  if (!status) {return ''}
+  if (status.pendingInput.length) {return '等待确认'}
+  if (status.queued) {return '排队中 · ' + status.queued}
+  if (status.active) {return '正在工作'}
   return status.running ? '运行中' : '空闲'
 }
 export function useTaskStatus() {
   const selected = useWork(s => s.selected)
   const ready = useWork(s => s.ready)
   useEffect(() => {
-    if (!desktop || !selected || !ready) return
+    if (!desktop || !selected || !ready) {return}
     let live = true
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        const status = await desktop!.status(selected)
-        if (live) set({status})
+        const status = await desktop?.status(selected)
+        if (live) {set({status})}
       } catch {
-        if (live) set({status:undefined, error:'无法读取任务状态，请重新打开工作区。'})
+        if (live) {set({status:undefined, error:'无法读取任务状态，请重新打开工作区。'})}
       }
-      if (live) timer = setTimeout(poll, document.hidden ? 10000 : 2000)
+      if (live) {timer = setTimeout(poll, document.hidden ? 10000 : 2000)}
     }
     void poll()
     return () => {live = false; clearTimeout(timer)}
@@ -51,7 +51,7 @@ function WebWorkspace() {
       const target = new URL(url)
       if ((target.protocol !== 'https:' && !(target.protocol === 'http:' &&
          ['localhost','127.0.0.1','[::1]'].includes(target.hostname))) || target.username || target.password ||
-         target.hash || target.search) throw new Error()
+         target.hash || target.search) {throw new Error()}
       try {localStorage.setItem('dsb:workspace',target.href)} catch { /* optional */ }
       window.open(target.href, '_blank', 'noopener,noreferrer')
     } catch {report('请输入 HTTPS 或本机地址，地址中请勿包含登录参数。')}
@@ -75,10 +75,10 @@ export function Workspace() {
   const state = useWork()
   const bot = useCurrentBot()
   const key = useSettings(s => s.apiKey)
-  if (!desktop) return <WebWorkspace/>
+  if (!desktop) {return <WebWorkspace/>}
   const client = desktop
   async function act(fn:()=>Promise<void>) {
-    if (useWork.getState().busy) return
+    if (useWork.getState().busy) {return}
     set({busy:true,error:''})
     try { await fn() } catch(err) {
       set({error: err instanceof Error ? err.message : '工作区暂不可用'})
@@ -88,7 +88,7 @@ export function Workspace() {
     if (!key) { openPanel(null); openSettings('providers'); return false }
     if (!state.folder) {
       const folder = await client.choose()
-      if (!folder) return false
+      if (!folder) {return false}
       set({folder})
     }
     await client.start(key)
@@ -99,7 +99,7 @@ export function Workspace() {
     <div className="bot-row"><b>{state.folder || '选择项目文件夹'}</b>
       <button disabled={state.busy || state.ready} onClick={() => void act(async() => {
         const folder = await client.choose()
-        if (folder) set({folder})
+        if (folder) {set({folder})}
       })}>选择目录</button></div>
     <p>用 DeepSeek 官方 Key 启动本机 Harness。在独立窗口查看子智能体、授权请求、Computer Use 和插件管理。关闭窗口仍可继续执行。</p>
     <div className="bot-actions">
@@ -117,7 +117,7 @@ export function Workspace() {
       <span role="status">{state.busy ? '处理中…' : statusLabel(state.status)}</span>
       {state.selected && <button disabled={state.busy} onClick={()=>void act(()=>client.stop(state.selected))}>停止</button>}
       <button className="primary" disabled={!state.text.trim() || state.busy}
-        onClick={()=>void act(async()=>{if(await ensureReady()) await submitWork(client)})}>交给 {bot.name}</button>
+        onClick={()=>void act(async()=>{if(await ensureReady()) {await submitWork(client)}})}>交给 {bot.name}</button>
     </div>
     {state.error && <p role="alert">{state.error}</p>}
   </div>

@@ -34,10 +34,10 @@ export function workDraft(text:string) {
 }
 export function routeWork(id:string|null):boolean {
   const draft = getDraft(id)
-  if (draft.attachments.length) return false
+  if (draft.attachments.length) {return false}
   const text = draft.text.trim()
   const explicit = /^\/(work|dsh|工作)(?:\s|$)/i
-  if (!explicit.test(text) && !(useWork.getState().auto && /(?:修改|修复|重构|运行|构建|编写|整理|创建|实现).{0,32}(?:代码|项目|文件|仓库|脚本|测试|目录|程序|应用)|^(?:fix|refactor|implement|build|run tests)\b/i.test(text))) return false
+  if (!explicit.test(text) && !(useWork.getState().auto && /(?:修改|修复|重构|运行|构建|编写|整理|创建|实现).{0,32}(?:代码|项目|文件|仓库|脚本|测试|目录|程序|应用)|^(?:fix|refactor|implement|build|run tests)\b/i.test(text))) {return false}
   workDraft(text.replace(explicit, '').trim())
   return true
 }

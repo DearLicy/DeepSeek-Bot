@@ -156,7 +156,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (routeWork(sessionId)) return
+    if (routeWork(sessionId)) {return}
     if (!official && getDraft(sessionId).attachments.length > 0) {
       showToast({ key: 'providerFilesUnsupported' })
       return

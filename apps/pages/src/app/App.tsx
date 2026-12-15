@@ -12,7 +12,6 @@ import {
 import { SearchPanel } from '../components/search/SearchPanel.js'
 import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
-import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { BotHeader, BotPanels } from '../bot/Controls.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
@@ -94,7 +93,6 @@ export const App = () => {
             {siderCollapsed ? <CollapsedSider /> : null}
             {!ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>
-                {isMobile ? <MobileHeader /> : null}
                 <div className={styles.loadingState} role="status" aria-live="polite">
                   <span>
                     {(!ready ? initError : sessionLoadError)
@@ -122,7 +120,6 @@ export const App = () => {
               <SessionView
                 session={session}
                 streaming={streaming}
-                siderCollapsed={siderCollapsed}
               />
             ) : (
               <Welcome />

@@ -44,7 +44,7 @@ export const ProviderSettings = () => {
 
   const edit = (providerId: string) => {
     const provider = providers.find(item => item.id === providerId)
-    if (!provider) return
+    if (!provider) {return}
     setId(provider.id)
     setName(provider.name)
     setBaseUrl(provider.baseUrl)
@@ -66,7 +66,7 @@ export const ProviderSettings = () => {
       const controller = new AbortController()
       const found = await fetchModelIds(normalizedBase, key, controller.signal)
       setModels(found)
-      if (!found.includes(model)) setModel(found[0] ?? '')
+      if (!found.includes(model)) {setModel(found[0] ?? '')}
     } catch {
       setError(t('providerModelsError'))
     } finally {

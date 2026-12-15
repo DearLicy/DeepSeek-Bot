@@ -4,7 +4,7 @@ import { getDraft, setDraftText } from '../services/chat/drafts.js'
 import { newChat, selectSession, useChatStore } from '../services/chat/store.js'
 import { Modal } from '../components/base/Modal.js'
 import { openSettings } from '../components/settings/settingsDialogState.js'
-import ProviderBar from '../components/settings/ProviderBar.js'
+import { ProviderBar } from '../components/settings/ProviderBar.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { PluginCenter, usePluginCommands } from '../plugins/PluginCenter.js'
 import { saveBot, selectBot, removeBot, shades, useCurrentBot, useProfiles, type Profile, forgetOwners } from './profiles.js'
@@ -25,8 +25,8 @@ function changeBot(id:string, fresh=false) {
   const {owners} = useProfiles.getState()
   const session = useChatStore.getState().sessions.find(s => (owners[s.id] ?? 'main')===id)
   selectBot(id)
-  if (session && !fresh) selectSession(session.id)
-  else newChat()
+  if (session && !fresh) {selectSession(session.id)}
+  else {newChat()}
   useWork.setState({selected:'',status:undefined,text:''})
   closeMobileSider()
 }
@@ -46,7 +46,7 @@ function EditBot({create}:{create:boolean}) {
   return <form className="bot-form" onSubmit={e=>{
     e.preventDefault()
     saveBot(bot)
-    if (create) changeBot(useProfiles.getState().active, true)
+    if (create) {changeBot(useProfiles.getState().active, true)}
     openPanel(null)
   }}>
     <div className="bot-row"><Avatar bot={bot}/>
@@ -97,12 +97,12 @@ export function BotPanels() {
   const tab = useWork(s=>s.tab)
   useTaskStatus()
   useEffect(()=>useChatStore.subscribe((s,previous)=>{
-    if (!s.ready || s.importingHistory) return
-    if (s.sessions.length < previous.sessions.length) forgetOwners(s.sessions.map(item=>item.id))
+    if (!s.ready || s.importingHistory) {return}
+    if (s.sessions.length < previous.sessions.length) {forgetOwners(s.sessions.map(item=>item.id))}
     if (s.activeId && (s.activeId!==previous.activeId || !previous.ready))
-      selectBot(useProfiles.getState().owners[s.activeId] ?? 'main')
+      {selectBot(useProfiles.getState().owners[s.activeId] ?? 'main')}
   }),[])
-  if (!tab) return null
+  if (!tab) {return null}
   return <Modal title={{plugins:'插件中心',work:'工作区',edit:'Bot 设置',create:'添加 Bot'}[tab]}
     closable className={'bot-dialog '+tab} mainClassName="bot-scroll" onClose={()=>openPanel(null)}>
     {tab==='plugins' ? <PluginCenter onDraft={chatDraft} onWork={workDraft} onMarket={()=>openPanel('work')}/> :

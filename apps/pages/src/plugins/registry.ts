@@ -61,6 +61,7 @@ function record(value: unknown, fields: string[]): asserts value is Record<strin
 function text(value: unknown, label: string, limit: number, multiline = false): asserts value is string {
   check(
     typeof value === 'string' && value.trim() && value.length <= limit &&
+      // oxlint-disable-next-line no-control-regex -- Untrusted manifests cannot include control characters.
       !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value) &&
       (multiline || !/[\t\n\r]/u.test(value)),
     label + ' 应为 1–' + limit + ' 个可见字符'
@@ -85,9 +86,9 @@ function validatePlugin(value: unknown): asserts value is Plugin {
   text(value.name, '名称', 40)
   text(value.description, '简介', 240)
   text(value.author, '作者', 60)
-  if (value.license !== undefined) text(value.license, '许可证', 64)
-  if (value.category !== undefined) text(value.category, '分类', 20)
-  if (value.changes !== undefined) text(value.changes, '更新记录', 1000, true)
+  if (value.license !== undefined) {text(value.license, '许可证', 64)}
+  if (value.category !== undefined) {text(value.category, '分类', 20)}
+  if (value.changes !== undefined) {text(value.changes, '更新记录', 1000, true)}
   if (value.team !== undefined) {
     check(Array.isArray(value.team) && value.team.length > 0 && value.team.length <= 8, '团队需要 1–8 位成员')
     const names = new Set<string>()
@@ -113,7 +114,7 @@ function validatePlugin(value: unknown): asserts value is Plugin {
         check(Array.isArray(field.choices) && field.choices.length <= 12 &&
           field.choices.includes(field.initial) && new Set(field.choices).size === field.choices.length,
         '选项须包含默认值，不重复且不超过 12 个')
-        for (const choice of field.choices) text(choice, '可选值', 128)
+        for (const choice of field.choices) {text(choice, '可选值', 128)}
       }
     }
   }
@@ -207,6 +208,7 @@ function configure(plugin: Plugin, values: Record<string, string>): Record<strin
   return Object.fromEntries((plugin.settings ?? []).map(({ key, initial, label, choices }) => {
     const value = Object.hasOwn(values, key) ? values[key] : initial
     text(value, label, 128)
+    check(!choices || choices.includes(value), label + " 不在可选范围内")
     return [key, value]
   }))
 }
